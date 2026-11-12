@@ -252,7 +252,11 @@ add_library(
   websocketconfig.hpp
   websocketconfig.cpp
   websocket_stream.hpp
-  websocket_stream.cpp)
+  websocket_stream.cpp
+  work_generator.hpp
+  work_generator.cpp
+  work_generator_index.hpp
+  work_generator_index.cpp)
 
 target_link_libraries(
   node

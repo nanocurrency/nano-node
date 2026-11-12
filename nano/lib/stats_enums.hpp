@@ -153,6 +153,8 @@ enum class type
 	fork_cache,
 	wallet,
 	websocket,
+	work_generator,
+	work_generator_peer,
 
 	_last // Must be the last enum
 };
@@ -817,6 +819,9 @@ enum class detail
 	malformed,
 	refused,
 	insufficient,
+
+	// work_generator
+	work_cancel,
 
 	_last // Must be the last enum
 };
