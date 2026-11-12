@@ -35,6 +35,7 @@
 #include <nano/node/vote_replier.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/node/websocket.hpp>
+#include <nano/node/work_generator.hpp>
 #include <nano/store/txn_tracking.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -115,6 +116,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	[node.rocksdb]
 	[node.tcp]
 	[node.network]
+	[node.work_generator]
 	[opencl]
 	[rpc]
 	[rpc.child_process]
@@ -315,6 +317,10 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 
 	ASSERT_EQ (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
 	ASSERT_EQ (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
+
+	ASSERT_EQ (conf.node.work_generator->local_generation, defaults.node.work_generator->local_generation);
+	ASSERT_EQ (conf.node.work_generator->local_delay, defaults.node.work_generator->local_delay);
+	ASSERT_EQ (conf.node.work_generator->peer_timeout, defaults.node.work_generator->peer_timeout);
 }
 
 /** Deserialize a node config with non-default values */
@@ -565,6 +571,11 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	io_timeout = 999
 	reconnect_cooldown = 999
 
+	[node.work_generator]
+	local_generation = "never"
+	local_delay = 999
+	peer_timeout = 999
+
 	[node.network]
 	peer_reachout = 999
 	cached_peer_reachout = 9999
@@ -801,6 +812,10 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 
 	ASSERT_NE (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
 	ASSERT_NE (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
+
+	ASSERT_NE (conf.node.work_generator->local_generation, defaults.node.work_generator->local_generation);
+	ASSERT_NE (conf.node.work_generator->local_delay, defaults.node.work_generator->local_delay);
+	ASSERT_NE (conf.node.work_generator->peer_timeout, defaults.node.work_generator->peer_timeout);
 }
 
 /** There should be no required values **/
@@ -944,6 +959,20 @@ TEST (toml_config, daemon_config_deserialize_errors)
 		conf.deserialize_toml (toml);
 
 		ASSERT_EQ (toml.get_error ().get_message (), "duplicate_filter_cutoff must be less than or equal to 65535");
+	}
+	{
+		std::stringstream ss;
+		ss << R"toml(
+		[node.work_generator]
+		local_generation = "sometimes"
+		)toml";
+
+		nano::tomlconfig toml;
+		toml.read (ss);
+		nano::daemon_config conf;
+		conf.deserialize_toml (toml);
+
+		ASSERT_EQ (toml.get_error ().get_message (), "Unknown work_generator.local_generation: \"sometimes\", expected `fallback`, `always` or `never`");
 	}
 }
 
