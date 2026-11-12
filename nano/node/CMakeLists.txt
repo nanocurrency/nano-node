@@ -83,10 +83,6 @@ add_library(
   cementing_set.cpp
   daemonconfig.hpp
   daemonconfig.cpp
-  distributed_work.hpp
-  distributed_work.cpp
-  distributed_work_factory.hpp
-  distributed_work_factory.cpp
   election.hpp
   election.cpp
   election_insertion_result.hpp
