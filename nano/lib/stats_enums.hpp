@@ -810,6 +810,14 @@ enum class detail
 	// fork_cache
 	overfill_entry,
 
+	// work_peer_client
+	unreachable,
+	io_error,
+	http_error,
+	malformed,
+	refused,
+	insufficient,
+
 	_last // Must be the last enum
 };
 
