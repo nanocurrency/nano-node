@@ -389,10 +389,12 @@ enum class detail
 	loop_reachout_cached,
 	loop_reachout_preconfigured,
 	merge_peer,
-	merge_peer_failed,
 	reachout_live,
 	reachout_cached,
 	reachout_preconfigured,
+	reachout_connected,
+	reachout_dropped,
+	reachout_failed,
 	trigger_reachout,
 	connected,
 
@@ -463,6 +465,8 @@ enum class detail
 	channel_duplicate_endpoint,
 	idle,
 	outdated,
+	reachout_evicted,
+	reachout_listener_connected,
 
 	// tcp_server
 	read_header,
