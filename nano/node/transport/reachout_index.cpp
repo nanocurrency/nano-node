@@ -64,18 +64,25 @@ auto nano::transport::reachout_index::track (nano::tcp_endpoint const & endpoint
 			return nullptr;
 		}
 
-		// A channel clears the failures, a dropped reachout says nothing about the endpoint and leaves them, a failed one adds one
 		auto const result = previous.result ();
-		if (result == reachout::outcome::connected)
+		if (forgotten (previous, now))
 		{
+			// Past its retention a record counts for nothing, whether a purge has removed it yet or not
+			failures = 0;
+		}
+		else if (result == reachout::outcome::connected)
+		{
+			// A channel clears the failures
 			failures = 0;
 		}
 		else if (result == reachout::outcome::dropped)
 		{
+			// A dropped reachout says nothing about the endpoint and leaves them
 			failures = previous.failures;
 		}
 		else
 		{
+			// A failed one adds one
 			failures = previous.failures + 1;
 		}
 
@@ -98,15 +105,37 @@ size_t nano::transport::reachout_index::purge (std::chrono::steady_clock::time_p
 {
 	auto & by_expiry = reachouts.get<tag_expiry> ();
 
-	// An expired record is kept for its failures until the longest hold has passed once more
-	by_expiry.erase (by_expiry.begin (), by_expiry.upper_bound (now - config.cooldown_max));
+	// A record whose attempt still runs holds its endpoint whatever its expiry says, so it is neither forgotten nor evicted
+	auto const running = [] (auto const & entry) {
+		return entry->result () == reachout::outcome::pending;
+	};
+
+	// Forget the records kept for their failures long enough, which come first in expiry order
+	for (auto it = by_expiry.begin (); it != by_expiry.end () && forgotten (**it, now);)
+	{
+		if (running (*it))
+		{
+			++it;
+		}
+		else
+		{
+			it = by_expiry.erase (it);
+		}
+	}
 
 	// Beyond the size limit the records expiring first go
 	size_t evicted = 0;
-	while (reachouts.size () > config.max_size)
+	for (auto it = by_expiry.begin (); it != by_expiry.end () && reachouts.size () > config.max_size;)
 	{
-		by_expiry.erase (by_expiry.begin ());
-		++evicted;
+		if (running (*it))
+		{
+			++it;
+		}
+		else
+		{
+			it = by_expiry.erase (it);
+			++evicted;
+		}
 	}
 
 	return evicted;
@@ -150,6 +179,11 @@ std::chrono::seconds nano::transport::reachout_index::hold (unsigned failures) c
 	}
 
 	return std::min (result, config.cooldown_max);
+}
+
+bool nano::transport::reachout_index::forgotten (reachout const & entry, std::chrono::steady_clock::time_point now) const
+{
+	return entry.expiry <= now - config.cooldown_max;
 }
 
 bool nano::transport::reachout_index::holding (reachout const & entry, std::chrono::steady_clock::time_point now)
