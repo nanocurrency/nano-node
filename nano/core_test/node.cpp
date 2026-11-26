@@ -55,9 +55,11 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <numeric>
+#include <set>
 
 using namespace std::chrono_literals;
 
@@ -3836,4 +3838,44 @@ TEST (node, disable_elections)
 	ASSERT_FALSE (result.inserted);
 	ASSERT_EQ (nullptr, result.election);
 	ASSERT_TRUE (node.active.empty ());
+}
+
+/*
+ * A wallet whose backup cannot be written is skipped, and every other wallet is still backed up in the same round
+ * The failed attempt leaves nothing behind in the backup directory
+ */
+TEST (node, backup_wallet_failure)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_backup = true;
+	auto & node = *system.add_node (flags);
+
+	// Two wallets, the first one blocked by a directory where its backup file belongs
+	auto const blocked_id = node.wallets.wallet_ids ().front ();
+	auto const written_id = nano::random_wallet_id ();
+	auto written = node.wallets.create (written_id);
+	ASSERT_NE (nullptr, written);
+	auto const backup_path = node.application_path / "backup";
+	auto const blocked = backup_path / (blocked_id.to_string () + ".json");
+	auto const expected = backup_path / (written_id.to_string () + ".json");
+	ASSERT_TRUE (std::filesystem::create_directories (blocked));
+
+	// The backup round completes without throwing
+	ASSERT_NO_THROW (node.backup_wallet ());
+
+	// The second wallet's backup holds its serialized contents
+	std::string json;
+	written->serialize_json (json);
+	std::ifstream input{ expected };
+	ASSERT_EQ (json, (std::string{ std::istreambuf_iterator<char>{ input }, {} }));
+
+	// The blocking directory is untouched and the backup directory holds nothing else
+	ASSERT_TRUE (std::filesystem::is_directory (blocked));
+	std::set<std::filesystem::path> entries;
+	for (auto const & entry : std::filesystem::directory_iterator{ backup_path })
+	{
+		entries.insert (entry.path ().filename ());
+	}
+	ASSERT_EQ ((std::set<std::filesystem::path>{ blocked.filename (), expected.filename () }), entries);
 }
