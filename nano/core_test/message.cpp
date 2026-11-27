@@ -1753,3 +1753,83 @@ TEST (message, vote_relay_ack_batch_votes_exact_fit)
 	ASSERT_EQ (1, batches[1].size ());
 	ASSERT_EQ (votes.back (), batches[1].front ());
 }
+
+/*
+ * A confirm_req asks for final votes only unless told otherwise, and then leaves the non-final flag clear on the wire, as every older node sends it
+ */
+TEST (message, confirm_req_finality_default)
+{
+	// Both constructors default to final votes
+	nano::messages::confirm_req const batch{ nano::dev::network_params.network, { { nano::block_hash{ 1 }, nano::root{ 2 } } } };
+	nano::messages::confirm_req const single{ nano::dev::network_params.network, nano::block_hash{ 1 }, nano::root{ 2 } };
+	ASSERT_EQ (nano::vote_finality::final, batch.finality ());
+	ASSERT_EQ (nano::vote_finality::final, single.finality ());
+
+	// The flag bit is clear in the header
+	ASSERT_FALSE (batch.header.extensions.test (nano::messages::confirm_req::include_non_final_flag));
+	ASSERT_FALSE (single.header.extensions.test (nano::messages::confirm_req::include_non_final_flag));
+}
+
+/*
+ * Asking for non-final votes sets only header bit 0x0008 and survives a round trip, while the payload and the count that older nodes size it by stay as they are
+ */
+TEST (message, confirm_req_include_non_final)
+{
+	std::vector<std::pair<nano::block_hash, nano::root>> const roots_hashes{ { nano::block_hash{ 1 }, nano::root{ 2 } }, { nano::block_hash{ 3 }, nano::root{ 4 } } };
+	nano::messages::confirm_req const final_req{ nano::dev::network_params.network, roots_hashes };
+	nano::messages::confirm_req const any_req{ nano::dev::network_params.network, roots_hashes, nano::vote_finality::any };
+	ASSERT_EQ (nano::vote_finality::any, any_req.finality ());
+
+	// The two requests differ in exactly one header bit, 0x0008
+	ASSERT_EQ (0x0008, (final_req.header.extensions ^ any_req.header.extensions).to_ulong ());
+	ASSERT_EQ (final_req.header.count_get (), any_req.header.count_get ());
+	ASSERT_EQ (nano::messages::confirm_req::size (final_req.header), nano::messages::confirm_req::size (any_req.header));
+	ASSERT_NE (final_req, any_req);
+
+	// A round trip keeps the flag and the pairs
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		any_req.serialize (stream);
+	}
+	auto error (false);
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+	nano::messages::confirm_req const parsed (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (nano::vote_finality::any, parsed.finality ());
+	ASSERT_EQ (roots_hashes, parsed.roots_hashes);
+	ASSERT_EQ (any_req, parsed);
+}
+
+/*
+ * The non-final flag sits clear of the extended count that requests of 16 pairs or more use, so both survive a round trip together
+ */
+TEST (message, confirm_req_include_non_final_v2)
+{
+	std::vector<std::pair<nano::block_hash, nano::root>> roots_hashes;
+	for (uint64_t i = 1; i <= 255; ++i)
+	{
+		roots_hashes.emplace_back (nano::block_hash{ i }, nano::root{ i + 1000 });
+	}
+	nano::messages::confirm_req const request{ nano::dev::network_params.network, roots_hashes, nano::vote_finality::any };
+	ASSERT_TRUE (request.header.confirm_is_v2 ());
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		request.serialize (stream);
+	}
+	auto error (false);
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+
+	// The full count and the flag both read back from the same extensions
+	ASSERT_EQ (255, header.count_v2_get ());
+	nano::messages::confirm_req const parsed (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (nano::vote_finality::any, parsed.finality ());
+	ASSERT_EQ (roots_hashes, parsed.roots_hashes);
+}
