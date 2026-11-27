@@ -118,6 +118,7 @@ add_executable(
   vote_processor.cpp
   vote_rebroadcaster.cpp
   vote_replier.cpp
+  vote_reply_handler.cpp
   vote_solicitor.cpp
   vote_results.cpp
   vote_router.cpp

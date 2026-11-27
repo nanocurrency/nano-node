@@ -11,6 +11,42 @@
 #include <nano/secure/vote.hpp>
 #include <nano/secure/voting_policy.hpp>
 
+/*
+ * vote_reply_handler
+ */
+
+nano::vote_reply_handler::vote_reply_handler (nano::ledger & ledger_a, nano::voting_policy & policy_a) :
+	ledger{ ledger_a },
+	policy{ policy_a }
+{
+}
+
+auto nano::vote_reply_handler::handle (nano::secure::transaction const & transaction, request_type const & request) const -> std::deque<answer>
+{
+	std::deque<answer> result;
+	for (auto const & [hash, root] : request)
+	{
+		// The named block, or the block held at its root when the named one is unknown
+		auto block = ledger.block_find (transaction, hash, root);
+		if (block)
+		{
+			// A final vote this node gave or may give at the root answers for it
+			auto permit = policy.reply_final (transaction, *block);
+			result.push_back ({ hash, block, permit });
+		}
+		else
+		{
+			// Nothing is held at the root, so there is nothing to vote for
+			result.push_back ({ hash, nullptr, std::nullopt });
+		}
+	}
+	return result;
+}
+
+/*
+ * vote_replier
+ */
+
 nano::vote_replier::vote_replier (vote_replier_config const & config_a, nano::voting_policy & policy_a, nano::ledger & ledger_a, nano::wallet::wallets & wallets_a, nano::network_constants const & network_constants_a, nano::stats & stats_a, nano::logger & logger_a, bool enable_voting) :
 	config{ config_a },
 	policy{ policy_a },
@@ -19,6 +55,7 @@ nano::vote_replier::vote_replier (vote_replier_config const & config_a, nano::vo
 	network_constants{ network_constants_a },
 	stats{ stats_a },
 	logger{ logger_a },
+	handler{ ledger_a, policy_a },
 	enabled{ enable_voting }
 {
 	queue.max_size_query = [this] (auto const & origin) {
@@ -200,27 +237,27 @@ void nano::vote_replier::process (nano::secure::transaction const & transaction,
 	std::vector<nano::vote_permit> permits;
 	permits.reserve (request.size ());
 
-	for (auto const & [hash, root] : request)
+	// Count each answer and gather the permits of the votes that answer
+	for (auto const & answer : handler.handle (transaction, request))
 	{
-		auto block = ledger.block_find (transaction, hash, root);
-		if (block)
+		if (!answer.block)
 		{
-			if (auto permit = policy.reply_final (transaction, *block))
-			{
-				permits.push_back (*permit);
-				stats.inc (nano::stat::type::vote_replier, nano::stat::detail::reply_final);
-				logger.debug (nano::log::type::vote_replier, "Replying with final vote for: {} to: {}", block->hash (), channel);
-			}
-			else
-			{
-				stats.inc (nano::stat::type::vote_replier, nano::stat::detail::reply_skip);
-				logger.debug (nano::log::type::vote_replier, "Skipping reply for: {} to: {} due to voting policy", hash, channel);
-			}
+			// Nothing held at the requested root
+			stats.inc (nano::stat::type::vote_replier, nano::stat::detail::reply_unknown);
+			logger.debug (nano::log::type::vote_replier, "Cannot reply for unknown block: {} to: {}", answer.hash, channel);
+		}
+		else if (!answer.permit)
+		{
+			// Held, but this node has no vote it may give for it
+			stats.inc (nano::stat::type::vote_replier, nano::stat::detail::reply_skip);
+			logger.debug (nano::log::type::vote_replier, "Skipping reply for: {} to: {} due to voting policy", answer.hash, channel);
 		}
 		else
 		{
-			stats.inc (nano::stat::type::vote_replier, nano::stat::detail::reply_unknown);
-			logger.debug (nano::log::type::vote_replier, "Cannot reply for unknown block: {} to: {}", hash, channel);
+			// Answered by this node's final vote
+			permits.push_back (answer.permit.value ());
+			stats.inc (nano::stat::type::vote_replier, nano::stat::detail::reply_final);
+			logger.debug (nano::log::type::vote_replier, "Replying with final vote for: {} to: {}", answer.block->hash (), channel);
 		}
 	}
 
