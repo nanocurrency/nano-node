@@ -1126,3 +1126,59 @@ TEST (election, voting_for_sealed_without_decision)
 	ASSERT_TRUE (expired->failed ());
 	ASSERT_FALSE (expired->voting_for ());
 }
+
+/*
+ * On a voting node the election asks for any vote while it still votes normal, normal votes being what brings the winner to quorum, and for final votes only once it votes final
+ */
+TEST (election, snapshot_finality)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv); // Local representative that can vote
+	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TRUE (election->transition_active ());
+
+	// Short of quorum the node votes normal
+	auto const now = std::chrono::steady_clock::now ();
+	ASSERT_EQ (nano::vote_finality::any, election->tick (now).snapshot.value ().finality);
+
+	// A normal vote from genesis brings quorum, after which only final votes count
+	ASSERT_EQ (nano::vote_code::vote, election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_min, nano::dev::genesis->hash (), nano::vote_source::live));
+	ASSERT_EQ (nano::vote_finality::final, election->tick (now + 1s).snapshot.value ().finality);
+}
+
+/*
+ * A node that does not vote has no normal vote of its own to bring to quorum, so its elections ask for final votes only
+ */
+TEST (election, snapshot_finality_not_voting)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	ASSERT_FALSE (node.is_voting ());
+	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TRUE (election->transition_active ());
+
+	ASSERT_EQ (nano::vote_finality::final, election->tick (std::chrono::steady_clock::now ()).snapshot.value ().finality);
+}
+
+/*
+ * A node voting with a representative below the principal minimum asks for final votes only, even while it votes normal: nobody counts on its final vote
+ */
+TEST (election, snapshot_finality_not_principal)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// A representative with enough weight to vote but not to be principal
+	auto const rep = nano::test::setup_rep (system, node, 10 * nano::Knano_ratio);
+	system.wallet (0)->insert_adhoc (rep.prv);
+	ASSERT_TRUE (node.is_voting ());
+	ASSERT_FALSE (node.is_principal ());
+
+	// The election votes normal for its winner, short of quorum
+	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TRUE (election->transition_active ());
+	ASSERT_EQ (nano::vote_type::normal, election->voting_for ().value ().type);
+
+	ASSERT_EQ (nano::vote_finality::final, election->tick (std::chrono::steady_clock::now ()).snapshot.value ().finality);
+}

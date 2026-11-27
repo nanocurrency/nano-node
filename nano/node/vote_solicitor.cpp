@@ -95,6 +95,12 @@ bool nano::vote_solicitor_round::request_votes (nano::election_snapshot const & 
 
 	auto const hash = snapshot.winner->hash ();
 	auto const root = snapshot.qualified_root.root ();
+	bool const any_votes = snapshot.finality == nano::vote_finality::any;
+
+	// confirm_req messages a number of requests of one kind fill
+	auto const messages_for = [] (std::size_t requests) {
+		return (requests + nano::messages::confirm_req::max_hashes - 1) / nano::messages::confirm_req::max_hashes;
+	};
 
 	bool planned = false;
 	std::size_t count = 0; // Channels without a vote asked so far
@@ -113,16 +119,22 @@ bool nano::vote_solicitor_round::request_votes (nano::election_snapshot const & 
 		{
 			continue;
 		}
-		// The budgeted messages hold as many hashes as a confirm_req carries
-		auto const existing = vote_requests_m.find (entry.channel);
-		auto const pending = existing != vote_requests_m.end () ? existing->second.size () : 0;
-		auto const capacity = entry.budget.requests * nano::messages::confirm_req::max_hashes;
-		if (pending >= capacity)
+		// The budgeted messages hold as many hashes as a confirm_req carries, and each kind of request fills messages of its own
+		std::size_t planned_final = 0;
+		std::size_t planned_any = 0;
+		if (auto const existing = vote_requests_m.find (entry.channel); existing != vote_requests_m.end ())
+		{
+			planned_final = existing->second.final_votes.size ();
+			planned_any = existing->second.any_votes.size ();
+		}
+		(any_votes ? planned_any : planned_final) += 1;
+		if (messages_for (planned_final) + messages_for (planned_any) > entry.budget.requests)
 		{
 			++counts_m.exhausted;
 			continue;
 		}
-		vote_requests_m[entry.channel].emplace_back (hash, root);
+		auto & requests = vote_requests_m[entry.channel];
+		(any_votes ? requests.any_votes : requests.final_votes).emplace_back (hash, root);
 		++(decision == rep_decision::solicit_fork ? fork_count : count);
 		planned = true;
 	}
@@ -246,15 +258,19 @@ nano::solicitation_result nano::vote_solicitor::flush (nano::vote_solicitor_roun
 		}
 	}
 
-	for (auto const & [channel, roots_hashes] : round.vote_requests ())
-	{
+	// Sends a channel's requests of one kind, batched into as few confirm_req as they fit
+	auto const send_requests = [this, &result] (std::shared_ptr<nano::transport::channel> const & channel, nano::vote_solicitor_round::roots_hashes_t const & roots_hashes, nano::vote_finality finality) {
 		for (auto const & batch : nano::messages::confirm_req::batch_hashes (roots_hashes))
 		{
-			nano::messages::confirm_req message{ network_params.network, batch };
+			nano::messages::confirm_req message{ network_params.network, batch, finality };
 			if (channel->send (message, nano::transport::traffic_type::confirmation_requests))
 			{
 				stats.inc (nano::stat::type::vote_solicitor, nano::stat::detail::request, nano::stat::dir::out);
 				stats.add (nano::stat::type::vote_solicitor, nano::stat::detail::request_hashes, nano::stat::dir::out, batch.size ());
+				if (finality == nano::vote_finality::any)
+				{
+					stats.inc (nano::stat::type::vote_solicitor, nano::stat::detail::request_non_final, nano::stat::dir::out);
+				}
 				for (auto const & [hash, root] : batch)
 				{
 					result.vote_requests.insert (hash);
@@ -266,6 +282,13 @@ nano::solicitation_result nano::vote_solicitor::flush (nano::vote_solicitor_roun
 				logger.debug (nano::log::type::vote_solicitor, "Channel refused vote request for {} hashes: {}", batch.size (), channel);
 			}
 		}
+	};
+
+	for (auto const & [channel, requests] : round.vote_requests ())
+	{
+		// A confirm_req asks for one kind of vote, so each kind goes out in messages of its own
+		send_requests (channel, requests.final_votes, nano::vote_finality::final);
+		send_requests (channel, requests.any_votes, nano::vote_finality::any);
 	}
 
 	auto const & counts = round.counts ();

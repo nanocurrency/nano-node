@@ -629,11 +629,18 @@ bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 nano::election_snapshot nano::election::snapshot_locked () const
 {
 	debug_assert (!mutex.try_lock ());
+
+	// Normal votes help a principal representative while it still votes normal, they can carry the winner to the quorum it needs to cast the final vote others count on
+	auto const intent = voting_for_locked ();
+	bool const voting_normal = intent && intent.value ().type == nano::vote_type::normal;
+	bool const wants_any = voting_normal && node.is_principal ();
+
 	return {
 		.qualified_root = qualified_root,
 		.winner = ballot.winner (),
 		.quorum = is_quorum.load (),
 		.votes = ballot.votes (),
+		.finality = wants_any ? nano::vote_finality::any : nano::vote_finality::final,
 	};
 }
 

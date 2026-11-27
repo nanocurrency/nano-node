@@ -10,6 +10,7 @@
 #include <nano/secure/election_ballot.hpp>
 #include <nano/secure/election_pacing.hpp>
 #include <nano/secure/election_status.hpp>
+#include <nano/secure/vote.hpp>
 #include <nano/secure/voting_policy.hpp>
 
 #include <atomic>
@@ -27,6 +28,7 @@ struct election_snapshot final
 	std::shared_ptr<nano::block> winner;
 	bool quorum; // Vote quorum was reached, only final votes are of interest
 	nano::election_ballot::vote_map votes;
+	nano::vote_finality finality{ nano::vote_finality::final }; // Votes worth requesting: any while this node votes normal in the election as a principal representative, final only otherwise
 };
 
 /** Outbound actions requested by an election when ticked, performed by the active elections loop */
