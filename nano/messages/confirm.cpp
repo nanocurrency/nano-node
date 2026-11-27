@@ -24,7 +24,7 @@ confirm_req::confirm_req (bool & error_a, nano::stream & stream_a, message_heade
 	}
 }
 
-confirm_req::confirm_req (nano::network_constants const & constants, std::vector<std::pair<nano::block_hash, nano::root>> const & roots_hashes_a) :
+confirm_req::confirm_req (nano::network_constants const & constants, std::vector<std::pair<nano::block_hash, nano::root>> const & roots_hashes_a, nano::vote_finality finality_a) :
 	message (constants, message_type::confirm_req),
 	roots_hashes (roots_hashes_a)
 {
@@ -34,6 +34,8 @@ confirm_req::confirm_req (nano::network_constants const & constants, std::vector
 	// Set `not_a_block` (1) block type for hashes + roots request
 	// This is needed to keep compatibility with previous protocol versions (<= V25.1)
 	header.block_type_set (nano::block_type::not_a_block);
+
+	header.flag_set (include_non_final_flag, finality_a == nano::vote_finality::any);
 
 	if (roots_hashes.size () >= 16)
 	{
@@ -106,9 +108,14 @@ bool confirm_req::operator== (confirm_req const & other_a) const
 	bool equal (false);
 	if (!roots_hashes.empty () && !other_a.roots_hashes.empty ())
 	{
-		equal = roots_hashes == other_a.roots_hashes;
+		equal = roots_hashes == other_a.roots_hashes && finality () == other_a.finality ();
 	}
 	return equal;
+}
+
+nano::vote_finality confirm_req::finality () const
+{
+	return header.flag_test (include_non_final_flag) ? nano::vote_finality::any : nano::vote_finality::final;
 }
 
 uint8_t confirm_req::hash_count (const message_header & header)
@@ -144,6 +151,8 @@ std::deque<std::vector<std::pair<nano::block_hash, nano::root>>> confirm_req::ba
 void confirm_req::operator() (nano::object_stream & obs) const
 {
 	message::operator() (obs); // Write common data
+
+	obs.write ("finality", finality ());
 
 	// Write roots as: [ { root: ##, hash: ## } ,...]
 	obs.write_range ("roots", roots_hashes, [] (auto const & root_hash, nano::object_stream & obs) {

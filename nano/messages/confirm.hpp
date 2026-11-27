@@ -4,6 +4,7 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/messages/fwd.hpp>
 #include <nano/messages/message.hpp>
+#include <nano/secure/vote.hpp>
 
 #include <deque>
 #include <memory>
@@ -26,6 +27,8 @@ namespace nano::messages
  * - [0xf000 (high), 0x00f0 (low)] Count V2 (for V2 protocol)
  * - [0x0001] Confirm V2 flag
  * - [0x0002] Reserved for V3+ versioning
+ * - [0x0008] Include non-final votes, otherwise only final votes are wanted
+ *   - Nodes that predate the flag ignore it and answer with final votes only
  */
 class confirm_req final : public message
 {
@@ -33,9 +36,12 @@ public:
 	// Most (hash, root) pairs a request carries, the header counts them in a single byte
 	constexpr static std::size_t max_hashes = 255;
 
+	// Header flag set when any vote is wanted, otherwise only final votes are
+	static uint8_t constexpr include_non_final_flag = 3; // 0x0008
+
 public:
 	confirm_req (bool & error, nano::stream &, message_header const &);
-	confirm_req (nano::network_constants const & constants, std::vector<std::pair<nano::block_hash, nano::root>> const &);
+	confirm_req (nano::network_constants const & constants, std::vector<std::pair<nano::block_hash, nano::root>> const &, nano::vote_finality = nano::vote_finality::final);
 	confirm_req (nano::network_constants const & constants, nano::block_hash const &, nano::root const &);
 
 	void serialize (nano::stream &) const override;
@@ -43,6 +49,9 @@ public:
 	void visit (message_visitor &) const override;
 	bool operator== (confirm_req const &) const;
 	std::string roots_string () const;
+
+	// Which votes are wanted, read from the header flags
+	nano::vote_finality finality () const;
 
 	static std::size_t size (message_header const &);
 
