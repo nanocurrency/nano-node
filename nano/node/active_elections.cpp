@@ -824,6 +824,21 @@ std::shared_ptr<nano::election> nano::active_elections::election_impl (nano::qua
 	return index.election (root);
 }
 
+std::optional<nano::vote_intent> nano::active_elections::voting_for (nano::qualified_root const & root) const
+{
+	auto const existing = election (root);
+	if (existing)
+	{
+		// The election running at the root decides the vote
+		return existing->voting_for ();
+	}
+	else
+	{
+		// No election runs at the root, so there is no vote to cast
+		return std::nullopt;
+	}
+}
+
 bool nano::active_elections::empty () const
 {
 	nano::lock_guard<nano::mutex> lock{ mutex };

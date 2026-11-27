@@ -490,8 +490,10 @@ enum class detail
 
 	// vote_replier
 	request_hashes,
+	request_non_final,
 	overfill_hashes,
 	reply_final,
+	reply_normal,
 	reply_skip,
 	reply_unknown,
 	reply_hashes,
