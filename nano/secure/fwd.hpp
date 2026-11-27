@@ -18,6 +18,7 @@ class network_params;
 class pending_info;
 class pending_key;
 class vote;
+struct vote_intent;
 class vote_permit;
 class voting_policy;
 

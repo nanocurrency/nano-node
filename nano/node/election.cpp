@@ -446,10 +446,14 @@ void nano::election::confirm_if_quorum (nano::unique_lock<nano::mutex> & lock_a)
 	auto const round = evaluate_locked ();
 	if (round.quorum)
 	{
-		if (!is_quorum.exchange (true) && node.is_voting ())
+		// The first quorum casts this node's final vote at once instead of at the next paced broadcast
+		if (!is_quorum.exchange (true))
 		{
-			++vote_broadcast_count;
-			node.vote_generator.vote_final (qualified_root, round.winner->hash (), bucket);
+			if (auto const intent = voting_for_locked ())
+			{
+				++vote_broadcast_count;
+				node.vote_generator.vote (intent.value (), bucket);
+			}
 		}
 		if (round.final_quorum)
 		{
@@ -667,6 +671,32 @@ std::chrono::milliseconds nano::election::duration () const
 	return std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - election_start);
 }
 
+std::optional<nano::vote_intent> nano::election::voting_for () const
+{
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	return voting_for_locked ();
+}
+
+std::optional<nano::vote_intent> nano::election::voting_for_locked () const
+{
+	debug_assert (!mutex.try_lock ());
+
+	// Without a voting representative the node casts no vote
+	if (!node.is_voting ())
+	{
+		return std::nullopt;
+	}
+	// A cancelled or expired election is sealed without a decision and must not vote
+	if (sealed_locked () && !confirmed_locked ())
+	{
+		return std::nullopt;
+	}
+
+	// Final once the winner reached quorum at the last tally or the election confirmed, normal before
+	bool const is_final = confirmed_locked () || last_round.quorum;
+	return nano::vote_intent{ qualified_root, ballot.winner ()->hash (), is_final ? nano::vote_type::final : nano::vote_type::normal };
+}
+
 void nano::election::broadcast_vote ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
@@ -677,12 +707,8 @@ void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_poin
 {
 	debug_assert (!mutex.try_lock ());
 
-	if (!node.is_voting ())
-	{
-		return;
-	}
-	// A cancelled or expired election is sealed without a decision and must not vote
-	if (sealed_locked () && !confirmed_locked ())
+	// Nothing to broadcast while the node does not vote or once the election ended without a decision
+	if (!voting_for_locked ())
 	{
 		return;
 	}
@@ -690,13 +716,21 @@ void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_poin
 	{
 		return;
 	}
-	pacing.vote_sent (now);
 
 	// Re-tally a live election so the outgoing vote references the current winner
-	auto const round = evaluate_locked ();
+	evaluate_locked ();
 
-	// Broadcast a final vote if reached quorum or already confirmed
-	bool const is_final = confirmed_locked () || round.quorum;
+	// The wallets refresh their representatives on their own thread, so the node may have stopped voting since the check above
+	auto const intent = voting_for_locked ();
+	if (!intent)
+	{
+		return;
+	}
+
+	// Pacing counts only the votes that go out
+	pacing.vote_sent (now);
+
+	bool const is_final = intent.value ().type == nano::vote_type::final;
 
 	node.stats.inc (nano::stat::type::election, nano::stat::detail::broadcast_vote);
 	node.stats.inc (nano::stat::type::election, is_final ? nano::stat::detail::broadcast_vote_final : nano::stat::detail::broadcast_vote_normal);
@@ -708,7 +742,7 @@ void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_poin
 	nano::log::arg{ "winner", ballot.winner () },
 	nano::log::arg{ "type", is_final ? "final" : "normal" });
 
-	node.vote_generator.vote (qualified_root, ballot.winner ()->hash (), bucket, is_final ? nano::vote_type::final : nano::vote_type::normal);
+	node.vote_generator.vote (intent.value (), bucket);
 }
 
 void nano::election::force_confirm ()

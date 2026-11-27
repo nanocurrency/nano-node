@@ -214,7 +214,8 @@ public:
 	void start ();
 	void stop ();
 
-	void vote (nano::qualified_root const &, nano::block_hash const &, nano::bucket_index, nano::vote_type);
+	// Queue the vote an election casts on the normal or final path, as its type says
+	void vote (nano::vote_intent const &, nano::bucket_index);
 	void vote_normal (nano::qualified_root const &, nano::block_hash const &, nano::bucket_index);
 	void vote_final (nano::qualified_root const &, nano::block_hash const &, nano::bucket_index);
 
