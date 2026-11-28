@@ -13,6 +13,7 @@
 #include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/online_reps.hpp>
 #include <nano/node/transport/traffic_type.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
@@ -2082,6 +2083,11 @@ bool wallets::have_voting_reps () const
 	return have_voting_reps_m.load (std::memory_order_relaxed);
 }
 
+bool wallets::have_principal_reps () const
+{
+	return have_principal_reps_m.load (std::memory_order_relaxed);
+}
+
 auto wallets::signer () -> signer_t
 {
 	return [this] (auto const & callback) { foreach_representative (callback); };
@@ -2089,14 +2095,15 @@ auto wallets::signer () -> signer_t
 
 bool wallets::check_rep (nano::account const & account)
 {
-	auto half_principal_weight = node.minimum_principal_weight () / 2;
+	auto const stake = node.online_reps.online_stake ();
 	auto representatives_locked = representatives.lock ();
-	auto result = check_rep_impl (*representatives_locked, account, half_principal_weight);
+	auto result = check_rep_impl (*representatives_locked, account, stake);
 	have_voting_reps_m.store (representatives_locked->voting > 0, std::memory_order_relaxed);
+	have_principal_reps_m.store (representatives_locked->principal, std::memory_order_relaxed);
 	return result;
 }
 
-bool wallets::check_rep_impl (wallet_representatives & reps, nano::account const & account, nano::uint128_t const & half_principal_weight)
+bool wallets::check_rep_impl (wallet_representatives & reps, nano::account const & account, nano::online_stake const & stake)
 {
 	auto weight = ledger.weight (account);
 	if (weight < config.vote_minimum.number ())
@@ -2104,9 +2111,14 @@ bool wallets::check_rep_impl (wallet_representatives & reps, nano::account const
 		return false; // account not a representative
 	}
 
-	if (weight >= half_principal_weight)
+	if (weight >= stake.principal_minimum / 2)
 	{
 		reps.half_principal = true;
+	}
+
+	if (stake.principal (weight))
+	{
+		reps.principal = true;
 	}
 
 	auto insert_result = reps.accounts.insert (account);
@@ -2133,7 +2145,7 @@ void wallets::refresh_rep_index ()
 	auto reps_locked = representatives.lock ();
 	reps_locked->clear ();
 
-	auto const half_principal_weight = node.minimum_principal_weight () / 2;
+	auto const stake = node.online_reps.online_stake ();
 
 	auto wallet_txn = tx_begin_read ();
 
@@ -2143,7 +2155,7 @@ void wallets::refresh_rep_index ()
 		for (auto i = wallet->store.begin (wallet_txn), n = wallet->store.end (wallet_txn); i != n; ++i)
 		{
 			auto account = i->first;
-			if (check_rep_impl (*reps_locked, account, half_principal_weight))
+			if (check_rep_impl (*reps_locked, account, stake))
 			{
 				new_representatives.insert (account);
 			}
@@ -2152,6 +2164,7 @@ void wallets::refresh_rep_index ()
 	}
 
 	have_voting_reps_m.store (reps_locked->voting > 0, std::memory_order_relaxed);
+	have_principal_reps_m.store (reps_locked->principal, std::memory_order_relaxed);
 }
 
 void wallets::foreach_representative (std::function<void (nano::public_key const & pub, nano::raw_key const & prv)> const & action)

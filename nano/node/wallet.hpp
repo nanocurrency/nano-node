@@ -295,6 +295,7 @@ class wallet_representatives
 public:
 	uint64_t voting{ 0 }; // Number of representatives with at least the configured minimum voting weight
 	bool half_principal{ false }; // has representatives with at least 50% of principal representative requirements
+	bool principal{ false }; // Has a voting representative weighty enough to be principal
 	std::unordered_set<nano::account> accounts; // Representatives with at least the configured minimum voting weight
 	bool have_half_rep () const
 	{
@@ -308,6 +309,7 @@ public:
 	{
 		voting = 0;
 		half_principal = false;
+		principal = false;
 		accounts.clear ();
 	}
 };
@@ -369,6 +371,8 @@ public:
 	wallet_representatives reps () const;
 	// Cached check whether any local wallet representative has voting weight
 	bool have_voting_reps () const;
+	// Cached check whether any local wallet representative is principal, as of the last representative refresh
+	bool have_principal_reps () const;
 
 	/// Returns a signer that iterates over all representatives in the wallet
 	using signer_t = std::function<void (std::function<void (nano::public_key const &, nano::raw_key const &)> const &)>;
@@ -424,7 +428,8 @@ public:
 private:
 	void run_reps_scan ();
 	void run_receivable_scan ();
-	bool check_rep_impl (wallet_representatives &, nano::account const &, nano::uint128_t const & half_principal_weight);
+	// Records the account among the representatives if its weight lets it vote, classified against the online stake; false when it cannot vote or was recorded already
+	bool check_rep_impl (wallet_representatives &, nano::account const &, nano::online_stake const &);
 	// Caller holds mutex
 	bool exists_impl (nano::store::transaction const &, nano::account const &);
 	void refresh_rep_index ();
@@ -436,6 +441,7 @@ private:
 
 	mutable nano::locked<wallet_representatives> representatives;
 	std::atomic<bool> have_voting_reps_m{ false }; // True if any local representative has voting weight
+	std::atomic<bool> have_principal_reps_m{ false }; // True if any local representative is principal
 	nano::locked<std::vector<std::pair<nano::public_key, std::unique_ptr<nano::fan>>>> rep_keys_cache;
 
 	friend class wallet;

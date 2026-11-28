@@ -7,11 +7,13 @@
 #include <nano/node/backlog_scan.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/online_reps.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/store/lmdb/lmdb_env.hpp>
 #include <nano/store/versioning.hpp>
+#include <nano/test_common/chains.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -1464,4 +1466,73 @@ TEST (wallets, cancel_actions_queued_after_delete)
 	});
 	EXPECT_EQ (4, cancelled.value ());
 	EXPECT_EQ (nano::dev::genesis->hash (), node.latest (source.pub));
+}
+
+/*
+ * Inserting the key of a representative weighty enough to be principal marks the wallets as holding one, and the node as voting as a principal representative
+ */
+TEST (wallets, principal_reps)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	ASSERT_FALSE (node.is_principal ());
+
+	// Genesis holds the whole supply, far past the principal minimum
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+
+	// The insert classified it without waiting for a representative refresh
+	ASSERT_TRUE (node.wallets.reps ().principal);
+	ASSERT_TRUE (node.wallets.have_principal_reps ());
+	ASSERT_TRUE (node.is_principal ());
+}
+
+/*
+ * A representative that may vote but stays below the principal minimum leaves the node voting, though not as a principal representative
+ */
+TEST (wallets, principal_reps_below_minimum)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// Enough weight to vote, not enough to be principal
+	auto const rep = nano::test::setup_rep (system, node, 10 * nano::Knano_ratio);
+	ASSERT_GE (node.weight (rep.pub), node.config.vote_minimum.number ());
+	ASSERT_FALSE (node.online_reps.online_stake ().principal (node.weight (rep.pub)));
+
+	system.wallet (0)->insert_adhoc (rep.prv);
+	node.wallets.refresh_reps ();
+
+	ASSERT_EQ (1, node.wallets.reps ().voting);
+	ASSERT_FALSE (node.wallets.reps ().principal);
+	ASSERT_FALSE (node.wallets.have_principal_reps ());
+	ASSERT_TRUE (node.is_voting ());
+	ASSERT_FALSE (node.is_principal ());
+}
+
+/*
+ * A representative refresh reclassifies the wallets' keys: one that gained principal weight since it was inserted counts as principal afterwards, and one that lost it no longer does
+ */
+TEST (wallets, principal_reps_refresh)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// A key inserted while it holds no weight is no representative at all
+	nano::keypair key;
+	system.wallet (0)->insert_adhoc (key.prv);
+	ASSERT_EQ (0, node.wallets.reps ().voting);
+	ASSERT_FALSE (node.wallets.have_principal_reps ());
+
+	// Half the supply delegated to it makes it principal once a refresh reclassifies it
+	nano::test::setup_new_account (system, node, nano::dev::constants.genesis_amount / 2, nano::dev::genesis_key, key, key.pub, /* force confirm */ true);
+	node.wallets.refresh_reps ();
+	ASSERT_TRUE (node.wallets.reps ().principal);
+	ASSERT_TRUE (node.wallets.have_principal_reps ());
+
+	// Delegating the weight away makes the next refresh drop it again
+	ASSERT_NE (nullptr, system.wallet (0)->change_action (key.pub, nano::keypair{}.pub));
+	ASSERT_TIMELY_EQ (5s, 0, node.weight (key.pub));
+	node.wallets.refresh_reps ();
+	ASSERT_FALSE (node.wallets.reps ().principal);
+	ASSERT_FALSE (node.wallets.have_principal_reps ());
 }

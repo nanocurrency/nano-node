@@ -872,6 +872,11 @@ bool nano::node::is_voting () const
 	return config.enable_voting && wallets.have_voting_reps ();
 }
 
+bool nano::node::is_principal () const
+{
+	return config.enable_voting && wallets.have_principal_reps ();
+}
+
 bool nano::node::warmed_up () const
 {
 	return std::chrono::steady_clock::now () - startup_time >= warmup_time;
