@@ -60,16 +60,6 @@ public:
 	std::chrono::seconds weight_cutoff;
 };
 
-/** Voting related constants whose value depends on the active network */
-class voting_constants
-{
-public:
-	explicit voting_constants (nano::network_constants const &);
-
-	size_t const max_cache;
-	std::chrono::seconds const delay;
-};
-
 /** Port-mapping related constants whose value depends on the active network */
 class portmapping_constants
 {
@@ -118,7 +108,6 @@ public:
 	nano::work_thresholds work;
 	nano::network_constants network;
 	nano::ledger_constants ledger;
-	nano::voting_constants voting;
 	nano::node_constants node;
 	nano::portmapping_constants portmapping;
 	nano::bootstrap_constants bootstrap;

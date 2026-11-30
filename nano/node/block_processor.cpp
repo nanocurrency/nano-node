@@ -9,7 +9,6 @@
 #include <nano/node/active_elections.hpp>
 #include <nano/node/block_processor.hpp>
 #include <nano/node/ledger_notifications.hpp>
-#include <nano/node/local_vote_history.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/transport/formatting.hpp>

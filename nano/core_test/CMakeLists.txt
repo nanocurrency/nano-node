@@ -121,7 +121,6 @@ add_executable(
   vote_solicitor.cpp
   vote_results.cpp
   vote_router.cpp
-  voting.cpp
   wallet.cpp
   wallets.cpp
   wallets_backend.cpp
