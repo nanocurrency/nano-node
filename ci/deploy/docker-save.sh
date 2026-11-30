@@ -10,7 +10,7 @@ arch=$2
 output_dir=$3
 
 image_ref=$(docker image inspect --format '{{.Id}}' "$image")
-docker run --rm "$image_ref" --version
+docker run --rm --platform "linux/$arch" "$image_ref" --version
 
 mkdir -p "$output_dir"
 archive=$(mktemp "$output_dir/docker-save.XXXXXXXX")
