@@ -57,7 +57,7 @@ public:
 	/** Returns the trended online stake and the principal minimum from one reading */
 	nano::online_stake online_stake () const;
 
-	/** List of online representatives, both the currently sampling ones and the ones observed in the previous sampling period */
+	/** List of the representatives that count as online */
 	std::vector<nano::account> list ();
 
 	void clear ();

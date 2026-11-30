@@ -6,6 +6,7 @@
 #include <nano/lib/keypair.hpp>
 #include <nano/lib/numbers.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 
@@ -106,7 +107,11 @@ struct solicitation_constants final
 	std::size_t channel_messages{ 32 }; // Messages planned per channel and traffic type in one round, what a channel queue takes while below its max threshold
 };
 
-/** Election timings and quorum */
+/**
+ * Election timings and quorum.
+ * A tally weighs every vote an election holds, the quorum delta only the weight of the representatives that count as online.
+ * So an election must end before a representative it holds a vote of stops counting, which is why that time derives from the election's time to live.
+ */
 struct election_constants final
 {
 	std::chrono::milliseconds tick_interval{ 300ms }; // Time between ticks of an election
@@ -119,6 +124,7 @@ struct election_constants final
 	std::chrono::milliseconds request_interval{ 15s }; // Longest gap between an election's vote requests, the gap doubles up to it from the base latency
 	std::chrono::milliseconds time_to_live{ 5min }; // Longest a priority or manual election runs without confirming
 	std::chrono::milliseconds time_to_live_hinted{ 30s }; // Longest a hinted or optimistic election runs without confirming
+	std::chrono::milliseconds online_rep_cutoff{ std::max (time_to_live, time_to_live_hinted) * 2 }; // How long a representative counts as online after a vote of it reached an election, twice the longest election
 	std::chrono::seconds vote_cooldown{ 15s }; // Shortest time between the non-final votes an election takes from one representative
 	std::chrono::seconds vote_cooldown_tier_2{ 5s }; // The same for a representative of tier 2
 	std::chrono::seconds vote_cooldown_tier_3{ 1s }; // The same for a representative of tier 3

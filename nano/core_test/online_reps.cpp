@@ -512,3 +512,48 @@ TEST (online_reps, online_stake_classifies_weight)
 	ASSERT_EQ (nano::rep_tier::tier_2, stake.tier (stake.trended / 20));
 	ASSERT_EQ (nano::rep_tier::tier_3, stake.tier (stake.trended / 20 + 1));
 }
+
+/*
+ * A representative stays online for as long as an election holds its vote.
+ * The election weighs that vote until it ends, so the quorum delta has to count the representative for just as long.
+ */
+TEST (online_reps, election_vote_stays_online)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // Only a vote that reaches an election marks its representative as online
+	auto & node = *system.add_node (flags);
+
+	// An election that a single non-final vote cannot confirm
+	auto blocks = nano::test::setup_independent_blocks (system, node, 1);
+	ASSERT_TRUE (nano::test::start_elections (system, node, blocks));
+	auto const block = blocks.front ();
+
+	// The vote reaches the election and marks its representative as online
+	auto vote = nano::test::make_vote (nano::dev::genesis_key, blocks, /* timestamp */ 1024 * 1024);
+	node.route_vote (vote);
+	auto const online = node.online_reps.online ();
+	ASSERT_GT (online, 0);
+
+	// Several sampling periods pass, each one dropping the representatives that were quiet for too long
+	ASSERT_ALWAYS_EQ (node.network_params.node.weight_interval * 4, online, node.online_reps.online ());
+
+	// The election ran throughout
+	ASSERT_TRUE (node.active.active (block->qualified_root ()));
+}
+
+/*
+ * A node whose elections could outlive the online status of a representative does not start.
+ * The cutoff has to stay at least twice the longest election, or a vote would count in a tally after its representative left the quorum delta.
+ */
+TEST (online_reps_DeathTest, election_outlives_online_rep_cutoff)
+{
+	testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+	nano::test::system system;
+	auto config = system.default_config ();
+
+	// An election lifetime raised on its own leaves the cutoff behind
+	config.network_params.election.time_to_live = config.network_params.election.online_rep_cutoff;
+	ASSERT_DEATH (system.add_node (config), "online_rep_cutoff >= ");
+}
