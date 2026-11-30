@@ -22,4 +22,4 @@ docker run --rm \
     -e NANO_BACKEND \
     -e NANO_TEST_DEADLINE_SCALE_FACTOR \
     nano-test:latest \
-    bash -c "source ci/tests/setup-core-dumps.sh && cd build && ../ci/tests/run-${TEST_TYPE}-tests.sh"
+    bash -c "source ci/setup-core-dumps.sh && cd build && ../ci/run-${TEST_TYPE}-tests.sh"

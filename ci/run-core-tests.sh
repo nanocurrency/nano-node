@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_dir=$(dirname "${BASH_SOURCE[0]}")
-source "${script_dir}/common.sh"
+source "${script_dir}/test-common.sh"
 
 # Without dump collection there is nothing to opt out of, so run the suite in one go.
 if [ -z "${COREDUMP_DIR-}" ]; then

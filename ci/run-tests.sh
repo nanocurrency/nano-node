@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 
-source "$(dirname "$BASH_SOURCE")/common.sh"
+source "$(dirname "$BASH_SOURCE")/test-common.sh"
 
 target=$1
 if [ -z "${target-}" ]; then

@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 
-source "$(dirname "$BASH_SOURCE")/common.sh"
+source "$(dirname "$BASH_SOURCE")/test-common.sh"
 
 # Path to the nano-node repository can be provided as an argument
 # Otherwise parent directory of working directory is assumed

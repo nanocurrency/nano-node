@@ -9,9 +9,9 @@ add_custom_target(
 add_custom_target(
   coverage_tests
   COMMAND echo "RUN TESTS FOR COVERAGE"
-  COMMAND ${PROJECT_SOURCE_DIR}/ci/tests/run-core-tests.sh || true
-  COMMAND ${PROJECT_SOURCE_DIR}/ci/tests/run-rpc-tests.sh || true
-  COMMAND ${PROJECT_SOURCE_DIR}/ci/tests/run-system-tests.sh || true
+  COMMAND ${PROJECT_SOURCE_DIR}/ci/run-core-tests.sh || true
+  COMMAND ${PROJECT_SOURCE_DIR}/ci/run-rpc-tests.sh || true
+  COMMAND ${PROJECT_SOURCE_DIR}/ci/run-system-tests.sh || true
   WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
   DEPENDS clean_coverage)
 
