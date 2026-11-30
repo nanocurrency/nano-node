@@ -1,33 +1,26 @@
 #!/bin/bash
-
-# System-level core dump setup for CI environments
+set -eo pipefail
 
 DEFAULT_COREDUMP_DIR="/cores"
 
+prepare_core_dumps() {
+    sudo mkdir -p "${DEFAULT_COREDUMP_DIR}"
+    sudo chmod a+w "${DEFAULT_COREDUMP_DIR}"
+    rm -f "${DEFAULT_COREDUMP_DIR}"/core*
+    ulimit -c unlimited
+}
+
 case "$(uname -s)" in
     Linux*)
-        # Ensure directory exists and is writable for core dumps
-        sudo mkdir -p "${DEFAULT_COREDUMP_DIR}"
-        sudo chmod a+w "${DEFAULT_COREDUMP_DIR}"
-        # Remove any leftover core dumps from previous runs
-        rm -f "${DEFAULT_COREDUMP_DIR}"/core*
-        # Enable core dumps
-        ulimit -c unlimited
+        prepare_core_dumps
         echo "${DEFAULT_COREDUMP_DIR}/core-%e.%p" | sudo tee /proc/sys/kernel/core_pattern
-        
+
         export COREDUMP_DIR=${DEFAULT_COREDUMP_DIR}
 
         echo "Core dumps enabled (Linux)"
         ;;
     Darwin*)
-        # Ensure directory exists and is writable for core dumps
-        sudo mkdir -p "${DEFAULT_COREDUMP_DIR}"
-        sudo chmod a+w "${DEFAULT_COREDUMP_DIR}"
-        # Remove any leftover core dumps from previous runs
-        rm -f "${DEFAULT_COREDUMP_DIR}"/core*
-        # Enable core dumps
-        ulimit -c unlimited
-        # Configure core dump filename to include executable name (%N) and PID (%P)
+        prepare_core_dumps
         sudo sysctl kern.corefile="${DEFAULT_COREDUMP_DIR}/core-%N.%P"
 
         export COREDUMP_DIR=${DEFAULT_COREDUMP_DIR}

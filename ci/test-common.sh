@@ -1,20 +1,8 @@
 #!/usr/bin/env bash
 
-get_exec_extension() {
-    case "$(uname -s)" in
-        Linux*|Darwin*)     
-            echo ""
-            ;;
-        CYGWIN*|MINGW32*|MSYS*|MINGW*)
-            echo ".exe"
-            ;;
-        *)
-            echo "Unknown OS"
-            exit 1
-            ;;
-    esac
-}
-
-get_test_executable() {
-    echo "./${1}$(get_exec_extension)"
-}
+# Executable suffix in the build directory
+case "$(uname -s)" in
+    Linux*|Darwin*) exe_suffix='' ;;
+    CYGWIN*|MINGW*|MSYS*) exe_suffix='.exe' ;;
+    *) echo "Unsupported test platform: $(uname -s)" >&2; return 1 ;;
+esac

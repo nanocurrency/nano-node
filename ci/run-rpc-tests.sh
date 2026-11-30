@@ -1,4 +1,4 @@
 #!/bin/bash
 set -euo pipefail
 
-$(dirname "$BASH_SOURCE")/run-tests.sh rpc_test
+exec "$(dirname "${BASH_SOURCE[0]}")/run-tests.sh" rpc_test

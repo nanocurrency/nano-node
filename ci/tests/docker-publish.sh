@@ -1,6 +1,8 @@
 #!/bin/bash
+# Bash 3.2 ignores errexit on standalone [[ ... ]] assertions, so use test for those checks
 set -Eeuo pipefail
 
+publisher="$(dirname "${BASH_SOURCE[0]}")/../deploy/docker-push.sh"
 state=$(mktemp -d)
 trap 'rm -rf "$state"' EXIT
 trap 'echo "Publisher test failed at line $LINENO" >&2; cat "$state/log" >&2' ERR
@@ -53,23 +55,28 @@ export PATH="$state:$PATH"
 publish() {
     : > "$state/writes"
     : > "$GITHUB_OUTPUT"
-    bash ci/deploy/docker-push.sh "$index" "$@" > "$state/log" 2>&1
+    bash "$publisher" "$index" "$@" > "$state/log" 2>&1
+}
+
+assert_no_digest() {
+    if grep -q "^${1}_digest=" "$GITHUB_OUTPUT"; then
+        echo "Unexpected attestation digest for $1" >&2
+        return 1
+    fi
 }
 
 assert_no_publication() {
     test ! -s "$state/writes"
-    if grep -Eq '^(ghcr|hub)_digest=' "$GITHUB_OUTPUT"; then
-        echo "Publisher emitted an attestation digest after a failed registry check" >&2
-        return 1
-    fi
+    assert_no_digest ghcr
+    assert_no_digest hub
 }
 
 # A matching version with a warning allows the retry to fill the missing registry
 echo "$expected_digest" > "$state/$ghcr:V1"
 publish "$ghcr:V1" "$hub:V1"
 grep -Fq "previously not found [http 404]: $ghcr:V1" "$state/log"
-[[ $(<"$state/$hub:V1") == "$expected_digest" ]]
-[[ $(<"$state/writes") == "$hub@$expected_digest"$'\n'"$hub:V1" ]]
+test "$(<"$state/$hub:V1")" = "$expected_digest"
+test "$(<"$state/writes")" = "$hub@$expected_digest"$'\n'"$hub:V1"
 
 # A Hub conflict blocks a pending tag and the attestation for a matching GHCR version
 export CI_TAG=V2
@@ -100,16 +107,17 @@ if publish "$ghcr:$CI_TAG" "$ghcr:latest" "$hub:$CI_TAG"; then
     exit 1
 fi
 grep -Fq "Upload failed for $hub:$CI_TAG" "$state/log"
-[[ $(<"$state/$ghcr:$CI_TAG") == "$expected_digest" && ! -f "$state/$hub:$CI_TAG" ]]
-[[ -f "$state/$hub@$expected_digest" ]]
-[[ $(<"$GITHUB_OUTPUT") == "ghcr_digest=$expected_digest" ]]
+test "$(<"$state/$ghcr:$CI_TAG")" = "$expected_digest"
+test ! -f "$state/$hub:$CI_TAG"
+test -f "$state/$hub@$expected_digest"
+test "$(<"$GITHUB_OUTPUT")" = "ghcr_digest=$expected_digest"
 
 # The retry verifies the existing GHCR version and the newly published Hub version
 unset failed_copy
 publish "$ghcr:$CI_TAG" "$ghcr:latest" "$hub:$CI_TAG"
 grep -Fxq "ghcr_digest=$expected_digest" "$GITHUB_OUTPUT"
 grep -Fxq "hub_digest=$expected_digest" "$GITHUB_OUTPUT"
-[[ $(<"$state/writes") == "$hub@$expected_digest"$'\n'"$hub:$CI_TAG" ]]
+test "$(<"$state/writes")" = "$hub@$expected_digest"$'\n'"$hub:$CI_TAG"
 
 # Both version digests remain available if a later latest upload fails
 export failed_copy="$hub:latest"
@@ -125,7 +133,7 @@ grep -Fxq "hub_digest=$expected_digest" "$GITHUB_OUTPUT"
 publish "$ghcr:$CI_TAG" "$hub:$CI_TAG"
 grep -Fxq "ghcr_digest=$expected_digest" "$GITHUB_OUTPUT"
 grep -Fxq "hub_digest=$expected_digest" "$GITHUB_OUTPUT"
-[[ ! -s "$state/writes" ]]
+test ! -s "$state/writes"
 
 # A fork without Hub credentials publishes the version and latest only to its lowercase GHCR path
 unset failed_copy
@@ -137,14 +145,17 @@ mkdir -p "$state/$ghcr_namespace" "$state/$hub_namespace"
 DOCKER_PASSWORD='' publish --workflow-tags
 grep -Fxq "ghcr_repository=$ghcr_namespace/$IMAGE_NAME" "$GITHUB_OUTPUT"
 grep -Fxq "ghcr_digest=$expected_digest" "$GITHUB_OUTPUT"
-[[ -f "$state/$ghcr_namespace/$IMAGE_NAME:$CI_TAG" && -f "$state/$ghcr_namespace/$IMAGE_NAME:latest" ]]
-[[ ! -e "$state/$hub_namespace/$IMAGE_NAME:$CI_TAG" && $(<"$GITHUB_OUTPUT") != *hub_digest=* ]]
+test -f "$state/$ghcr_namespace/$IMAGE_NAME:$CI_TAG"
+test -f "$state/$ghcr_namespace/$IMAGE_NAME:latest"
+test ! -e "$state/$hub_namespace/$IMAGE_NAME:$CI_TAG"
+assert_no_digest hub
 
 # Hub gets the live version without latest
 DOCKER_PASSWORD=test publish --workflow-tags
 grep -Fxq "hub_repository=$hub_namespace/$IMAGE_NAME" "$GITHUB_OUTPUT"
 grep -Fxq "hub_digest=$expected_digest" "$GITHUB_OUTPUT"
-[[ -f "$state/$hub_namespace/$IMAGE_NAME:$CI_TAG" && ! -e "$state/$hub_namespace/$IMAGE_NAME:latest" ]]
+test -f "$state/$hub_namespace/$IMAGE_NAME:$CI_TAG"
+test ! -e "$state/$hub_namespace/$IMAGE_NAME:latest"
 
 # A failed beta upload leaves GHCR ready to attest and a retry fills both Hub tags
 export NETWORK=beta IMAGE_NAME=nano-beta DOCKER_REGISTRY=''
@@ -156,11 +167,12 @@ if DOCKER_PASSWORD=test failed_copy="$hub_namespace/$IMAGE_NAME:$CI_TAG" publish
 fi
 grep -Fxq "ghcr_repository=$ghcr_namespace/$IMAGE_NAME" "$GITHUB_OUTPUT"
 grep -Fxq "ghcr_digest=$expected_digest" "$GITHUB_OUTPUT"
-[[ $(<"$GITHUB_OUTPUT") != *hub_digest=* ]]
+assert_no_digest hub
 DOCKER_PASSWORD=test publish --workflow-tags
 grep -Fxq "hub_repository=$hub_namespace/$IMAGE_NAME" "$GITHUB_OUTPUT"
 grep -Fxq "hub_digest=$expected_digest" "$GITHUB_OUTPUT"
-[[ -f "$state/$hub_namespace/$IMAGE_NAME:$CI_TAG" && -f "$state/$hub_namespace/$IMAGE_NAME:latest" ]]
+test -f "$state/$hub_namespace/$IMAGE_NAME:$CI_TAG"
+test -f "$state/$hub_namespace/$IMAGE_NAME:latest"
 
 # Both version tags match, but the final Hub latest lookup must also pass before attestation
 if DOCKER_PASSWORD=test denied_target="$hub_namespace/$IMAGE_NAME:latest" publish --workflow-tags; then

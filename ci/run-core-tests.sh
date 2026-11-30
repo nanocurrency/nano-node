@@ -18,7 +18,7 @@ death_test_filter='*DeathTest.*:*DeathTest/*.*'
 
 # Guard the naming convention: if it ever drifts, the death tests would silently fall
 # into the dump-collecting pass and fill the disk again with nothing reporting it.
-listed=$("$(get_test_executable core_test)" --gtest_list_tests --gtest_filter="${death_test_filter}")
+listed=$("./core_test${exe_suffix}" --gtest_list_tests --gtest_filter="${death_test_filter}")
 case "${listed}" in
     *DeathTest*) ;;
     *)

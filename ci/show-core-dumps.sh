@@ -1,5 +1,5 @@
 #!/bin/bash
-set -uo pipefail
+set -euo pipefail
 
 EXECUTABLE=${1-}
 
@@ -38,10 +38,6 @@ analyze_core_dump() {
             return 1
             ;;
     esac
-
-    # Remove the analyzed core dump file
-    echo "Removing analyzed core dump: $core_dump"
-    rm "$core_dump"
 }
 
 # List core dump files
@@ -53,12 +49,20 @@ echo "::endgroup::"
 shopt -s nullglob
 core_dumps=("${COREDUMP_DIR}"/core*)
 
-if [ ${#core_dumps[@]} -gt 0 ]; then
-    for core_dump in "${core_dumps[@]}"; do
-        echo "::group::Analyzing core dump: $core_dump"
-        analyze_core_dump "$core_dump" "${EXECUTABLE}"
-        echo "::endgroup::"
-    done
-else
+if (( ${#core_dumps[@]} == 0 )); then
     echo "No core dump file found."
+    exit 0
 fi
+
+status=0
+for core_dump in "${core_dumps[@]}"; do
+    echo "::group::Analyzing core dump: $core_dump"
+    if ! analyze_core_dump "$core_dump" "${EXECUTABLE}"; then
+        echo "::warning::Debugger failed for $core_dump" >&2
+        status=1
+    fi
+    # Reclaim runner disk space after each backtrace attempt
+    rm -- "$core_dump"
+    echo "::endgroup::"
+done
+exit "$status"
