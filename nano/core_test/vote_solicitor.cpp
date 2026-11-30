@@ -1049,9 +1049,9 @@ TEST (vote_solicitor, election_round_directed_delay)
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
 	// Neither the delay nor the flood and directed intervals run out during the test
-	config.network_params.network.block_broadcast_delay = 1h;
-	config.network_params.network.block_flood_interval = 1h;
-	config.network_params.network.block_broadcast_interval = 1h;
+	config.network_params.election.block_broadcast_delay = 1h;
+	config.network_params.election.block_flood_interval = 1h;
+	config.network_params.election.block_broadcast_interval = 1h;
 	nano::node_flags flags;
 	flags.disable_rep_crawler = true;
 	auto & node = *system.add_node (config, flags);

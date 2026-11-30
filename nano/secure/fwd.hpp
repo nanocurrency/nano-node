@@ -7,6 +7,7 @@ namespace nano
 {
 class account_info;
 class election_ballot;
+struct election_constants;
 class ledger;
 class ledger_cache;
 class ledger_constants;

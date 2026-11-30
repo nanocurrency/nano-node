@@ -2,6 +2,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/keypair.hpp>
 #include <nano/secure/election_ballot.hpp>
+#include <nano/secure/network_params.hpp>
 #include <nano/secure/vote.hpp>
 #include <nano/test_common/random.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -185,10 +186,11 @@ TEST (calculate_vote_cooldown, tiers)
 {
 	// With an online stake of 100 the upper tier boundaries sit at weight 5 (5%) and weight 1 (1%), both exclusive
 	nano::uint128_t const online_stake{ 100 };
-	ASSERT_EQ (1s, nano::calculate_vote_cooldown (6, online_stake)); // More than 5%
-	ASSERT_EQ (5s, nano::calculate_vote_cooldown (2, online_stake)); // More than 1%
-	ASSERT_EQ (15s, nano::calculate_vote_cooldown (1, online_stake)); // Tier 1
-	ASSERT_EQ (15s, nano::calculate_vote_cooldown (0, online_stake)); // No tier
+	nano::election_constants const constants{};
+	ASSERT_EQ (1s, nano::calculate_vote_cooldown (6, online_stake, constants)); // More than 5%
+	ASSERT_EQ (5s, nano::calculate_vote_cooldown (2, online_stake, constants)); // More than 1%
+	ASSERT_EQ (15s, nano::calculate_vote_cooldown (1, online_stake, constants)); // Tier 1
+	ASSERT_EQ (15s, nano::calculate_vote_cooldown (0, online_stake, constants)); // No tier
 }
 
 /*

@@ -1,6 +1,7 @@
 #include <nano/lib/assert.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/secure/election_ballot.hpp>
+#include <nano/secure/network_params.hpp>
 #include <nano/secure/rep_tiers.hpp>
 #include <nano/secure/vote.hpp>
 
@@ -33,26 +34,26 @@ bool nano::vote_with_weight_info::is_final () const
  * calculate_vote_cooldown
  */
 
-std::chrono::seconds nano::calculate_vote_cooldown (nano::uint128_t weight, nano::uint128_t online_stake)
+std::chrono::seconds nano::calculate_vote_cooldown (nano::uint128_t weight, nano::uint128_t online_stake, nano::election_constants const & constants)
 {
 	// The throttling levels follow the shared rep tier boundaries
-	return calculate_vote_cooldown (nano::calculate_rep_tier (weight, online_stake));
+	return calculate_vote_cooldown (nano::calculate_rep_tier (weight, online_stake), constants);
 }
 
-std::chrono::seconds nano::calculate_vote_cooldown (nano::rep_tier tier)
+std::chrono::seconds nano::calculate_vote_cooldown (nano::rep_tier tier, nano::election_constants const & constants)
 {
 	switch (tier)
 	{
 		case nano::rep_tier::tier_3:
-			return std::chrono::seconds{ 1 };
+			return constants.vote_cooldown_tier_3;
 		case nano::rep_tier::tier_2:
-			return std::chrono::seconds{ 5 };
+			return constants.vote_cooldown_tier_2;
 		case nano::rep_tier::tier_1:
 		case nano::rep_tier::none:
-			return std::chrono::seconds{ 15 };
+			return constants.vote_cooldown;
 	}
 	debug_assert (false);
-	return std::chrono::seconds{ 15 };
+	return constants.vote_cooldown;
 }
 
 /*

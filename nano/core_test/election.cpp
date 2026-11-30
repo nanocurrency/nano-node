@@ -473,7 +473,7 @@ TEST (election, quorum_minimum_update_weight_before_quorum_checks)
 
 	nano::keypair key1;
 	nano::send_block_builder builder;
-	auto const amount = ((nano::uint256_t (node_config.online_weight_minimum.number ()) * nano::online_reps::online_weight_quorum) / 100).convert_to<nano::uint128_t> () - 1;
+	auto const amount = ((nano::uint256_t (node_config.online_weight_minimum.number ()) * node_config.network_params.election.quorum_percent) / 100).convert_to<nano::uint128_t> () - 1;
 
 	auto const latest = node1.latest (nano::dev::genesis_key.pub);
 	auto const send1 = builder.make_block ()
@@ -1017,7 +1017,7 @@ TEST (election, passive_duration)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
-	auto const passive_duration = node.network_params.network.election_passive_duration;
+	auto const passive_duration = node.network_params.election.passive_duration;
 
 	// The election's passive phase starts between the two readings
 	auto const before = std::chrono::steady_clock::now ();

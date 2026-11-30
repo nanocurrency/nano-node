@@ -64,10 +64,6 @@ public:
 
 	nano::container_info container_info () const;
 
-public:
-	// TODO: This should be in the network constants
-	static unsigned constexpr online_weight_quorum = 67;
-
 private: // Dependencies
 	nano::node_config const & config;
 	nano::node & node;

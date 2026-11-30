@@ -166,7 +166,7 @@ TEST (election_scheduler, transition_optimistic_to_priority)
 	config.optimistic_scheduler->gap_threshold = 1;
 	config.enable_voting = true;
 	config.hinted_scheduler->enable = false;
-	config.network_params.network.vote_broadcast_interval = 15000ms;
+	config.network_params.election.vote_broadcast_interval = 15000ms;
 	auto & node = *system.add_node (config);
 
 	// Add representative

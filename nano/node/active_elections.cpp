@@ -529,7 +529,7 @@ void nano::active_elections::tick_elections (nano::unique_lock<nano::mutex> & lo
 	debug_assert (lock.owns_lock ());
 
 	auto const now = std::chrono::steady_clock::now ();
-	auto const cutoff = now - node.network_params.network.aec_loop_interval;
+	auto const cutoff = now - node.network_params.election.tick_interval;
 	auto const election_list = index.list (cutoff, now);
 	debug_assert (!election_list.empty ()); // Shouldn't be called if there are no elections to process
 
@@ -596,7 +596,7 @@ bool nano::active_elections::predicate () const
 {
 	debug_assert (!mutex.try_lock ());
 
-	auto cutoff = std::chrono::steady_clock::now () - node.network_params.network.aec_loop_interval;
+	auto cutoff = std::chrono::steady_clock::now () - node.network_params.election.tick_interval;
 	return index.any (cutoff);
 }
 
@@ -615,7 +615,7 @@ void nano::active_elections::run ()
 		}
 		else
 		{
-			condition.wait_for (lock, node.network_params.network.aec_loop_interval / 2, [this] {
+			condition.wait_for (lock, node.network_params.election.tick_interval / 2, [this] {
 				return stopped || predicate ();
 			});
 		}
@@ -645,7 +645,7 @@ void nano::active_elections::checkup_elections (nano::unique_lock<nano::mutex> &
 	};
 
 	auto const now = std::chrono::steady_clock::now ();
-	auto const min_duration = node.network_params.network.aec_loop_interval * 3;
+	auto const min_duration = node.network_params.election.tick_interval * 3;
 
 	std::deque<std::shared_ptr<nano::election>> stale_elections;
 
