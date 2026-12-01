@@ -21,7 +21,7 @@ struct duty_limit
 /**
  * Limits the share of wall time a task spends working.
  * The task charges the time each stretch of work took and may start the next one once nothing is owed, so a long stretch is followed by a rest in proportion.
- * A token bucket over time, where a token is a microsecond of work. Not thread-safe.
+ * A token bucket over time, where a token is a nanosecond of work. Not thread-safe.
  */
 class duty_limiter final
 {
@@ -38,7 +38,7 @@ public:
 	void charge (std::chrono::nanoseconds worked, clock::time_point now = clock::now ());
 
 	// Time that can still be worked before a rest is owed
-	std::chrono::microseconds available (clock::time_point now = clock::now ()) const;
+	std::chrono::nanoseconds available (clock::time_point now = clock::now ()) const;
 
 private:
 	nano::rate::token_bucket bucket;

@@ -5,10 +5,10 @@
 
 namespace
 {
-// Microseconds of work the limit allows per second of wall time
+// Nanoseconds of work the limit allows per second of wall time
 std::size_t compute_rate (nano::duty_limit limit)
 {
-	return limit.percent * 10'000;
+	return limit.percent * 10'000'000;
 }
 }
 
@@ -29,12 +29,12 @@ void nano::duty_limiter::charge (std::chrono::nanoseconds worked, clock::time_po
 {
 	debug_assert (worked >= std::chrono::nanoseconds::zero ());
 
-	auto const tokens = std::chrono::duration_cast<std::chrono::microseconds> (worked).count ();
-	bucket.force_consume (static_cast<std::size_t> (std::max<std::chrono::microseconds::rep> (tokens, 0)), now);
+	auto const tokens = std::max<std::chrono::nanoseconds::rep> (worked.count (), 0);
+	bucket.force_consume (static_cast<std::size_t> (tokens), now);
 }
 
-std::chrono::microseconds nano::duty_limiter::available (clock::time_point now) const
+std::chrono::nanoseconds nano::duty_limiter::available (clock::time_point now) const
 {
 	auto const tokens = bucket.available (now);
-	return std::chrono::microseconds{ static_cast<std::chrono::microseconds::rep> (tokens) };
+	return std::chrono::nanoseconds{ static_cast<std::chrono::nanoseconds::rep> (tokens) };
 }
