@@ -1,9 +1,9 @@
 #pragma once
 
+#include <nano/lib/background_pacer.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/observer_set.hpp>
-#include <nano/lib/rate_limiting.hpp>
 #include <nano/node/fwd.hpp>
 #include <nano/secure/account_info.hpp>
 #include <nano/secure/common.hpp>
@@ -25,6 +25,8 @@ public:
 	bool enable{ true };
 	/** Number of accounts to scan per second. */
 	size_t rate_limit{ 10000 };
+	/** Share of wall time in percent that scanning and activating what it finds may take, 0 for no limit. */
+	size_t duty_limit{ 10 };
 	/** Number of accounts per second to process. */
 	size_t batch_size{ 1000 };
 };
@@ -69,7 +71,8 @@ private:
 	void populate_backlog (nano::unique_lock<nano::mutex> & lock);
 
 private:
-	nano::rate_limiter limiter;
+	// Holds the scan to its rate and duty limits
+	nano::background_pacer pacer;
 
 	/** This is a manual trigger, the ongoing backlog population does not use this.
 	 *  It can be triggered even when backlog population (frontiers confirmation) is disabled. */
