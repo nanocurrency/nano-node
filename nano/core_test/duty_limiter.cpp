@@ -43,7 +43,7 @@ TEST (duty_limiter, rest_follows_work)
 	auto const end = start + 500ms;
 	limiter.charge (500ms, end);
 
-	// The next stretch has to wait until the 400ms owed and one more microsecond are earned back
+	// The next stretch has to wait until the 400ms owed and a little more are earned back
 	auto const result = limiter.ready (end);
 	ASSERT_FALSE (result);
 	ASSERT_EQ (result.retry_after, 4001ms);
@@ -144,4 +144,22 @@ TEST (duty_limiter, full_share)
 		limiter.charge (500ms, now);
 		ASSERT_TRUE (limiter.ready (now));
 	}
+}
+
+/*
+ * Time is charged to the nanosecond, so a task that works in steps far shorter than a millisecond is held to its share like any other
+ */
+TEST (duty_limiter, short_stretches)
+{
+	auto const now = test_clock::now ();
+	nano::duty_limiter limiter{ nano::duty_limit{ .percent = 10 }, now };
+
+	// A hundred stretches of just under a microsecond each
+	for (int stretch = 0; stretch < 100; ++stretch)
+	{
+		limiter.charge (999ns, now);
+	}
+
+	// All of them came off the 100ms allowance
+	ASSERT_EQ (limiter.available (now), 100ms - 99'900ns);
 }

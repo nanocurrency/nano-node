@@ -41,7 +41,7 @@ std::chrono::nanoseconds nano::background_pacer::leave (clock::time_point now)
 nano::container_info nano::background_pacer::container_info () const
 {
 	auto const items = rate.available ();
-	auto const microseconds = duty.available ().count ();
+	auto const microseconds = std::chrono::duration_cast<std::chrono::microseconds> (duty.available ()).count ();
 
 	nano::container_info info;
 	info.put ("rate", items);
