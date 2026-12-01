@@ -126,8 +126,6 @@ add_library(
   ledger_notifications.cpp
   local_block_broadcaster.cpp
   local_block_broadcaster.hpp
-  local_vote_history.cpp
-  local_vote_history.hpp
   make_store.hpp
   make_store.cpp
   message_dispatcher.hpp
@@ -246,8 +244,6 @@ add_library(
   vote_rebroadcaster.cpp
   vote_router.hpp
   vote_router.cpp
-  vote_spacing.hpp
-  vote_spacing.cpp
   wallet.hpp
   wallet.cpp
   websocket.hpp

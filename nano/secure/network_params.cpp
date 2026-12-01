@@ -98,7 +98,6 @@ nano::network_params::network_params (nano::network_type network_type) :
 	work{ work_thresholds_for_network (network_type) },
 	network{ work, network_type },
 	ledger{ network_type },
-	voting{ network },
 	node{ network },
 	portmapping{ network },
 	bootstrap{ network }
@@ -249,16 +248,6 @@ nano::node_constants::node_constants (nano::network_constants const & network_co
 	unchecked_cleaning_interval = std::chrono::minutes (30);
 	weight_interval = network_constants.is_dev_network () ? std::chrono::seconds (1) : std::chrono::minutes (5);
 	weight_cutoff = (network_constants.is_live_network () || network_constants.is_test_network ()) ? std::chrono::weeks (2) : std::chrono::days (1);
-}
-
-/*
- *
- */
-
-nano::voting_constants::voting_constants (nano::network_constants const & network_constants) :
-	max_cache{ network_constants.is_dev_network () ? 256U : 128U * 1024 },
-	delay{ network_constants.is_dev_network () ? 1 : 15 }
-{
 }
 
 /*

@@ -42,7 +42,6 @@ class fork_cache_config;
 class ledger_notifications;
 class local_block_broadcaster;
 class local_block_broadcaster_config;
-class local_vote_history;
 class logger;
 class message_dispatcher;
 class message_processor;
@@ -92,7 +91,6 @@ class vote_results;
 class vote_router;
 class vote_solicitor;
 class vote_solicitor_round;
-class vote_spacing;
 class voting_policy;
 class websocket_server;
 

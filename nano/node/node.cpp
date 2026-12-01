@@ -33,7 +33,6 @@
 #include <nano/node/fork_cache.hpp>
 #include <nano/node/ledger_notifications.hpp>
 #include <nano/node/local_block_broadcaster.hpp>
-#include <nano/node/local_vote_history.hpp>
 #include <nano/node/make_store.hpp>
 #include <nano/node/message_dispatcher.hpp>
 #include <nano/node/message_processor.hpp>
@@ -198,8 +197,6 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	rep_crawler{ *rep_crawler_impl },
 	rep_tiers_impl{ std::make_unique<nano::rep_tiers> (ledger, network_params, online_reps, stats, logger) },
 	rep_tiers{ *rep_tiers_impl },
-	history_impl{ std::make_unique<nano::local_vote_history> (config.network_params.voting) },
-	history{ *history_impl },
 	block_uniquer_impl{ std::make_unique<nano::block_uniquer> () },
 	block_uniquer{ *block_uniquer_impl },
 	vote_uniquer_impl{ std::make_unique<nano::vote_uniquer> () },
@@ -287,14 +284,6 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 					websocket.server->broadcast (nano::websocket::message_builder (ledger).new_block_arrived (*context.block));
 				}
 			}
-		}
-	});
-
-	// Do some cleanup of rolled back blocks
-	ledger_notifications.blocks_rolled_back.add ([this] (auto const & blocks, auto const & rollback_root) {
-		for (auto const & block : blocks)
-		{
-			history.erase (block->root ());
 		}
 	});
 
@@ -1030,7 +1019,6 @@ nano::container_info nano::node::container_info () const
 	info.add ("rep_crawler", rep_crawler.container_info ());
 	info.add ("block_processor", block_processor.container_info ());
 	info.add ("online_reps", online_reps.container_info ());
-	info.add ("history", history.container_info ());
 	info.add ("block_uniquer", block_uniquer.container_info ());
 	info.add ("vote_uniquer", vote_uniquer.container_info ());
 	info.add ("cementing_set", cementing_set.container_info ());

@@ -183,8 +183,6 @@ public:
 	nano::rep_crawler & rep_crawler;
 	std::unique_ptr<nano::rep_tiers> rep_tiers_impl;
 	nano::rep_tiers & rep_tiers;
-	std::unique_ptr<nano::local_vote_history> history_impl;
-	nano::local_vote_history & history;
 	std::unique_ptr<nano::block_uniquer> block_uniquer_impl;
 	nano::block_uniquer & block_uniquer;
 	std::unique_ptr<nano::vote_uniquer> vote_uniquer_impl;
