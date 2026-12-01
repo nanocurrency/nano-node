@@ -5,16 +5,45 @@
 #include <nano/node/nodeconfig.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/ledger_context.hpp>
+#include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <numeric>
+#include <thread>
 #include <unordered_set>
+#include <vector>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+/**
+ * Standalone backlog scan over a ledger that holds the genesis account alone, stopped when the test ends
+ */
+struct scan_context
+{
+	explicit scan_context (nano::backlog_scan_config config_a) :
+		config{ config_a },
+		scan{ config, ledger_ctx.ledger (), ledger_ctx.stats () }
+	{
+	}
+
+	~scan_context ()
+	{
+		scan.stop ();
+	}
+
+	nano::test::ledger_context ledger_ctx{ nano::test::ledger_empty () };
+	nano::backlog_scan_config config;
+	nano::backlog_scan scan;
+};
+}
 
 /*
  * Ensures all not confirmed accounts get activated by backlog scan periodically
@@ -80,4 +109,38 @@ TEST (backlog, election_activation)
 		ASSERT_EQ (nano::block_status::progress, node.ledger.process (transaction, send));
 	}
 	ASSERT_TIMELY_EQ (5s, node.active.size (), 1);
+}
+
+/*
+ * The duty limit covers what the scan's observers do with a batch: at 1% an observer that takes 15ms overdraws the 10ms the limit starts with, so the next batch waits half a second for that to be earned back
+ */
+TEST (backlog, duty_limit)
+{
+	nano::test::system system;
+
+	// No rate limit, so that the duty limit alone decides when the next batch starts
+	nano::backlog_scan_config config;
+	config.rate_limit = 0;
+	config.duty_limit = 1;
+	scan_context ctx{ config };
+
+	// The observer notes when each batch reaches it, then takes its time
+	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> batches;
+	ctx.scan.batch_scanned.add ([batches] (auto const &) {
+		batches->push_back (std::chrono::steady_clock::now ());
+		std::this_thread::sleep_for (15ms);
+	});
+
+	// The ledger holds one account, so every pass over it is one batch
+	ctx.scan.start ();
+	ASSERT_TIMELY (5s, batches->size () >= 2);
+
+	// The second batch could only start once the 5ms overdrawn by the first were earned back
+	auto const first = batches->at (0);
+	auto const second = batches->at (1);
+	ASSERT_GE (second - first, 500ms);
+
+	// That wait is counted against the duty limit, and none against the rate limit that is off
+	ASSERT_GE (ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::duty_limited), 1u);
+	ASSERT_EQ (0, ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited));
 }

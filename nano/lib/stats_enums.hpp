@@ -540,6 +540,8 @@ enum class detail
 	activate_skip,
 	activate_full,
 	scanned,
+	rate_limited,
+	duty_limited,
 
 	// active_elections
 	insert,
@@ -813,6 +815,7 @@ enum class sample
 	_invalid = 0, // Default value, should not be used
 
 	active_election_duration,
+	backlog_scan_batch_duration,
 	bootstrap_tag_duration,
 	bootstrap_topo_redundancy,
 	rep_response_time,

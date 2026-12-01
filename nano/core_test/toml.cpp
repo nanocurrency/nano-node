@@ -176,6 +176,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.backlog_scan->enable, defaults.node.backlog_scan->enable);
 	ASSERT_EQ (conf.node.backlog_scan->batch_size, defaults.node.backlog_scan->batch_size);
 	ASSERT_EQ (conf.node.backlog_scan->rate_limit, defaults.node.backlog_scan->rate_limit);
+	ASSERT_EQ (conf.node.backlog_scan->duty_limit, defaults.node.backlog_scan->duty_limit);
 
 	ASSERT_EQ (conf.node.bounded_backlog->enable, defaults.node.bounded_backlog->enable);
 	ASSERT_EQ (conf.node.bounded_backlog->batch_size, defaults.node.bounded_backlog->batch_size);
@@ -342,6 +343,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	enable = false
 	batch_size = 999
 	rate_limit = 999
+	duty_limit = 99
 
 	[node.bounded_backlog]
 	enable = false
@@ -609,6 +611,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.backlog_scan->enable, defaults.node.backlog_scan->enable);
 	ASSERT_NE (conf.node.backlog_scan->batch_size, defaults.node.backlog_scan->batch_size);
 	ASSERT_NE (conf.node.backlog_scan->rate_limit, defaults.node.backlog_scan->rate_limit);
+	ASSERT_NE (conf.node.backlog_scan->duty_limit, defaults.node.backlog_scan->duty_limit);
 
 	ASSERT_NE (conf.node.bounded_backlog->enable, defaults.node.bounded_backlog->enable);
 	ASSERT_NE (conf.node.bounded_backlog->batch_size, defaults.node.bounded_backlog->batch_size);
