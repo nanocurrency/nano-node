@@ -24,7 +24,7 @@ nano::bootstrap_server::bootstrap_server (bootstrap_server_config const & config
 	ledger{ ledger_a },
 	network_constants{ network_constants_a },
 	stats{ stats_a },
-	limiter{ config.limiter, /* allow bursts */ 3.0 }, // Batches larger than the bucket capacity are granted when the bucket is full
+	limiter{ config.rate_limit, /* allow bursts */ 3.0 }, // Batches larger than the bucket capacity are granted when the bucket is full
 	duty{ nano::duty_limit{ .percent = config.duty_limit * config.threads } } // Every thread adds its share to the one allowance
 {
 	queue.max_size_query = [this] (auto const & origin) {
@@ -592,7 +592,7 @@ nano::error nano::bootstrap_server_config::serialize (nano::tomlconfig & toml) c
 	toml.put ("channel_limit", channel_limit, "Maximum number of queued requests per channel. \ntype:uint64");
 	toml.put ("threads", threads, "Number of threads to process requests. \ntype:uint64");
 	toml.put ("batch_size", batch_size, "Maximum number of requests to process in a single batch. \ntype:uint64");
-	toml.put ("limiter", limiter, "Rate limit for processing requests. Use 0 for unlimited. \ntype:uint64");
+	toml.put ("rate_limit", rate_limit, "Rate limit for processing requests. Use 0 for unlimited. \ntype:uint64");
 	toml.put ("duty_limit", duty_limit, "Share of each thread's time in percent that serving requests may take, with one allowance shared by all threads. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
@@ -604,7 +604,7 @@ nano::error nano::bootstrap_server_config::deserialize (nano::tomlconfig & toml)
 	toml.get ("channel_limit", channel_limit);
 	toml.get ("threads", threads);
 	toml.get ("batch_size", batch_size);
-	toml.get ("limiter", limiter);
+	toml.get ("rate_limit", rate_limit);
 	toml.get ("duty_limit", duty_limit);
 
 	return toml.get_error ();
