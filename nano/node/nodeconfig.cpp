@@ -212,6 +212,7 @@ nano::error nano::node_config::serialize_toml (nano::tomlconfig & toml) const
 	}
 	experimental_l.put ("max_pruning_age", max_pruning_age.count (), "Time limit for blocks age after pruning.\ntype:seconds");
 	experimental_l.put ("max_pruning_depth", max_pruning_depth, "Limit for full blocks in chain after pruning.\ntype:uint64");
+	experimental_l.put ("pruning_duty_limit", pruning_duty_limit, "Share of wall time in percent that ledger pruning may take. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit.\ntype:uint64");
 	toml.put_child ("experimental", experimental_l);
 
 	nano::tomlconfig callback_l;
@@ -719,6 +720,7 @@ nano::error nano::node_config::deserialize_toml (nano::tomlconfig & toml)
 			experimental_config_l.get ("max_pruning_age", max_pruning_age_l);
 			max_pruning_age = std::chrono::seconds (max_pruning_age_l);
 			experimental_config_l.get<uint64_t> ("max_pruning_depth", max_pruning_depth);
+			experimental_config_l.get<std::size_t> ("pruning_duty_limit", pruning_duty_limit);
 		}
 
 		if (password_fanout < 16 || password_fanout > 1024 * 1024)
