@@ -1,14 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 
-TEST_TYPE=${1:-}
-if [ -z "${TEST_TYPE}" ]; then
-    echo "Usage: $0 <test-type>"
-    echo "  test-type: core, rpc, system"
+if [[ $# -ne 1 || ! $1 =~ ^(core|rpc|system)$ ]]; then
+    echo "Usage: $0 {core|rpc|system}" >&2
     exit 1
 fi
 
-echo "Running ${TEST_TYPE} tests in Docker"
+echo "Running $1 tests in Docker"
 
 # Run tests inside the pre-built Docker image
 # --privileged: Required for core dump generation (writing to /proc/sys/kernel/core_pattern)
@@ -22,4 +20,4 @@ docker run --rm \
     -e NANO_BACKEND \
     -e NANO_TEST_DEADLINE_SCALE_FACTOR \
     nano-test:latest \
-    bash -c "source ci/tests/setup-core-dumps.sh && cd build && ../ci/tests/run-${TEST_TYPE}-tests.sh"
+    bash -ec 'source ci/setup-core-dumps.sh; cd build; exec "../ci/run-$1-tests.sh"' bash "$1"

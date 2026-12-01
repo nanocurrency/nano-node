@@ -46,7 +46,7 @@ jobs:
 
       - name: Run Flamegraph Tests
         if: steps.build.outcome == 'success'
-        run: sudo perf record -F 397 -g --call-graph dwarf -o perf.data -- ../ci/tests/run-flamegraph-tests.sh ${{ matrix.TEST_NAME }}
+        run: sudo perf record -F 397 -g --call-graph dwarf -o perf.data -- ../ci/run-flamegraph-tests.sh "$TEST_NAME"
         working-directory: build
 
       - name: CHOWN perf.data

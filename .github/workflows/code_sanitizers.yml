@@ -69,19 +69,19 @@ jobs:
       - name: Core Tests
         if: steps.build.outcome == 'success' && (success() || failure())
         continue-on-error: true
-        run: timeout -sKILL 75m ../ci/tests/run-core-tests.sh
+        run: timeout -sKILL 75m ../ci/run-core-tests.sh
         working-directory: build
 
       - name: RPC Tests
         if: steps.build.outcome == 'success' && (success() || failure())
         continue-on-error: true
-        run: timeout -sKILL 20m ../ci/tests/run-rpc-tests.sh
+        run: timeout -sKILL 20m ../ci/run-rpc-tests.sh
         working-directory: build
 
       - name: Reports
         if: steps.build.outcome == 'success' && (success() || failure())
         continue-on-error: ${{ env.IGNORE_ERRORS == 'true' }}
-        run: ../ci/tests/show-sanitizer-reports.sh
+        run: ../ci/show-sanitizer-reports.sh
         working-directory: build
 
 
@@ -137,18 +137,18 @@ jobs:
       - name: Core Tests
         if: steps.build.outcome == 'success' && (success() || failure())
         continue-on-error: true
-        run: timeout -sKILL 45m ../ci/tests/run-core-tests.sh
+        run: timeout -sKILL 45m ../ci/run-core-tests.sh
         working-directory: build
 
       - name: RPC Tests
         if: steps.build.outcome == 'success' && (success() || failure())
         continue-on-error: true
-        run: timeout -sKILL 20m ../ci/tests/run-rpc-tests.sh
+        run: timeout -sKILL 20m ../ci/run-rpc-tests.sh
         working-directory: build
 
       - name: Reports
         if: steps.build.outcome == 'success' && (success() || failure())
         continue-on-error: ${{ env.IGNORE_ERRORS == 'true' }}
-        run: ../ci/tests/show-sanitizer-reports.sh
+        run: ../ci/show-sanitizer-reports.sh
         working-directory: build
 

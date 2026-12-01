@@ -52,22 +52,22 @@ jobs:
 
       - name: Setup Core Dumps
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ci/tests/setup-core-dumps.sh
+        run: ci/setup-core-dumps.sh
 
       - name: Core Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-core-tests.sh
+        run: ../ci/run-core-tests.sh
         working-directory: build
 
       - name: RPC Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-rpc-tests.sh
+        run: ../ci/run-rpc-tests.sh
         working-directory: build
 
       - name: System Tests
         timeout-minutes: 30
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-system-tests.sh
+        run: ../ci/run-system-tests.sh
         working-directory: build
 
   linux_test:
@@ -115,27 +115,27 @@ jobs:
 
       - name: Setup Core Dumps
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ci/tests/setup-core-dumps.sh
+        run: ci/setup-core-dumps.sh
 
       - name: Core Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-core-tests.sh
+        run: ../ci/run-core-tests.sh
         working-directory: build
 
       - name: RPC Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-rpc-tests.sh
+        run: ../ci/run-rpc-tests.sh
         working-directory: build
 
       - name: System Tests
         timeout-minutes: 30
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-system-tests.sh
+        run: ../ci/run-system-tests.sh
         working-directory: build
 
       - name: QT Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-qt-tests.sh
+        run: ../ci/run-qt-tests.sh
         working-directory: build
 
   windows_test:
@@ -169,25 +169,25 @@ jobs:
 
       - name: Setup Core Dumps
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ci/tests/setup-core-dumps.sh
+        run: ci/setup-core-dumps.sh
         shell: bash
 
       - name: Core Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-core-tests.sh
+        run: ../ci/run-core-tests.sh
         working-directory: build
         shell: bash
 
       - name: RPC Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-rpc-tests.sh
+        run: ../ci/run-rpc-tests.sh
         working-directory: build
         shell: bash
 
       - name: System Tests
         timeout-minutes: 30
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ../ci/tests/run-system-tests.sh
+        run: ../ci/run-system-tests.sh
         working-directory: build
         shell: bash
         continue-on-error: true # FIXME: Investigate why this fails on Windows
@@ -240,13 +240,13 @@ jobs:
 
       - name: Core Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ci/tests/run-docker-tests.sh core
+        run: ci/run-docker-tests.sh core
 
       - name: RPC Tests
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ci/tests/run-docker-tests.sh rpc
+        run: ci/run-docker-tests.sh rpc
 
       - name: System Tests
         timeout-minutes: 30
         if: steps.build.outcome == 'success' && (success() || failure())
-        run: ci/tests/run-docker-tests.sh system
+        run: ci/run-docker-tests.sh system
