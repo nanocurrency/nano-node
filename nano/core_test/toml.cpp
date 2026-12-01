@@ -267,6 +267,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.bootstrap_server->channel_limit, defaults.node.bootstrap_server->channel_limit);
 	ASSERT_EQ (conf.node.bootstrap_server->threads, defaults.node.bootstrap_server->threads);
 	ASSERT_EQ (conf.node.bootstrap_server->batch_size, defaults.node.bootstrap_server->batch_size);
+	ASSERT_EQ (conf.node.bootstrap_server->duty_limit, defaults.node.bootstrap_server->duty_limit);
 
 	ASSERT_EQ (conf.node.vote_replier->channel_limit, defaults.node.vote_replier->channel_limit);
 	ASSERT_EQ (conf.node.vote_replier->threads, defaults.node.vote_replier->threads);
@@ -504,6 +505,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	channel_limit = 999
 	threads = 999
 	batch_size = 999
+	duty_limit = 99
 
 	[node.vote_replier]
 	channel_limit = 999
@@ -709,6 +711,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.bootstrap_server->channel_limit, defaults.node.bootstrap_server->channel_limit);
 	ASSERT_NE (conf.node.bootstrap_server->threads, defaults.node.bootstrap_server->threads);
 	ASSERT_NE (conf.node.bootstrap_server->batch_size, defaults.node.bootstrap_server->batch_size);
+	ASSERT_NE (conf.node.bootstrap_server->duty_limit, defaults.node.bootstrap_server->duty_limit);
 
 	ASSERT_NE (conf.node.vote_replier->channel_limit, defaults.node.vote_replier->channel_limit);
 	ASSERT_NE (conf.node.vote_replier->threads, defaults.node.vote_replier->threads);

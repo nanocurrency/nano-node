@@ -24,7 +24,8 @@ nano::bootstrap_server::bootstrap_server (bootstrap_server_config const & config
 	ledger{ ledger_a },
 	network_constants{ network_constants_a },
 	stats{ stats_a },
-	limiter{ config.limiter, /* allow bursts */ 3.0 } // Batches larger than the bucket capacity are granted when the bucket is full
+	limiter{ config.limiter, /* allow bursts */ 3.0 }, // Batches larger than the bucket capacity are granted when the bucket is full
+	duty{ nano::duty_limit{ .percent = config.duty_limit * config.threads } } // Every thread adds its share to the one allowance
 {
 	queue.max_size_query = [this] (auto const & origin) {
 		return config.channel_limit;
@@ -237,6 +238,14 @@ void nano::bootstrap_server::run ()
 		{
 			stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::loop);
 
+			// The rest owed for the batches served so far comes before the next one
+			if (auto const rested = duty.ready (); !rested)
+			{
+				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited);
+				condition.wait_for (lock, rested.retry_after); // A stop or a new request ends the wait early
+				continue;
+			}
+
 			// Budget is secured before the pop, so no worker holds requests it cannot serve yet while later batches pass it
 			auto const wanted = std::min (config.batch_size, queue.size ());
 			if (auto const cooldown = limiter.time_to_consume (wanted); cooldown > 0ms)
@@ -254,8 +263,13 @@ void nano::bootstrap_server::run ()
 				debug_assert (granted);
 
 				lock.unlock ();
+				auto const started = std::chrono::steady_clock::now ();
 				run_batch (batch);
+				auto const elapsed = std::chrono::steady_clock::now () - started;
 				lock.lock ();
+
+				// The time the batch took is what later batches rest for
+				duty.charge (elapsed);
 			}
 			else
 			{
@@ -579,6 +593,7 @@ nano::error nano::bootstrap_server_config::serialize (nano::tomlconfig & toml) c
 	toml.put ("threads", threads, "Number of threads to process requests. \ntype:uint64");
 	toml.put ("batch_size", batch_size, "Maximum number of requests to process in a single batch. \ntype:uint64");
 	toml.put ("limiter", limiter, "Rate limit for processing requests. Use 0 for unlimited. \ntype:uint64");
+	toml.put ("duty_limit", duty_limit, "Share of each thread's time in percent that serving requests may take, with one allowance shared by all threads. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
 }
@@ -590,6 +605,7 @@ nano::error nano::bootstrap_server_config::deserialize (nano::tomlconfig & toml)
 	toml.get ("threads", threads);
 	toml.get ("batch_size", batch_size);
 	toml.get ("limiter", limiter);
+	toml.get ("duty_limit", duty_limit);
 
 	return toml.get_error ();
 }
