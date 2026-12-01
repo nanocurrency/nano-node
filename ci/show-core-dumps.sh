@@ -2,7 +2,8 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/test-common.sh"
-EXECUTABLE=${1-}
+# Callers outside the build directory can pass the path to one of its executables
+build_dir=$(dirname "${1:-.}")
 
 echo "Analyzing core dumps..."
 
@@ -11,28 +12,24 @@ if [ -z "${COREDUMP_DIR-}" ]; then
     exit 1
 fi
 
-if [ -z "${EXECUTABLE}" ]; then
-    echo "Usage: $0 <executable>"
-    exit 1
-fi
-
 echo "Core dump location: ${COREDUMP_DIR}"
-echo "Executable: ${EXECUTABLE}"
 
 analyze_core_dump() {
     local core_dump=$1
-    local executable=$2
 
     case "$(uname)" in
         Darwin)
-            # macOS, use lldb
-            echo "Using lldb for analysis..."
-            lldb "${executable}" -c "$core_dump" --batch -o "thread backtrace all" -o "quit"
+            lldb --batch -c "$core_dump" -o "thread backtrace all"
             ;;
         Linux)
-            # Linux, use gdb
-            echo "Using gdb for analysis..."
-            gdb -quiet -batch -ex "thread apply all bt full" -ex "quit" "${executable}" "$core_dump"
+            local name=${core_dump##*/core-}
+            local executable="$build_dir/${name%.*}"
+            local files=(-c "$core_dump")
+            # GDB needs the matching build executable to resolve local symbols on older runners
+            if [[ -f $executable && -x $executable ]]; then
+                files+=(-se "$executable")
+            fi
+            gdb -quiet -batch "${files[@]}" -ex "thread apply all bt full"
             ;;
         *)
             echo "Unsupported OS."
@@ -55,7 +52,7 @@ fi
 status=0
 for core_dump in "${core_dumps[@]}"; do
     echo "::group::Analyzing core dump: $core_dump"
-    if ! analyze_core_dump "$core_dump" "${EXECUTABLE}"; then
+    if ! analyze_core_dump "$core_dump"; then
         echo "::warning::Debugger failed for $core_dump" >&2
         status=1
     fi

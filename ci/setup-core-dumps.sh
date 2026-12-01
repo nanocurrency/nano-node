@@ -18,7 +18,8 @@ prepare_core_dumps() {
 case "$(uname -s)" in
     Linux*)
         prepare_core_dumps
-        echo "${DEFAULT_COREDUMP_DIR}/core-%e.%p" | sudo tee /proc/sys/kernel/core_pattern
+        # %f is the executable's filename even when the crashing thread has been renamed
+        echo "${DEFAULT_COREDUMP_DIR}/core-%f.%p" | sudo tee /proc/sys/kernel/core_pattern
 
         export COREDUMP_DIR=${DEFAULT_COREDUMP_DIR}
 

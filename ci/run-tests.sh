@@ -28,6 +28,6 @@ fi
 
 echo "::error::Test failed: ${target}"
 if [[ -n ${COREDUMP_DIR:-} ]]; then
-    "${script_dir}/show-core-dumps.sh" "${executable}" || echo "::warning::Could not analyze core dumps for ${target}" >&2
+    "${script_dir}/show-core-dumps.sh" || echo "::warning::Could not analyze core dumps for ${target}" >&2
 fi
 exit "$status"

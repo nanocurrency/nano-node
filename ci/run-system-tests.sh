@@ -41,7 +41,7 @@ for script in "${scripts[@]}"; do
     cat "${name}.log"
 
     if [ -n "${COREDUMP_DIR-}" ]; then
-        "${script_dir}/show-core-dumps.sh" "${NANO_NODE_EXE}" || echo "::warning::Could not analyze core dumps after $name" >&2
+        "${script_dir}/show-core-dumps.sh" || echo "::warning::Could not analyze core dumps after $name" >&2
     fi
 
     echo "::endgroup::"
