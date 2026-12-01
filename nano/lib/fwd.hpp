@@ -31,6 +31,7 @@ class signature;
 class qualified_root;
 class account;
 
+class background_pacer;
 class block;
 class block_details;
 class block_visitor;
@@ -46,6 +47,7 @@ class mutex;
 class null_mutex;
 class network_constants;
 class object_stream;
+class pacer_ticket;
 class rocksdb_config;
 class signature_verification;
 class signature_verifier;

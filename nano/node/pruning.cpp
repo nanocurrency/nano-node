@@ -66,22 +66,24 @@ void nano::pruning::run ()
 		while (more)
 		{
 			// Wait for the pacer
-			auto const entered = pacer.enter (batch_size, lock, condition, [this] { return stopped; });
-			if (!entered)
+			auto ticket = pacer.enter (batch_size, lock, condition, [this] { return stopped; });
+			if (!ticket)
 			{
 				return;
 			}
 
-			if (entered.duty_limited)
+			if (ticket.duty_limited ())
 			{
 				stats.inc (nano::stat::type::pruning, nano::stat::detail::duty_limited);
 			}
+
+			auto const pruned_before = current.pruned_count;
 
 			lock.unlock ();
 			more = prune_batch (current, batch_size);
 			lock.lock ();
 
-			pacer.leave ();
+			ticket.leave (current.pruned_count - pruned_before);
 		}
 
 		logger.info (nano::log::type::pruning, "Recently pruned blocks: {}", current.pruned_count);

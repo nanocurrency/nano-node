@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 using namespace std::chrono_literals;
 
@@ -25,9 +26,10 @@ TEST (background_pacer, unlimited)
 	// Batches of any size and length follow each other without a wait
 	for (int batch = 0; batch < 3; ++batch)
 	{
-		ASSERT_TRUE (pacer.try_enter (1'000'000, now));
+		auto ticket = pacer.try_enter (1'000'000, now);
+		ASSERT_TRUE (ticket);
 		now += 10s;
-		ASSERT_EQ (pacer.leave (now), 10s);
+		ASSERT_EQ (ticket.leave (1'000'000, now), 10s);
 	}
 }
 
@@ -39,20 +41,48 @@ TEST (background_pacer, rate_limit)
 	auto const now = test_clock::now ();
 	nano::background_pacer pacer{ nano::rate_limit{ .rate = 100 }, nano::duty_limit::unlimited (), now };
 
-	// The first batch takes 60 of the 100 items the limit starts with
-	ASSERT_TRUE (pacer.try_enter (60, now));
-	pacer.leave (now);
+	// The first batch processes 60 of the 100 items the limit starts with
+	auto first = pacer.try_enter (60, now);
+	ASSERT_TRUE (first);
+	first.leave (60, now);
 
 	// The 40 that remain do not cover the second batch, the missing 20 take 200ms
-	auto const result = pacer.try_enter (60, now);
-	ASSERT_FALSE (result);
-	ASSERT_EQ (result.retry_after, 200ms);
-	ASSERT_TRUE (result.rate_limited);
-	ASSERT_FALSE (result.duty_limited);
+	auto const refused = pacer.try_enter (60, now);
+	ASSERT_FALSE (refused);
+	ASSERT_EQ (refused.retry_after (), 200ms);
+	ASSERT_TRUE (refused.rate_limited ());
+	ASSERT_FALSE (refused.duty_limited ());
 
 	// A refused attempt takes nothing, so the batch enters as soon as the wait is over
 	ASSERT_FALSE (pacer.try_enter (60, now + 199ms));
-	ASSERT_TRUE (pacer.try_enter (60, now + 200ms));
+	auto second = pacer.try_enter (60, now + 200ms);
+	ASSERT_TRUE (second);
+	second.leave (60, now + 200ms);
+}
+
+/*
+ * A batch pays for the items it processed, not the ones it asked for: one that asked for 60 and processed 10, or none, leaves the rest for the next batch
+ */
+TEST (background_pacer, rate_charged_on_leave)
+{
+	auto const now = test_clock::now ();
+	nano::background_pacer pacer{ nano::rate_limit{ .rate = 100 }, nano::duty_limit::unlimited (), now };
+
+	// Asked for 60 but found only 10 to process
+	auto partial = pacer.try_enter (60, now);
+	ASSERT_TRUE (partial);
+	partial.leave (10, now);
+
+	// Asked for 60 and found nothing at all
+	auto empty = pacer.try_enter (60, now);
+	ASSERT_TRUE (empty);
+	empty.leave (0, now);
+
+	// 90 of the 100 are left, enough for a batch of 90 right away and not a single item more
+	ASSERT_FALSE (pacer.try_enter (91, now));
+	auto full = pacer.try_enter (90, now);
+	ASSERT_TRUE (full);
+	full.leave (90, now);
 }
 
 /*
@@ -64,20 +94,23 @@ TEST (background_pacer, duty_limit)
 	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 10 }, start };
 
 	// The first batch enters at once and takes 500ms
-	ASSERT_TRUE (pacer.try_enter (1, start));
+	auto first = pacer.try_enter (1, start);
+	ASSERT_TRUE (first);
 	auto const end = start + 500ms;
-	ASSERT_EQ (pacer.leave (end), 500ms);
+	ASSERT_EQ (first.leave (1, end), 500ms);
 
 	// The 100ms allowance covers part of it, the other 400ms are owed and take 4s to earn back
-	auto const result = pacer.try_enter (1, end);
-	ASSERT_FALSE (result);
-	ASSERT_EQ (result.retry_after, 4001ms);
-	ASSERT_TRUE (result.duty_limited);
-	ASSERT_FALSE (result.rate_limited);
+	auto const refused = pacer.try_enter (1, end);
+	ASSERT_FALSE (refused);
+	ASSERT_EQ (refused.retry_after (), 4001ms);
+	ASSERT_TRUE (refused.duty_limited ());
+	ASSERT_FALSE (refused.rate_limited ());
 
 	// The next batch enters once nothing is owed
 	ASSERT_FALSE (pacer.try_enter (1, end + 4000ms));
-	ASSERT_TRUE (pacer.try_enter (1, end + 4001ms));
+	auto second = pacer.try_enter (1, end + 4001ms);
+	ASSERT_TRUE (second);
+	second.leave (1, end + 4001ms);
 }
 
 /*
@@ -89,24 +122,83 @@ TEST (background_pacer, both_limits)
 	nano::background_pacer pacer{ nano::rate_limit{ .rate = 10 }, nano::duty_limit{ .percent = 10 }, now };
 
 	// A batch that takes no time owes no rest, but it used all 10 items and the next one waits a second for its own
-	ASSERT_TRUE (pacer.try_enter (10, now));
-	pacer.leave (now);
+	auto first = pacer.try_enter (10, now);
+	ASSERT_TRUE (first);
+	first.leave (10, now);
 	auto const quick = pacer.try_enter (10, now);
 	ASSERT_FALSE (quick);
-	ASSERT_EQ (quick.retry_after, 1000ms);
-	ASSERT_TRUE (quick.rate_limited);
-	ASSERT_FALSE (quick.duty_limited);
+	ASSERT_EQ (quick.retry_after (), 1000ms);
+	ASSERT_TRUE (quick.rate_limited ());
+	ASSERT_FALSE (quick.duty_limited ());
 
 	// A batch that takes 500ms has its next items back within that time, but owes 4s of rest
 	now += 1000ms;
-	ASSERT_TRUE (pacer.try_enter (10, now));
+	auto second = pacer.try_enter (10, now);
+	ASSERT_TRUE (second);
 	now += 500ms;
-	pacer.leave (now);
+	second.leave (10, now);
 	auto const slow = pacer.try_enter (10, now);
 	ASSERT_FALSE (slow);
-	ASSERT_EQ (slow.retry_after, 4001ms);
-	ASSERT_TRUE (slow.duty_limited);
-	ASSERT_FALSE (slow.rate_limited);
+	ASSERT_EQ (slow.retry_after (), 4001ms);
+	ASSERT_TRUE (slow.duty_limited ());
+	ASSERT_FALSE (slow.rate_limited ());
+}
+
+/*
+ * A ticket dropped without leaving still charges its batch, for the time until it was dropped and the items it asked for, and charges it once however often it was moved
+ */
+TEST (background_pacer, dropped_ticket)
+{
+	// At 1% a batch that ran for the last hour owes days of rest, and at 100 items per second asking for all 100 leaves none
+	auto const now = test_clock::now ();
+	nano::background_pacer pacer{ nano::rate_limit{ .rate = 100 }, nano::duty_limit{ .percent = 1 }, now - 1h };
+	{
+		auto ticket = pacer.try_enter (100, now - 1h);
+		ASSERT_TRUE (ticket);
+
+		// Moving the ticket hands over the batch, so the moved-from one charges nothing when it goes
+		auto moved = std::move (ticket);
+	}
+
+	// The hour was charged to the duty limit
+	auto const refused = pacer.try_enter (1, test_clock::now ());
+	ASSERT_FALSE (refused);
+	ASSERT_TRUE (refused.duty_limited ());
+	ASSERT_GE (refused.retry_after (), 24h);
+
+	// A separate pacer with only the rate limit shows the items were charged exactly once, refilling one second's worth brings them all back
+	nano::background_pacer items{ nano::rate_limit{ .rate = 100 }, nano::duty_limit::unlimited (), now };
+	{
+		auto ticket = items.try_enter (100, now);
+		auto moved = std::move (ticket);
+	}
+	ASSERT_FALSE (items.try_enter (100, test_clock::now ()));
+	auto refilled = items.try_enter (100, test_clock::now () + 1s);
+	ASSERT_TRUE (refilled);
+	refilled.leave (0, test_clock::now () + 1s);
+}
+
+/*
+ * Batches may overlap, each is charged for its own time when it leaves: at 10% two batches of 100ms that ran side by side owe 100ms between them, a second of rest
+ */
+TEST (background_pacer, batches_overlap)
+{
+	auto const start = test_clock::now ();
+	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 10 }, start };
+
+	// Both enter before either leaves
+	auto first = pacer.try_enter (1, start);
+	auto second = pacer.try_enter (1, start);
+	ASSERT_TRUE (first);
+	ASSERT_TRUE (second);
+
+	// Together they took 200ms against the 100ms allowance, which was full and so earned nothing meanwhile
+	auto const end = start + 100ms;
+	first.leave (1, end);
+	second.leave (1, end);
+	auto const refused = pacer.try_enter (1, end);
+	ASSERT_FALSE (refused);
+	ASSERT_EQ (refused.retry_after (), 1001ms);
 }
 
 /*
@@ -119,21 +211,22 @@ TEST (background_pacer, enter_waits)
 	std::unique_lock lock{ mutex };
 	auto const stop = [] { return false; };
 
-	// 1000 items per second, all of them taken by a first batch that nothing holds back
+	// 1000 items per second, all of them processed by a first batch that nothing holds back
 	auto const before = test_clock::now ();
 	nano::background_pacer by_rate{ nano::rate_limit{ .rate = 1000 }, nano::duty_limit::unlimited () };
-	auto const first = by_rate.enter (1000, lock, condition, stop);
+	auto first = by_rate.enter (1000, lock, condition, stop);
 	ASSERT_TRUE (first);
-	ASSERT_FALSE (first.rate_limited);
-	ASSERT_FALSE (first.duty_limited);
-	by_rate.leave ();
+	ASSERT_FALSE (first.rate_limited ());
+	ASSERT_FALSE (first.duty_limited ());
+	first.leave (1000);
 
 	// The second batch needs 100 items, which take 100ms to refill
-	auto const second = by_rate.enter (100, lock, condition, stop);
+	auto second = by_rate.enter (100, lock, condition, stop);
 	ASSERT_TRUE (second);
-	ASSERT_TRUE (second.rate_limited);
-	ASSERT_FALSE (second.duty_limited);
+	ASSERT_TRUE (second.rate_limited ());
+	ASSERT_FALSE (second.duty_limited ());
 	ASSERT_TRUE (lock.owns_lock ());
+	second.leave (100);
 
 	// Measured from before the first batch, so the bound holds however slowly the test runs
 	ASSERT_GE (test_clock::now () - before, 100ms);
@@ -141,19 +234,21 @@ TEST (background_pacer, enter_waits)
 	// At 10% a batch that ran for the last 110ms overdraws the 100ms allowance by 10ms, which takes 100ms to earn back
 	auto const now = test_clock::now ();
 	nano::background_pacer by_duty{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 10 }, now - 110ms };
-	ASSERT_TRUE (by_duty.try_enter (1, now - 110ms));
-	by_duty.leave (now);
+	auto earlier = by_duty.try_enter (1, now - 110ms);
+	ASSERT_TRUE (earlier);
+	earlier.leave (1, now);
 
 	// The next batch waits for that and names the duty limit
-	auto const rested = by_duty.enter (1, lock, condition, stop);
+	auto rested = by_duty.enter (1, lock, condition, stop);
 	ASSERT_TRUE (rested);
-	ASSERT_TRUE (rested.duty_limited);
-	ASSERT_FALSE (rested.rate_limited);
+	ASSERT_TRUE (rested.duty_limited ());
+	ASSERT_FALSE (rested.rate_limited ());
 	ASSERT_GE (test_clock::now () - now, 100ms);
+	rested.leave (1);
 }
 
 /*
- * A stop request ends the wait: the result of enter is false and the batch does not run, from within the wait when the request comes later and at once when it already holds
+ * A stop request ends the wait: the ticket of enter is false and the batch does not run, from within the wait when the request comes later and at once when it already holds
  */
 TEST (background_pacer, enter_stopped)
 {
@@ -165,8 +260,9 @@ TEST (background_pacer, enter_stopped)
 	// A batch that ran for the last hour owes days of rest at 1%
 	auto const now = test_clock::now ();
 	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 1 }, now - 1h };
-	ASSERT_TRUE (pacer.try_enter (1, now - 1h));
-	pacer.leave (now);
+	auto earlier = pacer.try_enter (1, now - 1h);
+	ASSERT_TRUE (earlier);
+	earlier.leave (1, now);
 
 	// The other thread gets the mutex only while this one waits inside enter, so the stop arrives during the wait
 	std::unique_lock lock{ mutex };
@@ -175,18 +271,15 @@ TEST (background_pacer, enter_stopped)
 		stopped = true;
 		condition.notify_all ();
 	} };
-	auto const entered = pacer.enter (1, lock, condition, stop);
+	auto const ticket = pacer.enter (1, lock, condition, stop);
 	stopper.join ();
-	ASSERT_FALSE (entered);
+	ASSERT_FALSE (ticket);
 
-	// The result still names the limit it was waiting for
-	ASSERT_TRUE (entered.duty_limited);
-	ASSERT_FALSE (entered.rate_limited);
+	// The ticket still names the limit it was waiting for
+	ASSERT_TRUE (ticket.duty_limited ());
+	ASSERT_FALSE (ticket.rate_limited ());
 
 	// With the stop holding, a pacer that would let the batch in refuses it too
 	nano::background_pacer idle{ nano::rate_limit::unlimited (), nano::duty_limit::unlimited () };
 	ASSERT_FALSE (idle.enter (1, lock, condition, stop));
-
-	// Neither pacer entered a batch, which a second entry without a leave in between would trip over
-	ASSERT_TRUE (idle.try_enter (1));
 }

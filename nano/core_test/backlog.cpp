@@ -144,3 +144,32 @@ TEST (backlog, duty_limit)
 	ASSERT_GE (ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::duty_limited), 1u);
 	ASSERT_EQ (0, ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited));
 }
+
+/*
+ * A batch counts in full against the rate limit however few accounts it found, so passes over a small ledger stay apart: at 1000 accounts per second and batches of 1000, a ledger of one account is scanned once a second
+ */
+TEST (backlog, rate_limit_full_batches)
+{
+	nano::test::system system;
+
+	// No duty limit, so that the rate limit alone decides when the next batch starts
+	nano::backlog_scan_config config;
+	config.rate_limit = 1000;
+	config.batch_size = 1000;
+	config.duty_limit = 0;
+	scan_context ctx{ config };
+
+	nano::test::shared_counter batches;
+	ctx.scan.batch_scanned.add ([batches] (auto const &) {
+		batches.inc ();
+	});
+
+	// The first pass runs on the budget the limit starts with
+	ctx.scan.start ();
+	ASSERT_TIMELY_EQ (5s, batches.value (), 1);
+
+	// The next one waits a second for another 1000, however little the first one used
+	ASSERT_ALWAYS_EQ (500ms, batches.value (), 1);
+	ASSERT_TIMELY_EQ (5s, batches.value (), 2);
+	ASSERT_GE (ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited), 1u);
+}
