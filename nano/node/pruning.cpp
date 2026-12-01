@@ -15,7 +15,8 @@ nano::pruning::pruning (nano::node_config const & config_a, nano::node_flags con
 	flags{ flags_a },
 	ledger{ ledger_a },
 	stats{ stats_a },
-	logger{ logger_a }
+	logger{ logger_a },
+	pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = config.pruning_duty_limit } }
 {
 }
 
@@ -56,16 +57,37 @@ void nano::pruning::run ()
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		lock.unlock ();
-
 		bool bootstrap_height_reached = ledger.bootstrap_height_reached ();
+		uint64_t const batch_size = flags.block_processor_batch_size != 0 ? flags.block_processor_batch_size : 2 * 1024;
 
-		ledger_pruning (flags.block_processor_batch_size != 0 ? flags.block_processor_batch_size : 2 * 1024, bootstrap_height_reached);
+		// One pass over the ledger, resting between its batches as the pacer asks
+		auto current = begin_pass (bootstrap_height_reached);
+		bool more = true;
+		while (more)
+		{
+			// Wait for the pacer
+			auto const entered = pacer.enter (batch_size, lock, condition, [this] { return stopped; });
+			if (!entered)
+			{
+				return;
+			}
+
+			if (entered.duty_limited)
+			{
+				stats.inc (nano::stat::type::pruning, nano::stat::detail::duty_limited);
+			}
+
+			lock.unlock ();
+			more = prune_batch (current, batch_size);
+			lock.lock ();
+
+			pacer.leave ();
+		}
+
+		logger.info (nano::log::type::pruning, "Recently pruned blocks: {}", current.pruned_count);
 
 		auto const ledger_pruning_interval (bootstrap_height_reached ? config.max_pruning_age : std::min (config.max_pruning_age, std::chrono::seconds (15 * 60)));
 		logger.debug (nano::log::type::pruning, "Next pruning iteration in {}s", ledger_pruning_interval.count ());
-
-		lock.lock ();
 
 		condition.wait_for (lock, ledger_pruning_interval, [this] () {
 			return stopped;

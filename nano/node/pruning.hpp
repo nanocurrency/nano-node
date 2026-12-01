@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nano/lib/background_pacer.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/node/fwd.hpp>
@@ -52,6 +53,9 @@ private:
 	bool prune_batch (pass &, uint64_t batch_size);
 
 private:
+	// Holds the pruning thread to its duty limit
+	nano::background_pacer pacer;
+
 	bool stopped{ false };
 	nano::condition_variable condition;
 	mutable nano::mutex mutex;

@@ -471,6 +471,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	secondary_work_peers = ["dev.org:998"]
 	max_pruning_age = 999
 	max_pruning_depth = 999
+	pruning_duty_limit = 99
 
 	[node.vote_cache]
 	enable = false
@@ -592,6 +593,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.secondary_work_peers, defaults.node.secondary_work_peers);
 	ASSERT_NE (conf.node.max_pruning_age, defaults.node.max_pruning_age);
 	ASSERT_NE (conf.node.max_pruning_depth, defaults.node.max_pruning_depth);
+	ASSERT_NE (conf.node.pruning_duty_limit, defaults.node.pruning_duty_limit);
 	ASSERT_NE (conf.node.online_weight_minimum, defaults.node.online_weight_minimum);
 	ASSERT_NE (conf.node.representative_vote_weight_minimum, defaults.node.representative_vote_weight_minimum);
 	ASSERT_NE (conf.node.rep_crawler_weight_minimum, defaults.node.rep_crawler_weight_minimum);
