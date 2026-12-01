@@ -93,18 +93,18 @@ void nano::backlog_scan::populate_backlog (nano::unique_lock<nano::mutex> & lock
 	while (!stopped && !done)
 	{
 		// Wait for the pacer
-		auto const entered = pacer.enter (config.batch_size, lock, condition, [this] { return stopped; });
-		if (!entered)
+		auto ticket = pacer.enter (config.batch_size, lock, condition, [this] { return stopped; });
+		if (!ticket)
 		{
 			return;
 		}
 
 		// Count the limits that held this batch back
-		if (entered.rate_limited)
+		if (ticket.rate_limited ())
 		{
 			stats.inc (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited);
 		}
-		if (entered.duty_limited)
+		if (ticket.duty_limited ())
 		{
 			stats.inc (nano::stat::type::backlog_scan, nano::stat::detail::duty_limited);
 		}
@@ -155,8 +155,8 @@ void nano::backlog_scan::populate_backlog (nano::unique_lock<nano::mutex> & lock
 
 		lock.lock ();
 
-		// The batch ends here, so that the work the observers did counts towards the duty limit
-		auto const elapsed = pacer.leave ();
+		// Ending the batch after the observers charges their work too, and the full batch size keeps passes over a small ledger apart
+		auto const elapsed = ticket.leave (config.batch_size);
 		stats.sample (nano::stat::sample::backlog_scan_batch_duration, std::chrono::duration_cast<std::chrono::milliseconds> (elapsed).count (), { 0, 1000 * 10 /* 0-10 seconds range */ });
 	}
 }

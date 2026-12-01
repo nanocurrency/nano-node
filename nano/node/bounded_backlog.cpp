@@ -404,18 +404,18 @@ void nano::bounded_backlog::run_scan ()
 		while (!stopped)
 		{
 			// Wait for the pacer
-			auto const entered = scan_pacer.enter (config.bounded_backlog->batch_size, lock, condition, [this] { return stopped.load (); });
-			if (!entered)
+			auto ticket = scan_pacer.enter (config.bounded_backlog->batch_size, lock, condition, [this] { return stopped.load (); });
+			if (!ticket)
 			{
 				return;
 			}
 
 			// Count the limits that held this batch back
-			if (entered.rate_limited)
+			if (ticket.rate_limited ())
 			{
 				stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::rate_limited);
 			}
-			if (entered.duty_limited)
+			if (ticket.duty_limited ())
 			{
 				stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::duty_limited);
 			}
@@ -425,7 +425,8 @@ void nano::bounded_backlog::run_scan ()
 			auto batch = index.next (last, config.bounded_backlog->batch_size);
 			if (batch.empty ()) // If batch is empty, we iterated over all accounts in the index
 			{
-				scan_pacer.leave ();
+				// Counted in full like every batch, so that refreshing an empty index does not spin
+				ticket.leave (config.bounded_backlog->batch_size);
 				break;
 			}
 
@@ -441,7 +442,7 @@ void nano::bounded_backlog::run_scan ()
 			}
 			lock.lock ();
 
-			scan_pacer.leave ();
+			ticket.leave (config.bounded_backlog->batch_size);
 		}
 	}
 }
