@@ -75,46 +75,58 @@ void nano::pruning::run ()
 
 void nano::pruning::ledger_pruning (uint64_t const batch_size_a, bool bootstrap_weight_reached_a)
 {
-	stats.inc (nano::stat::type::pruning, nano::stat::detail::ledger_pruning);
-
-	uint64_t const max_depth (config.max_pruning_depth != 0 ? config.max_pruning_depth : std::numeric_limits<uint64_t>::max ());
-	uint64_t const cutoff_time (bootstrap_weight_reached_a ? nano::seconds_since_epoch () - config.max_pruning_age.count () : std::numeric_limits<uint64_t>::max ());
-	uint64_t pruned_count (0);
-	uint64_t transaction_write_count (0);
-	nano::account last_account (1); // 0 Burn account is never opened. So it can be used to break loop
-	std::deque<nano::block_hash> pruning_targets;
-	bool target_finished (false);
-	while ((transaction_write_count != 0 || !target_finished) && !stopped)
+	auto current = begin_pass (bootstrap_weight_reached_a);
+	bool more = true;
+	while (more && !stopped)
 	{
-		// Search pruning targets
-		while (pruning_targets.size () < batch_size_a && !target_finished && !stopped)
-		{
-			stats.inc (nano::stat::type::pruning, nano::stat::detail::collect_targets);
-			target_finished = collect_ledger_pruning_targets (pruning_targets, last_account, batch_size_a * 2, max_depth, cutoff_time);
-		}
-		// Pruning write operation
-		transaction_write_count = 0;
-		if (!pruning_targets.empty () && !stopped)
-		{
-			auto write_transaction = ledger.tx_begin_write (nano::store::writer::pruning);
-			while (!pruning_targets.empty () && transaction_write_count < batch_size_a && !stopped)
-			{
-				stats.inc (nano::stat::type::pruning, nano::stat::detail::pruning_target);
-
-				auto const & pruning_hash (pruning_targets.front ());
-				auto account_pruned_count (ledger.pruning_action (write_transaction, pruning_hash, batch_size_a));
-				transaction_write_count += account_pruned_count;
-				pruning_targets.pop_front ();
-
-				stats.add (nano::stat::type::pruning, nano::stat::detail::pruned_count, account_pruned_count);
-			}
-			pruned_count += transaction_write_count;
-
-			logger.debug (nano::log::type::pruning, "Pruned blocks: {}", pruned_count);
-		}
+		more = prune_batch (current, batch_size_a);
 	}
 
-	logger.info (nano::log::type::pruning, "Recently pruned blocks: {}", pruned_count);
+	logger.info (nano::log::type::pruning, "Recently pruned blocks: {}", current.pruned_count);
+}
+
+auto nano::pruning::begin_pass (bool bootstrap_weight_reached) -> pass
+{
+	stats.inc (nano::stat::type::pruning, nano::stat::detail::ledger_pruning);
+
+	return {
+		.max_depth = config.max_pruning_depth != 0 ? config.max_pruning_depth : std::numeric_limits<uint64_t>::max (),
+		.cutoff_time = bootstrap_weight_reached ? nano::seconds_since_epoch () - config.max_pruning_age.count () : std::numeric_limits<uint64_t>::max (),
+	};
+}
+
+bool nano::pruning::prune_batch (pass & current, uint64_t batch_size)
+{
+	// Search pruning targets
+	while (current.targets.size () < batch_size && !current.targets_finished && !stopped)
+	{
+		stats.inc (nano::stat::type::pruning, nano::stat::detail::collect_targets);
+		current.targets_finished = collect_ledger_pruning_targets (current.targets, current.last_account, batch_size * 2, current.max_depth, current.cutoff_time);
+	}
+
+	// Pruning write operation
+	uint64_t transaction_write_count = 0;
+	if (!current.targets.empty () && !stopped)
+	{
+		auto write_transaction = ledger.tx_begin_write (nano::store::writer::pruning);
+		while (!current.targets.empty () && transaction_write_count < batch_size && !stopped)
+		{
+			stats.inc (nano::stat::type::pruning, nano::stat::detail::pruning_target);
+
+			auto const & pruning_hash (current.targets.front ());
+			auto account_pruned_count (ledger.pruning_action (write_transaction, pruning_hash, batch_size));
+			transaction_write_count += account_pruned_count;
+			current.targets.pop_front ();
+
+			stats.add (nano::stat::type::pruning, nano::stat::detail::pruned_count, account_pruned_count);
+		}
+		current.pruned_count += transaction_write_count;
+
+		logger.debug (nano::log::type::pruning, "Pruned blocks: {}", current.pruned_count);
+	}
+
+	// A batch that pruned nothing after the search went through every account ends the pass
+	return transaction_write_count != 0 || !current.targets_finished;
 }
 
 bool nano::pruning::collect_ledger_pruning_targets (std::deque<nano::block_hash> & pruning_targets_a, nano::account & last_account_a, uint64_t const batch_read_size_a, uint64_t const max_depth_a, uint64_t const cutoff_time_a)
