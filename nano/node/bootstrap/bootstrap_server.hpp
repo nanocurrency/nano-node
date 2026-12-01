@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nano/lib/duty_limiter.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/observer_set.hpp>
 #include <nano/lib/rate_limiting.hpp>
@@ -28,6 +29,7 @@ public:
 	size_t threads{ 1 }; // Threads processing queued requests
 	size_t batch_size{ 64 }; // Maximum requests processed under one read transaction
 	size_t limiter{ 500 }; // Requests processed per second, 0 for unlimited
+	size_t duty_limit{ 50 }; // Share of each thread's time in percent that serving requests may take, 0 for no limit
 };
 
 /**
@@ -101,6 +103,9 @@ private:
 
 	// Paces batch processing to `limiter` requests per second
 	nano::rate_limiter limiter;
+
+	// Holds the time spent serving batches to `duty_limit`, with one allowance for all threads
+	nano::duty_limiter duty;
 
 	std::atomic<bool> stopped{ false };
 	nano::condition_variable condition;
