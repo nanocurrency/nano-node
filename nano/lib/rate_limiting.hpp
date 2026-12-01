@@ -54,6 +54,8 @@ public:
 
 	// Attempts to consume tokens; returns true when granted
 	bool consume (std::size_t tokens = 1, clock::time_point now = clock::now ());
+	// Consumes tokens unconditionally; a balance left negative holds back later requests until it refills
+	void force_consume (std::size_t tokens = 1, clock::time_point now = clock::now ());
 	// Checks whether tokens could be consumed right now, without consuming
 	bool can_consume (std::size_t tokens = 1, clock::time_point now = clock::now ()) const;
 	// Time until `tokens` become consumable; zero if consumable now
@@ -78,7 +80,7 @@ private:
 
 	nano::rate_limit limit_m;
 	double capacity_m; // Derived from limit_m on reset, at least one token so that small rates remain usable
-	double balance; // Fractional to stay accurate at low rates, may be negative after an oversized request
+	double balance; // Fractional to stay accurate at low rates, may be negative after an oversized or forced request
 	clock::time_point last_refill;
 };
 }
