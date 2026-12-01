@@ -31,7 +31,7 @@ nano::bounded_backlog::bounded_backlog (nano::node_config const & config_a, nano
 	cementing_set{ cementing_set_a },
 	stats{ stats_a },
 	logger{ logger_a },
-	scan_pacer{ nano::rate_limit{ .rate = config.bounded_backlog->scan_rate }, nano::duty_limit{ .percent = config.bounded_backlog->scan_duty_limit } }
+	scan_pacer{ nano::rate_limit{ .rate = config.bounded_backlog->scan_rate_limit }, nano::duty_limit{ .percent = config.bounded_backlog->scan_duty_limit } }
 {
 	if (!config.bounded_backlog->enable || ledger.max_backlog () == 0)
 	{
@@ -583,7 +583,7 @@ nano::error nano::bounded_backlog_config::serialize (nano::tomlconfig & toml) co
 {
 	toml.put ("enable", enable, "Enable the bounded backlog. \ntype:bool");
 	toml.put ("batch_size", batch_size, "Maximum number of blocks to rollback per iteration. \ntype:uint64");
-	toml.put ("scan_rate", scan_rate, "Rate limit for refreshing the backlog index. \ntype:uint64");
+	toml.put ("scan_rate_limit", scan_rate_limit, "Rate limit for refreshing the backlog index. \ntype:uint64");
 	toml.put ("scan_duty_limit", scan_duty_limit, "Share of wall time in percent that refreshing the backlog index may take. A refresh that takes longer rests in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
@@ -593,7 +593,7 @@ nano::error nano::bounded_backlog_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("enable", enable);
 	toml.get ("batch_size", batch_size);
-	toml.get ("scan_rate", scan_rate);
+	toml.get ("scan_rate_limit", scan_rate_limit);
 	toml.get ("scan_duty_limit", scan_duty_limit);
 
 	return toml.get_error ();
