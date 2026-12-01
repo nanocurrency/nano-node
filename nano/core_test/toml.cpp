@@ -181,6 +181,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.bounded_backlog->enable, defaults.node.bounded_backlog->enable);
 	ASSERT_EQ (conf.node.bounded_backlog->batch_size, defaults.node.bounded_backlog->batch_size);
 	ASSERT_EQ (conf.node.bounded_backlog->scan_rate, defaults.node.bounded_backlog->scan_rate);
+	ASSERT_EQ (conf.node.bounded_backlog->scan_duty_limit, defaults.node.bounded_backlog->scan_duty_limit);
 
 	ASSERT_EQ (conf.node.websocket_config->enabled, defaults.node.websocket_config->enabled);
 	ASSERT_EQ (conf.node.websocket_config->address, defaults.node.websocket_config->address);
@@ -350,6 +351,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	batch_size = 999
 	max_queued_notifications = 999
 	scan_rate = 999
+	scan_duty_limit = 99
 
 	[node.block_processor]
 	verification_threads = 999
@@ -616,6 +618,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.bounded_backlog->enable, defaults.node.bounded_backlog->enable);
 	ASSERT_NE (conf.node.bounded_backlog->batch_size, defaults.node.bounded_backlog->batch_size);
 	ASSERT_NE (conf.node.bounded_backlog->scan_rate, defaults.node.bounded_backlog->scan_rate);
+	ASSERT_NE (conf.node.bounded_backlog->scan_duty_limit, defaults.node.bounded_backlog->scan_duty_limit);
 
 	ASSERT_NE (conf.node.websocket_config->enabled, defaults.node.websocket_config->enabled);
 	ASSERT_NE (conf.node.websocket_config->address, defaults.node.websocket_config->address);

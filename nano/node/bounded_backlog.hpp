@@ -1,10 +1,10 @@
 #pragma once
 
+#include <nano/lib/background_pacer.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
 #include <nano/lib/observer_set.hpp>
-#include <nano/lib/rate_limiting.hpp>
 #include <nano/lib/thread_pool.hpp>
 #include <nano/node/bucketing.hpp>
 #include <nano/node/fwd.hpp>
@@ -104,6 +104,7 @@ public:
 	bool enable{ true };
 	size_t batch_size{ 32 };
 	size_t scan_rate{ 64 };
+	size_t scan_duty_limit{ 10 }; // Share of wall time in percent that refreshing the index may take, 0 for no limit
 };
 
 class bounded_backlog
@@ -148,7 +149,8 @@ private:
 private:
 	nano::backlog_index index;
 
-	nano::rate_limiter scan_limiter;
+	// Holds the index refresh to its rate and duty limits
+	nano::background_pacer scan_pacer;
 
 	std::atomic<bool> stopped{ false };
 	nano::condition_variable condition;
