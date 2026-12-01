@@ -9,6 +9,7 @@ add_executable(
   assert.cpp
   async.cpp
   backend.cpp
+  background_pacer.cpp
   backlog.cpp
   bandwidth_limiter.cpp
   blake2b.cpp

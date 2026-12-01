@@ -28,6 +28,8 @@ add_library(
   asio.cpp
   assert.hpp
   assert.cpp
+  background_pacer.hpp
+  background_pacer.cpp
   blake2b.hpp
   block_sideband.hpp
   block_sideband.cpp
