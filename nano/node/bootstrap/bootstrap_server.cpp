@@ -23,9 +23,7 @@ nano::bootstrap_server::bootstrap_server (bootstrap_server_config const & config
 	store{ store_a },
 	ledger{ ledger_a },
 	network_constants{ network_constants_a },
-	stats{ stats_a },
-	limiter{ config.rate_limit, /* allow bursts */ 3.0 }, // Batches larger than the bucket capacity are granted when the bucket is full
-	duty{ nano::duty_limit{ .percent = config.duty_limit * config.threads } } // Every thread adds its share to the one allowance
+	stats{ stats_a }
 {
 	queue.max_size_query = [this] (auto const & origin) {
 		return config.channel_limit;
@@ -164,7 +162,8 @@ bool nano::bootstrap_server::request (nano::messages::asc_pull_req const & messa
 		stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::request);
 		stats.inc (nano::stat::type::bootstrap_server_request, to_stat_detail (message.type));
 
-		condition.notify_one ();
+		// Every thread has a budget of its own, so all are woken and one that can serve the request takes it
+		condition.notify_all ();
 	}
 	else
 	{
@@ -222,6 +221,12 @@ void nano::bootstrap_server::respond (nano::messages::asc_pull_ack & response, s
 
 void nano::bootstrap_server::run ()
 {
+	// Rounded up, so that a small limit does not become no limit
+	auto const thread_rate = (config.rate_limit + config.threads - 1) / config.threads;
+
+	// Each thread has its own pacer, so the duty limit applies per thread while the rate limit is shared out between them
+	nano::background_pacer pacer{ nano::rate_limit{ .rate = thread_rate, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit } };
+
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
@@ -238,56 +243,57 @@ void nano::bootstrap_server::run ()
 		{
 			stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::loop);
 
-			// The rest owed for the batches served so far comes before the next one
-			if (auto const rested = duty.ready (); !rested)
+			// Budget is secured before the pop, so no thread holds requests it cannot serve yet while later batches pass it
+			auto const wanted = std::min (config.batch_size, queue.size ());
+			auto ticket = pacer.enter (wanted, lock, condition, [this] { return stopped.load (); });
+			if (!ticket)
 			{
-				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited);
-				condition.wait_for (lock, rested.retry_after); // A stop or a new request ends the wait early
-				continue;
+				return;
 			}
 
-			// Budget is secured before the pop, so no worker holds requests it cannot serve yet while later batches pass it
-			auto const wanted = std::min (config.batch_size, queue.size ());
-			if (auto const cooldown = limiter.time_to_consume (wanted); cooldown > 0ms)
+			// Count the limits that held this batch back
+			if (ticket.rate_limited ())
 			{
 				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::cooldown);
-				condition.wait_for (lock, cooldown); // A stop or a new request ends the wait early
-				continue;
+			}
+			if (ticket.duty_limited ())
+			{
+				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited);
 			}
 
-			auto batch = next_batch ();
+			// No more than the pacer let in, however many arrived while this thread waited for it
+			auto batch = next_batch (wanted);
 			if (!batch.empty ())
 			{
-				// Charged for the requests actually popped, at most `wanted`, so the budget just checked covers them
-				[[maybe_unused]] auto const granted = limiter.try_consume (batch.size ());
-				debug_assert (granted);
-
 				lock.unlock ();
-				auto const started = std::chrono::steady_clock::now ();
 				run_batch (batch);
-				auto const elapsed = std::chrono::steady_clock::now () - started;
 				lock.lock ();
 
-				// The time the batch took is what later batches rest for
-				duty.charge (elapsed);
+				ticket.leave (batch.size ());
 			}
 			else
 			{
-				// Every queued request waits on a channel with no room for a response, give the sockets time to drain before trying again
-				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::channel_full);
-				condition.wait_for (lock, nano::transport::capacity_wait); // A stop or a new request ends the wait early
+				ticket.leave (0);
+
+				// Another thread may have served the queue while this one waited for its pacer
+				if (!queue.empty ())
+				{
+					// Every queued request waits on a channel with no room for a response, give the sockets time to drain before trying again
+					stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::channel_full);
+					condition.wait_for (lock, nano::transport::capacity_wait); // A stop or a new request ends the wait early
+				}
 			}
 		}
 	}
 }
 
-auto nano::bootstrap_server::next_batch () -> queue_type::batch
+auto nano::bootstrap_server::next_batch (std::size_t max_count) -> queue_type::batch
 {
 	debug_assert (!mutex.try_lock ());
-	debug_assert (config.batch_size > 0);
+	debug_assert (max_count > 0);
 
 	// A dead channel counts as ready so its requests come out and get discarded instead of lingering
-	return queue.next_ready_batch (config.batch_size, [] (auto const & origin) {
+	return queue.next_ready_batch (max_count, [] (auto const & origin) {
 		return !origin.channel->alive () || !origin.channel->max (nano::transport::traffic_type::bootstrap_server);
 	});
 }
@@ -586,8 +592,8 @@ nano::error nano::bootstrap_server_config::serialize (nano::tomlconfig & toml) c
 	toml.put ("channel_limit", channel_limit, "Maximum number of queued requests per channel. \ntype:uint64");
 	toml.put ("threads", threads, "Number of threads to process requests. \ntype:uint64");
 	toml.put ("batch_size", batch_size, "Maximum number of requests to process in a single batch. \ntype:uint64");
-	toml.put ("rate_limit", rate_limit, "Rate limit for processing requests. Use 0 for unlimited. \ntype:uint64");
-	toml.put ("duty_limit", duty_limit, "Share of each thread's time in percent that serving requests may take, with one allowance shared by all threads. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit. \ntype:uint64");
+	toml.put ("rate_limit", rate_limit, "Rate limit for processing requests, shared out between the threads. Use 0 for unlimited. \ntype:uint64");
+	toml.put ("duty_limit", duty_limit, "Share of each thread's time in percent that serving requests may take. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
 }

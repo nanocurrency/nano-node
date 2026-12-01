@@ -1555,18 +1555,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	}
 	ASSERT_TIMELY_EQ (5s, served (1, 300), 300);
 
-	// A full batch from one channel arrives at once and has to wait for its 64 tokens
-	auto const cooldowns = node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::cooldown);
-	auto channel_batch = nano::test::test_channel (node, nano::account{ 2 });
-	channel_batch->saturate (nano::transport::traffic_type::bootstrap_server);
-	for (int n = 1; n <= 64; ++n)
-	{
-		ASSERT_TRUE (node.bootstrap_server.request (make_request (1000 + n), channel_batch));
-	}
-	channel_batch->unsaturate (nano::transport::traffic_type::bootstrap_server);
-	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::cooldown) > cooldowns);
-
-	// Another channel sends single requests a little faster than tokens refill, so one is always queued to take the next token
+	// A channel sends single requests a little faster than tokens refill, so one is always queued to take the next token
 	auto channel_stream = nano::test::test_channel (node, nano::account{ 3 });
 	std::atomic<bool> stop{ false };
 	std::thread feeder{ [&] () {
@@ -1592,8 +1581,21 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	// The stream is served as it arrives
 	ASSERT_TIMELY (5s, served (2001, last_id) >= 20);
 
+	// A full batch from another channel arrives at once while the stream is flowing, so it competes for tokens from its first moment
+	auto channel_batch = nano::test::test_channel (node, nano::account{ 2 });
+	channel_batch->saturate (nano::transport::traffic_type::bootstrap_server);
+	for (int n = 1; n <= 64; ++n)
+	{
+		ASSERT_TRUE (node.bootstrap_server.request (make_request (1000 + n), channel_batch));
+	}
+	channel_batch->unsaturate (nano::transport::traffic_type::bootstrap_server);
+
 	// The batch is served while the stream keeps flowing, instead of losing every refilled token to it
 	ASSERT_TIMELY_EQ (5s, served (1001, 1064), 64);
+
+	// And the stream is still served after it
+	auto const stream_served = served (2001, last_id);
+	ASSERT_TIMELY (5s, served (2001, last_id) >= stream_served + 20);
 }
 
 /*
@@ -1640,4 +1642,108 @@ TEST (bootstrap_server, serve_duty_limit)
 	auto const second = responses->at (1);
 	ASSERT_GE (second - first, 500ms);
 	ASSERT_GE (node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited), 1u);
+}
+
+/*
+ * A batch holds no more requests than the pacer let in: a thread that waits for the budget of one request serves that one alone, and the requests that arrived during its wait go into a later batch with a budget of their own
+ */
+TEST (bootstrap_server, serve_budget_covers_batch)
+{
+	nano::test::system system{};
+	nano::node_config config;
+	config.bootstrap_server->threads = 1;
+	config.bootstrap_server->rate_limit = 13; // The bucket holds 39 requests
+	config.bootstrap_server->channel_limit = 512;
+	auto & node = *system.add_node (config);
+
+	// Batches are told apart by how many rounds the thread had made when a response went out, each round serves one batch
+	nano::test::shared_locked<std::map<nano::messages::asc_pull_req::id_t, uint64_t>> rounds;
+	node.bootstrap_server.on_response.add ([rounds, &stats = node.stats] (auto const & response, auto const &) {
+		rounds->emplace (response.id, stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::loop));
+	});
+
+	auto make_request = [&] (nano::messages::asc_pull_req::id_t id) {
+		nano::messages::asc_pull_req request{ node.network_params.network };
+		request.id = id;
+		request.type = nano::messages::asc_pull_type::account_info;
+
+		nano::messages::asc_pull_req::account_info_payload request_payload{};
+		request_payload.target = nano::dev::genesis_key.pub;
+		request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
+		request.payload = request_payload;
+		return request;
+	};
+
+	// One batch of 64 against a bucket of 39 leaves the thread 25 requests in debt, two seconds away from the budget for a single one
+	auto channel = nano::test::test_channel (node, nano::account{ 1 });
+	channel->saturate (nano::transport::traffic_type::bootstrap_server);
+	for (int n = 1; n <= 64; ++n)
+	{
+		ASSERT_TRUE (node.bootstrap_server.request (make_request (n), channel));
+	}
+	channel->unsaturate (nano::transport::traffic_type::bootstrap_server);
+	ASSERT_TIMELY_EQ (5s, rounds->size (), 64);
+
+	// A lone request makes the thread wait for that budget
+	auto const before = node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::loop);
+	ASSERT_TRUE (node.bootstrap_server.request (make_request (100), channel));
+	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::loop) > before);
+
+	// Three more arrive during the wait: the thread counted its round holding the mutex and gave it up only by waiting, so these find it waiting
+	for (int n = 101; n <= 103; ++n)
+	{
+		ASSERT_TRUE (node.bootstrap_server.request (make_request (n), channel));
+	}
+	ASSERT_TIMELY_EQ (5s, rounds->size (), 68);
+
+	// None of them was served on the budget of the lone request
+	auto const lone = rounds->at (100);
+	ASSERT_NE (rounds->at (101), lone);
+	ASSERT_NE (rounds->at (102), lone);
+	ASSERT_NE (rounds->at (103), lone);
+}
+
+/*
+ * A request reaches a thread that has the budget for it: with one thread deep in debt and the other idle on a full bucket, lone requests are served at once instead of waiting out the first thread's debt
+ */
+TEST (bootstrap_server, serve_wakes_thread_with_budget)
+{
+	nano::test::system system{};
+	nano::node_config config;
+	config.bootstrap_server->threads = 2;
+	config.bootstrap_server->rate_limit = 1; // Each thread's bucket holds 3 requests
+	config.bootstrap_server->channel_limit = 512;
+	auto & node = *system.add_node (config);
+
+	responses_helper responses;
+	responses.connect (node.bootstrap_server);
+
+	auto make_request = [&] (nano::messages::asc_pull_req::id_t id) {
+		nano::messages::asc_pull_req request{ node.network_params.network };
+		request.id = id;
+		request.type = nano::messages::asc_pull_type::account_info;
+
+		nano::messages::asc_pull_req::account_info_payload request_payload{};
+		request_payload.target = nano::dev::genesis_key.pub;
+		request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
+		request.payload = request_payload;
+		return request;
+	};
+
+	// One batch of 64 against a bucket of 3 leaves the thread that took it a minute in debt, the other thread keeps its 3 requests
+	auto channel = nano::test::test_channel (node, nano::account{ 1 });
+	channel->saturate (nano::transport::traffic_type::bootstrap_server);
+	for (int n = 1; n <= 64; ++n)
+	{
+		ASSERT_TRUE (node.bootstrap_server.request (make_request (n), channel));
+	}
+	channel->unsaturate (nano::transport::traffic_type::bootstrap_server);
+	ASSERT_TIMELY_EQ (5s, responses.size (), 64);
+
+	// Each lone request is served long before the indebted thread could, whichever thread it wakes
+	for (int n = 1; n <= 3; ++n)
+	{
+		ASSERT_TRUE (node.bootstrap_server.request (make_request (100 + n), channel));
+		ASSERT_TIMELY_EQ (5s, responses.size (), 64 + n);
+	}
 }
