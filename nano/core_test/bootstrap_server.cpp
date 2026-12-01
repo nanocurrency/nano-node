@@ -1519,7 +1519,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	nano::test::system system{};
 	nano::node_config config;
 	config.bootstrap_server->threads = 2;
-	config.bootstrap_server->limiter = 100; // One request every 10 ms, the bucket starts with three seconds of budget
+	config.bootstrap_server->rate_limit = 100; // One request every 10 ms, the bucket starts with three seconds of budget
 	config.bootstrap_server->channel_limit = 512;
 	auto & node = *system.add_node (config);
 

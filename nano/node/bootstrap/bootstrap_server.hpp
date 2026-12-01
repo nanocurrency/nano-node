@@ -28,7 +28,7 @@ public:
 	size_t channel_limit{ 16 }; // Maximum queued requests per channel
 	size_t threads{ 1 }; // Threads processing queued requests
 	size_t batch_size{ 64 }; // Maximum requests processed under one read transaction
-	size_t limiter{ 500 }; // Requests processed per second, 0 for unlimited
+	size_t rate_limit{ 500 }; // Requests processed per second, 0 for unlimited
 	size_t duty_limit{ 50 }; // Share of each thread's time in percent that serving requests may take, 0 for no limit
 };
 
@@ -101,7 +101,7 @@ private:
 	// Pending requests, at most `channel_limit` per channel, served round robin across channels, a dead channel's requests go with it
 	queue_type queue{ nano::dead_origin_policy::discard };
 
-	// Paces batch processing to `limiter` requests per second
+	// Paces batch processing to `rate_limit` requests per second
 	nano::rate_limiter limiter;
 
 	// Holds the time spent serving batches to `duty_limit`, with one allowance for all threads
