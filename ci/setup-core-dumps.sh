@@ -1,12 +1,17 @@
 #!/bin/bash
 set -eo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/test-common.sh"
 DEFAULT_COREDUMP_DIR="/cores"
 
 prepare_core_dumps() {
+    local -a core_dumps
     sudo mkdir -p "${DEFAULT_COREDUMP_DIR}"
     sudo chmod a+w "${DEFAULT_COREDUMP_DIR}"
-    rm -f "${DEFAULT_COREDUMP_DIR}"/core*
+    collect_core_dumps "$DEFAULT_COREDUMP_DIR"
+    if (( ${#core_dumps[@]} )); then
+        rm -f "${core_dumps[@]}"
+    fi
     ulimit -c unlimited
 }
 

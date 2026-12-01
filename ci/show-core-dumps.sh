@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/test-common.sh"
 EXECUTABLE=${1-}
 
 echo "Analyzing core dumps..."
@@ -45,10 +46,7 @@ echo "::group::Core dump files"
 ls -al "${COREDUMP_DIR}"
 echo "::endgroup::"
 
-# Use a glob pattern to match core dumps
-shopt -s nullglob
-core_dumps=("${COREDUMP_DIR}"/core*)
-
+collect_core_dumps "$COREDUMP_DIR"
 if (( ${#core_dumps[@]} == 0 )); then
     echo "No core dump file found."
     exit 0
@@ -62,7 +60,10 @@ for core_dump in "${core_dumps[@]}"; do
         status=1
     fi
     # Reclaim runner disk space after each backtrace attempt
-    rm -- "$core_dump"
+    if ! rm "$core_dump"; then
+        echo "::warning::Could not remove $core_dump" >&2
+        status=1
+    fi
     echo "::endgroup::"
 done
 exit "$status"
