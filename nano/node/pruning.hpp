@@ -32,7 +32,24 @@ private: // Dependencies
 	nano::logger & logger;
 
 private:
+	// Progress of one pass over the ledger
+	struct pass
+	{
+		uint64_t max_depth; // Most blocks kept at the head of an account
+		uint64_t cutoff_time; // Blocks newer than this are kept
+		nano::account last_account{ 1 }; // Where the search for targets continues; 0 Burn account is never opened. So it can be used to break loop
+		std::deque<nano::block_hash> targets; // Found by the search and not pruned yet
+		bool targets_finished{ false }; // Whether the search went through every account
+		uint64_t pruned_count{ 0 };
+	};
+
 	void run ();
+
+	// Starts a pass with the limits that hold at this moment
+	pass begin_pass (bool bootstrap_weight_reached);
+
+	// Searches for the next targets of the pass and prunes one batch of them; returns whether the pass has more to do
+	bool prune_batch (pass &, uint64_t batch_size);
 
 private:
 	bool stopped{ false };
