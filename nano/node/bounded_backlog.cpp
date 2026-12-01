@@ -31,7 +31,7 @@ nano::bounded_backlog::bounded_backlog (nano::node_config const & config_a, nano
 	cementing_set{ cementing_set_a },
 	stats{ stats_a },
 	logger{ logger_a },
-	scan_limiter{ config.bounded_backlog->scan_rate }
+	scan_pacer{ nano::rate_limit{ .rate = config.bounded_backlog->scan_rate }, nano::duty_limit{ .percent = config.bounded_backlog->scan_duty_limit } }
 {
 	if (!config.bounded_backlog->enable || ledger.max_backlog () == 0)
 	{
@@ -400,27 +400,32 @@ void nano::bounded_backlog::run_scan ()
 	std::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		auto wait = [&] (auto count) {
-			for (auto result = scan_limiter.consume (count); !result; result = scan_limiter.consume (count))
-			{
-				condition.wait_for (lock, result.retry_after);
-				if (stopped)
-				{
-					return;
-				}
-			}
-		};
-
 		nano::block_hash last = 0;
 		while (!stopped)
 		{
-			wait (config.bounded_backlog->batch_size);
+			// Wait for the pacer
+			auto const entered = scan_pacer.enter (config.bounded_backlog->batch_size, lock, condition, [this] { return stopped.load (); });
+			if (!entered)
+			{
+				return;
+			}
+
+			// Count the limits that held this batch back
+			if (entered.rate_limited)
+			{
+				stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::rate_limited);
+			}
+			if (entered.duty_limited)
+			{
+				stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::duty_limited);
+			}
 
 			stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::loop_scan);
 
 			auto batch = index.next (last, config.bounded_backlog->batch_size);
 			if (batch.empty ()) // If batch is empty, we iterated over all accounts in the index
 			{
+				scan_pacer.leave ();
 				break;
 			}
 
@@ -435,6 +440,8 @@ void nano::bounded_backlog::run_scan ()
 				}
 			}
 			lock.lock ();
+
+			scan_pacer.leave ();
 		}
 	}
 }
@@ -577,6 +584,7 @@ nano::error nano::bounded_backlog_config::serialize (nano::tomlconfig & toml) co
 	toml.put ("enable", enable, "Enable the bounded backlog. \ntype:bool");
 	toml.put ("batch_size", batch_size, "Maximum number of blocks to rollback per iteration. \ntype:uint64");
 	toml.put ("scan_rate", scan_rate, "Rate limit for refreshing the backlog index. \ntype:uint64");
+	toml.put ("scan_duty_limit", scan_duty_limit, "Share of wall time in percent that refreshing the backlog index may take. A refresh that takes longer rests in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
 }
@@ -586,6 +594,7 @@ nano::error nano::bounded_backlog_config::deserialize (nano::tomlconfig & toml)
 	toml.get ("enable", enable);
 	toml.get ("batch_size", batch_size);
 	toml.get ("scan_rate", scan_rate);
+	toml.get ("scan_duty_limit", scan_duty_limit);
 
 	return toml.get_error ();
 }
