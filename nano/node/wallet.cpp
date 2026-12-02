@@ -89,11 +89,12 @@ std::string const wallet_store::default_password{ "" };
 std::size_t const wallet_store::check_iv_index (0);
 std::size_t const wallet_store::seed_iv_index (1);
 
-wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & transaction_a, nano::wallet::wallets_backend & backend_a, unsigned fanout_a, std::string const & wallet_a, std::string const & json_a) :
+wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & transaction_a, nano::wallet::wallets_backend & backend_a, nano::logger & logger_a, unsigned fanout_a, std::string const & wallet_a, std::string const & json_a) :
 	password (0, fanout_a),
 	wallet_key_mem (0, fanout_a),
 	kdf (kdf_a),
-	backend{ backend_a }
+	backend{ backend_a },
+	logger{ logger_a }
 {
 	handle = backend.wallet_open_or_create (transaction_a, wallet_a);
 	try
@@ -147,11 +148,12 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 	}
 }
 
-wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & transaction_a, nano::wallet::wallets_backend & backend_a, nano::account representative_a, unsigned fanout_a, std::string const & wallet_a) :
+wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & transaction_a, nano::wallet::wallets_backend & backend_a, nano::logger & logger_a, nano::account representative_a, unsigned fanout_a, std::string const & wallet_a) :
 	password (0, fanout_a),
 	wallet_key_mem (0, fanout_a),
 	kdf (kdf_a),
-	backend{ backend_a }
+	backend{ backend_a },
+	logger{ logger_a }
 {
 	handle = backend.wallet_open_or_create (transaction_a, wallet_a);
 	try
@@ -756,7 +758,7 @@ auto wallet_store::find (nano::store::transaction const & txn, nano::account con
 
 wallet::wallet (nano::store::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, std::string const & wallet_a) :
 	lock_observer ([] (bool, bool) {}),
-	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.random_representative (), wallets_a.config.password_fanout, wallet_a),
+	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.logger, wallets_a.config.random_representative (), wallets_a.config.password_fanout, wallet_a),
 	wallets (wallets_a),
 	logger (wallets_a.logger)
 {
@@ -764,7 +766,7 @@ wallet::wallet (nano::store::write_transaction & transaction_a, nano::wallet::wa
 
 wallet::wallet (nano::store::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, std::string const & wallet_a, std::string const & json) :
 	lock_observer ([] (bool, bool) {}),
-	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.password_fanout, wallet_a, json),
+	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.logger, wallets_a.config.password_fanout, wallet_a, json),
 	wallets (wallets_a),
 	logger (wallets_a.logger)
 {
@@ -975,7 +977,7 @@ bool wallet::import (std::string const & json_a, std::string const & password_a)
 	random_pool::generate_block (id.bytes.data (), id.bytes.size ());
 	try
 	{
-		auto temp = std::make_unique<wallet_store> (wallets.kdf, transaction, wallets.backend, 1, id.to_string (), json_a);
+		auto temp = std::make_unique<wallet_store> (wallets.kdf, transaction, wallets.backend, logger, 1, id.to_string (), json_a);
 		if (!temp->attempt_password (transaction, password_a))
 		{
 			auto result = store.import (transaction, *temp);
