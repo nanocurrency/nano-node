@@ -54,6 +54,8 @@ bool nano::transport::message_filter::deduplicates (nano::messages::message_type
 		case nano::messages::message_type::asc_pull_ack:
 		case nano::messages::message_type::vote_relay_req:
 		case nano::messages::message_type::vote_relay_ack:
+		case nano::messages::message_type::vote_req:
+		case nano::messages::message_type::vote_ack:
 			return false;
 	}
 

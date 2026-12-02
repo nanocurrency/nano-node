@@ -292,6 +292,8 @@ enum class detail
 	asc_pull_ack,
 	vote_relay_req,
 	vote_relay_ack,
+	vote_req,
+	vote_ack,
 
 	// dropped messages
 	confirm_ack_zero_account,
@@ -381,6 +383,8 @@ enum class detail
 	invalid_asc_pull_ack_message,
 	invalid_vote_relay_req_message,
 	invalid_vote_relay_ack_message,
+	invalid_vote_req_message,
+	invalid_vote_ack_message,
 	outdated_version,
 
 	// network
