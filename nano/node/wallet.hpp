@@ -126,8 +126,10 @@ public:
 	nano::raw_key derive_key (nano::store::transaction const &, std::string const & password) const;
 	void serialize_json (nano::store::transaction const &, std::string & json) const;
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
-	nano::result<bool> move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
-	nano::result<bool> import (nano::store::write_transaction const &, wallet_store & source);
+	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
+	std::error_code move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
+	// Takes over every entry of source it can read, returns the reason one could not be read
+	std::error_code import (nano::store::write_transaction const &, wallet_store & source);
 	std::optional<uint64_t> work_get (nano::store::transaction const &, nano::public_key const &) const;
 	void work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
 	unsigned version (nano::store::transaction const &) const;
@@ -211,7 +213,8 @@ public:
 	void remove_account (nano::account const & account);
 	std::vector<nano::account> accounts () const;
 	bool exists (nano::public_key const & pub);
-	nano::result<bool> move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
+	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
+	std::error_code move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
 	nano::wallet::key_type key_type (nano::account const & account) const;
 
 	// Seed management
