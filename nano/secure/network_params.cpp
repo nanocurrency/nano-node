@@ -112,6 +112,19 @@ nano::network_params::network_params (nano::network_type network_type) :
 		solicitation.election_block_broadcasts = 1;
 		solicitation.election_fork_broadcasts = 1;
 	}
+
+	// A dev network runs its elections on a tighter clock
+	if (network.is_dev_network ())
+	{
+		election.tick_interval = 20ms;
+		election.passive_duration = 25ms;
+		election.base_latency = 25ms;
+		election.vote_broadcast_interval = 500ms;
+		election.block_flood_interval = 500ms;
+		election.block_broadcast_interval = 500ms;
+		election.block_broadcast_delay = 125ms;
+		election.request_interval = 375ms;
+	}
 }
 
 /*

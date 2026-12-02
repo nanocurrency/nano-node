@@ -1,28 +1,15 @@
-#include <nano/lib/constants.hpp>
 #include <nano/node/election_pacing.hpp>
 
 #include <algorithm>
 
-nano::election_pacing::election_pacing (nano::election_pacing_params params_a) :
+nano::election_pacing::election_pacing (nano::election_constants const & params_a) :
 	params{ params_a }
-{
-}
-
-nano::election_pacing::election_pacing (nano::network_constants const & network) :
-	election_pacing{ {
-	.base_latency = network.election_base_latency,
-	.vote_interval = network.vote_broadcast_interval,
-	.flood_interval = network.block_flood_interval,
-	.block_interval = network.block_broadcast_interval,
-	.block_delay = network.block_broadcast_delay,
-	.request_interval = network.election_request_interval,
-	} }
 {
 }
 
 bool nano::election_pacing::due_vote (std::chrono::steady_clock::time_point now) const
 {
-	return !last_vote || now >= *last_vote + params.vote_interval;
+	return !last_vote || now >= *last_vote + params.vote_broadcast_interval;
 }
 
 void nano::election_pacing::vote_sent (std::chrono::steady_clock::time_point now)
@@ -38,7 +25,7 @@ void nano::election_pacing::reset_vote ()
 
 bool nano::election_pacing::due_flood (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const
 {
-	return !last_flood || *last_flood + params.flood_interval < now || winner != last_flood_hash;
+	return !last_flood || *last_flood + params.block_flood_interval < now || winner != last_flood_hash;
 }
 
 void nano::election_pacing::flood_sent (nano::block_hash const & winner, std::chrono::steady_clock::time_point now)
@@ -56,11 +43,11 @@ bool nano::election_pacing::is_first_flood () const
 bool nano::election_pacing::due_directed (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const
 {
 	// The winner's flood goes first, the reps that still lack a vote get it directly once the flood had time to spread
-	if (!last_flood || winner != last_flood_hash || now < *last_flood + params.block_delay)
+	if (!last_flood || winner != last_flood_hash || now < *last_flood + params.block_broadcast_delay)
 	{
 		return false;
 	}
-	return !last_directed || *last_directed + params.block_interval < now || winner != last_directed_hash;
+	return !last_directed || *last_directed + params.block_broadcast_interval < now || winner != last_directed_hash;
 }
 
 void nano::election_pacing::directed_sent (nano::block_hash const & winner, std::chrono::steady_clock::time_point now)

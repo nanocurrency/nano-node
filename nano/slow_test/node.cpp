@@ -1768,7 +1768,7 @@ TEST (node, mass_block_new)
 	nano::node_config node_config = system.default_config ();
 	node_config.backlog_scan->enable = false;
 	auto & node = *system.add_node (node_config);
-	node.network_params.network.aec_loop_interval = 500ms;
+	node.network_params.election.tick_interval = 500ms;
 
 #ifndef NDEBUG
 	auto const num_blocks = 5000;

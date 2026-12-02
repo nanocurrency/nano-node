@@ -3,6 +3,7 @@
 #include <nano/lib/fwd.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
+#include <nano/secure/fwd.hpp>
 #include <nano/secure/rep_tiers.hpp>
 #include <nano/secure/rep_weights.hpp>
 
@@ -77,10 +78,10 @@ struct tally_key final
 using tally_map = std::map<nano::tally_key, std::shared_ptr<nano::block>, std::greater<nano::tally_key>>;
 
 // Minimum time between subsequent non-final votes from a representative of the given tier
-std::chrono::seconds calculate_vote_cooldown (nano::rep_tier tier);
+std::chrono::seconds calculate_vote_cooldown (nano::rep_tier tier, nano::election_constants const &);
 
 // The same cooldown for a representative of the given weight, classified against the online stake
-std::chrono::seconds calculate_vote_cooldown (nano::uint128_t weight, nano::uint128_t online_stake);
+std::chrono::seconds calculate_vote_cooldown (nano::uint128_t weight, nano::uint128_t online_stake, nano::election_constants const &);
 
 /**
  * Consensus bookkeeping for a single election: records one vote per representative, holds the competing blocks (forks of a single root) and selects a winner and leader from those votes.

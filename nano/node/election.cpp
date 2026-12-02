@@ -27,7 +27,7 @@ nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> cons
 	vote_action (std::move (vote_action_a)),
 	update_action (std::move (update_action_a)),
 	node (node_a),
-	pacing{ node_a.config.network_params.network },
+	pacing{ node_a.config.network_params.election },
 	ballot (block_a, [this] (std::span<nano::account const> reps, std::span<nano::uint128_t> weights) { node.ledger.weights (reps, weights); }),
 	behavior_m (election_behavior_a),
 	last_round{ .winner = block_a },
@@ -318,7 +318,7 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 	{
 		case nano::election_state::passive:
 		{
-			if (node.network_params.network.election_passive_duration < now - state_start)
+			if (node.network_params.election.passive_duration < now - state_start)
 			{
 				state_change (nano::election_state::passive, nano::election_state::active);
 			}
@@ -385,10 +385,10 @@ std::chrono::milliseconds nano::election::time_to_live () const
 	{
 		case election_behavior::manual:
 		case election_behavior::priority:
-			return std::chrono::milliseconds (5 * 60 * 1000);
+			return node.network_params.election.time_to_live;
 		case election_behavior::hinted:
 		case election_behavior::optimistic:
-			return std::chrono::milliseconds (30 * 1000);
+			return node.network_params.election.time_to_live_hinted;
 	}
 	debug_assert (false);
 	return {};
@@ -483,7 +483,7 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 	std::chrono::seconds cooldown{ 0s };
 	if (source != nano::vote_source::cache && previous_vote)
 	{
-		cooldown = nano::calculate_vote_cooldown (tier);
+		cooldown = nano::calculate_vote_cooldown (tier, node.network_params.election);
 	}
 
 	switch (ballot.vote (representative, timestamp, block_hash, cooldown, std::chrono::steady_clock::now ()))

@@ -6,6 +6,7 @@
 #include <nano/lib/keypair.hpp>
 #include <nano/lib/numbers.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 
@@ -96,6 +97,30 @@ struct solicitation_constants final
 	std::size_t channel_messages{ 32 }; // Messages planned per channel and traffic type in one round, what a channel queue takes while below its max threshold
 };
 
+/**
+ * Election timings and quorum.
+ * A tally weighs every vote an election holds, the quorum delta only the weight of the representatives that count as online.
+ * So an election must end before a representative it holds a vote of stops counting, which is why that time derives from the election's time to live.
+ */
+struct election_constants final
+{
+	std::chrono::milliseconds tick_interval{ 300ms }; // Time between ticks of an election
+	std::chrono::milliseconds passive_duration{ 1s }; // Time an election that started with cached votes only listens for before it requests votes
+	std::chrono::milliseconds base_latency{ 1s }; // Expected round trip of a vote request, the first gap between an election's vote requests
+	std::chrono::milliseconds vote_broadcast_interval{ 15s }; // Between an election's broadcasts of this node's own vote
+	std::chrono::milliseconds block_flood_interval{ 30s }; // Between an election's floods of the same winner, the block rebroadcaster's cooldown can hold a flood back for longer
+	std::chrono::milliseconds block_broadcast_interval{ 30s }; // Between an election's directed broadcasts of the same winner to the reps that still lack a vote
+	std::chrono::milliseconds block_broadcast_delay{ 5s }; // From an election's flood of a winner until its directed broadcast to the reps that still lack a vote
+	std::chrono::milliseconds request_interval{ 15s }; // Longest gap between an election's vote requests, the gap doubles up to it from the base latency
+	std::chrono::milliseconds time_to_live{ 5min }; // Longest a priority or manual election runs without confirming
+	std::chrono::milliseconds time_to_live_hinted{ 30s }; // Longest a hinted or optimistic election runs without confirming
+	std::chrono::milliseconds online_rep_cutoff{ std::max (time_to_live, time_to_live_hinted) * 2 }; // How long a representative counts as online after a vote of it reached an election, twice the longest election
+	std::chrono::seconds vote_cooldown{ 15s }; // Shortest time between the non-final votes an election takes from one representative
+	std::chrono::seconds vote_cooldown_tier_2{ 5s }; // The same for a representative of tier 2
+	std::chrono::seconds vote_cooldown_tier_3{ 1s }; // The same for a representative of tier 3
+	unsigned quorum_percent{ 67 }; // Percent of the online weight that confirms a block
+};
+
 nano::work_thresholds work_thresholds_for_network (nano::network_type);
 
 /** Constants whose value depends on the active network */
@@ -112,6 +137,7 @@ public:
 	nano::portmapping_constants portmapping;
 	nano::bootstrap_constants bootstrap;
 	nano::solicitation_constants solicitation;
+	nano::election_constants election;
 };
 
 namespace dev

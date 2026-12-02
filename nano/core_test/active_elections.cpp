@@ -2035,7 +2035,7 @@ TEST (active_elections, cancel_already_cemented)
 
 	// Wait for the cleanup thread to detect and cancel the election
 	// The cleanup thread runs every checkup_interval (100ms) and only cancels elections
-	// that have been running for at least 3 * aec_loop_interval (3 * 50ms = 150ms by default)
+	// that have been running for at least 3 * tick_interval (3 * 50ms = 150ms by default)
 	ASSERT_TIMELY (5s, node.active.empty ());
 
 	// Verify that the election was cancelled by the checkup thread

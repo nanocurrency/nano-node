@@ -22,10 +22,10 @@ nano::election_pacing make_pacing ()
 {
 	return nano::election_pacing{ {
 	.base_latency = base_latency,
-	.vote_interval = vote_interval,
-	.flood_interval = flood_interval,
-	.block_interval = block_interval,
-	.block_delay = block_delay,
+	.vote_broadcast_interval = vote_interval,
+	.block_flood_interval = flood_interval,
+	.block_broadcast_interval = block_interval,
+	.block_broadcast_delay = block_delay,
 	.request_interval = request_interval,
 	} };
 }
@@ -192,10 +192,10 @@ TEST (election_pacing, flood_directed_intervals_independent)
 	{
 		nano::election_pacing pacing{ {
 		.base_latency = base_latency,
-		.vote_interval = vote_interval,
-		.flood_interval = block_interval,
-		.block_interval = flood_interval,
-		.block_delay = block_delay,
+		.vote_broadcast_interval = vote_interval,
+		.block_flood_interval = block_interval,
+		.block_broadcast_interval = flood_interval,
+		.block_broadcast_delay = block_delay,
 		.request_interval = request_interval,
 		} };
 		pacing.flood_sent (winner, flood_time);
@@ -267,48 +267,4 @@ TEST (election_pacing, request_backoff_not_sent)
 	// The next request that goes out doubles it
 	pacing.request_sent (now + base_latency * 20);
 	ASSERT_EQ (base_latency * 2, pacing.request_interval ());
-}
-
-/*
- * Pacing built from the network constants takes each interval from its own constant
- */
-TEST (election_pacing, network_constants)
-{
-	// The fixture's values, all distinct, so a constant feeding the wrong interval shows up
-	auto network = nano::dev::network_params.network;
-	network.election_base_latency = base_latency;
-	network.vote_broadcast_interval = vote_interval;
-	network.block_flood_interval = flood_interval;
-	network.block_broadcast_interval = block_interval;
-	network.block_broadcast_delay = block_delay;
-	network.election_request_interval = request_interval;
-	nano::election_pacing pacing{ network };
-	auto now = start_time ();
-	nano::block_hash winner{ 1 };
-
-	// Votes repeat after the vote interval
-	pacing.vote_sent (now);
-	ASSERT_FALSE (pacing.due_vote (now + vote_interval - 1ms));
-	ASSERT_TRUE (pacing.due_vote (now + vote_interval));
-
-	// Floods repeat after the flood interval
-	pacing.flood_sent (winner, now);
-	ASSERT_FALSE (pacing.due_flood (winner, now + flood_interval));
-	ASSERT_TRUE (pacing.due_flood (winner, now + flood_interval + 1ms));
-
-	// The directed broadcast waits for the block delay after the flood, then repeats after the block interval
-	ASSERT_FALSE (pacing.due_directed (winner, now + block_delay - 1ms));
-	ASSERT_TRUE (pacing.due_directed (winner, now + block_delay));
-	pacing.directed_sent (winner, now + block_delay);
-	ASSERT_FALSE (pacing.due_directed (winner, now + block_delay + block_interval));
-	ASSERT_TRUE (pacing.due_directed (winner, now + block_delay + block_interval + 1ms));
-
-	// The first request gap is the base latency, the gaps stop growing at the request interval
-	pacing.request_sent (now);
-	ASSERT_EQ (base_latency, pacing.request_interval ());
-	for (int i = 0; i < 10; ++i)
-	{
-		pacing.request_sent (now);
-	}
-	ASSERT_EQ (request_interval, pacing.request_interval ());
 }

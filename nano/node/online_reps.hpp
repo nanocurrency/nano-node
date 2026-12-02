@@ -57,16 +57,12 @@ public:
 	/** Returns the trended online stake and the principal minimum from one reading */
 	nano::online_stake online_stake () const;
 
-	/** List of online representatives, both the currently sampling ones and the ones observed in the previous sampling period */
+	/** List of the representatives that count as online */
 	std::vector<nano::account> list ();
 
 	void clear ();
 
 	nano::container_info container_info () const;
-
-public:
-	// TODO: This should be in the network constants
-	static unsigned constexpr online_weight_quorum = 67;
 
 private: // Dependencies
 	nano::node_config const & config;

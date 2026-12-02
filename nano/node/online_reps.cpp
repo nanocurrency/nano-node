@@ -10,6 +10,7 @@
 #include <nano/secure/ledger.hpp>
 #include <nano/store/ledger/online_weight.hpp>
 
+#include <algorithm>
 #include <vector>
 
 nano::online_reps::online_reps (nano::node_config const & config_a, nano::node & node_a, nano::ledger & ledger_a, nano::stats & stats_a, nano::logger & logger_a) :
@@ -19,6 +20,9 @@ nano::online_reps::online_reps (nano::node_config const & config_a, nano::node &
 	stats{ stats_a },
 	logger{ logger_a }
 {
+	// An election must end before a representative it holds a vote of stops counting as online
+	auto const & constants = config.network_params.election;
+	release_assert (constants.online_rep_cutoff >= std::max (constants.time_to_live, constants.time_to_live_hinted) * 2);
 }
 
 nano::online_reps::~online_reps ()
@@ -94,7 +98,8 @@ void nano::online_reps::trim ()
 	debug_assert (!mutex.try_lock ());
 
 	auto const now = std::chrono::steady_clock::now ();
-	auto const cutoff = now - config.network_params.node.weight_interval * 2;
+	// Outlasts every election that holds a vote of the representative
+	auto const cutoff = now - config.network_params.election.online_rep_cutoff;
 
 	while (reps.get<tag_time> ().begin () != reps.get<tag_time> ().end ())
 	{
@@ -351,8 +356,9 @@ nano::uint128_t nano::online_reps::delta () const
 
 	// Using a larger container to ensure maximum precision
 	auto weight = static_cast<nano::uint256_t> (std::max ({ cached_online, cached_trended, config.online_weight_minimum.number () }));
-	auto delta = ((weight * online_weight_quorum) / 100).convert_to<nano::uint128_t> ();
-	release_assert (delta >= config.online_weight_minimum.number () / 100 * online_weight_quorum);
+	auto const quorum = config.network_params.election.quorum_percent;
+	auto delta = ((weight * quorum) / 100).convert_to<nano::uint128_t> ();
+	release_assert (delta >= config.online_weight_minimum.number () / 100 * quorum);
 	return delta;
 }
 

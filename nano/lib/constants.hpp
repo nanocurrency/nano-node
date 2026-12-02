@@ -63,7 +63,6 @@ public:
 		default_rpc_port (45000),
 		default_ipc_port (46000),
 		default_websocket_port (47000),
-		aec_loop_interval (300ms), // Update AEC ~3 times per second
 		cleanup_period (60s),
 		merge_period (std::chrono::milliseconds (250)),
 		keepalive_period (std::chrono::seconds (15)),
@@ -96,19 +95,11 @@ public:
 		}
 		else if (is_dev_network ())
 		{
-			aec_loop_interval = 20ms;
 			cleanup_period = std::chrono::seconds (1);
 			merge_period = std::chrono::milliseconds (10);
 			keepalive_period = std::chrono::seconds (1);
 			idle_timeout = cleanup_period * 15;
 			peer_dump_interval = std::chrono::seconds (1);
-			election_base_latency = 25ms;
-			election_passive_duration = 25ms;
-			election_request_interval = 375ms;
-			vote_broadcast_interval = 500ms;
-			block_flood_interval = 500ms;
-			block_broadcast_interval = 500ms;
-			block_broadcast_delay = 125ms;
 			telemetry_request_cooldown = 500ms;
 			telemetry_cache_cutoff = 2000ms;
 			telemetry_request_interval = 500ms;
@@ -129,7 +120,6 @@ public:
 	uint16_t default_rpc_port;
 	uint16_t default_ipc_port;
 	uint16_t default_websocket_port;
-	std::chrono::milliseconds aec_loop_interval;
 
 	std::chrono::seconds cleanup_period;
 	std::chrono::milliseconds cleanup_period_half () const
@@ -151,21 +141,6 @@ public:
 	std::chrono::seconds bootstrap_interval;
 	size_t ipv6_subnetwork_prefix_for_limiting;
 	std::chrono::seconds peer_dump_interval;
-
-	/** Expected round trip of a vote request, the first gap between an election's vote requests */
-	std::chrono::milliseconds election_base_latency{ 1s };
-	/** Time an election that started with cached votes only listens for before it requests votes */
-	std::chrono::milliseconds election_passive_duration{ 1s };
-	/** Longest time between an election's vote requests, the gap doubles from the election base latency up to it */
-	std::chrono::milliseconds election_request_interval{ 15s };
-	/** Time to wait before rebroadcasts for active elections */
-	std::chrono::milliseconds vote_broadcast_interval{ 15s };
-	/** Time between an election's floods of the same winner, the block rebroadcaster's cooldown can hold a flood back for longer */
-	std::chrono::milliseconds block_flood_interval{ 30s };
-	/** Time between an election's directed broadcasts of the same winner to the reps that still lack a vote */
-	std::chrono::milliseconds block_broadcast_interval{ 30s };
-	/** Time after an election's first winner flood before the winner goes to the reps that still need it */
-	std::chrono::milliseconds block_broadcast_delay{ 5s };
 
 	/** We do not reply to telemetry requests made within cooldown period */
 	std::chrono::milliseconds telemetry_request_cooldown{ 1000 * 15 };

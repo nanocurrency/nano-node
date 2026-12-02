@@ -1,23 +1,13 @@
 #pragma once
 
-#include <nano/lib/fwd.hpp>
 #include <nano/lib/numbers.hpp>
+#include <nano/secure/network_params.hpp>
 
 #include <chrono>
 #include <optional>
 
 namespace nano
 {
-struct election_pacing_params
-{
-	std::chrono::milliseconds base_latency; // Expected round trip of a vote request, the first gap between vote requests
-	std::chrono::milliseconds vote_interval; // Between broadcasts of this node's own vote
-	std::chrono::milliseconds flood_interval; // Between floods of the same winner
-	std::chrono::milliseconds block_interval; // Between directed broadcasts of the same winner
-	std::chrono::milliseconds block_delay; // From a winner's flood until its directed broadcast to the reps that still lack a vote
-	std::chrono::milliseconds request_interval; // Longest gap between vote requests, the gap doubles up to it from the base latency
-};
-
 /**
  * Paces outbound election activity: vote broadcasts, winner floods, directed winner broadcasts and confirmation requests.
  * Pure logic with injected time, guarded externally by the owning election's mutex.
@@ -25,9 +15,7 @@ struct election_pacing_params
 class election_pacing final
 {
 public:
-	explicit election_pacing (nano::election_pacing_params);
-	// Paces by the election timings of the network
-	explicit election_pacing (nano::network_constants const &);
+	explicit election_pacing (nano::election_constants const &);
 
 	// Vote broadcast is due when the vote interval elapsed since the last one (or none was sent yet)
 	bool due_vote (std::chrono::steady_clock::time_point now) const;
@@ -54,7 +42,7 @@ public:
 	std::chrono::milliseconds request_interval () const;
 
 private:
-	nano::election_pacing_params const params;
+	nano::election_constants const params;
 
 	// Latest time and number of each action recorded as sent, with the winner of the latest block action
 	std::optional<std::chrono::steady_clock::time_point> last_vote;
