@@ -1746,3 +1746,121 @@ TEST (wallet, move_preserves_destination_seed_account)
 	EXPECT_FALSE (destination->exists (account.value ()));
 	EXPECT_TRUE (destination->exists (watched.pub));
 }
+
+/*
+ * Restoring a seed index writes its seed entry unless the wallet can already sign for that account
+ * A watch-only entry and key data that cannot sign are replaced, an entry that signs keeps its type and cached work
+ */
+TEST (wallet_store, deterministic_restore_existing_entries)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+	nano::raw_key seed{ 1 };
+	wallet.seed_set (transaction, cipher, seed);
+
+	// Private keys and accounts of seed indexes 0..5
+	std::vector<nano::raw_key> prv;
+	std::vector<nano::public_key> pub;
+	for (uint32_t index = 0; index < 6; ++index)
+	{
+		prv.push_back (nano::deterministic_key (seed, index));
+		pub.push_back (nano::pub_key (prv.back ()));
+	}
+
+	// Index 0 is watched, indexes 1..3 hold key data that cannot sign: an encrypted key of another account, a seed entry for another index and a value of no known type
+	ASSERT_FALSE (wallet.insert_watch (transaction, pub[0]));
+	wallet.entry_put_raw (transaction, pub[1], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
+	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value ((uint64_t{ 1 } << 32) | 7, 9));
+	wallet.entry_put_raw (transaction, pub[3], nano::wallet::wallet_value (uint64_t{ 2 } << 32, 9));
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[0]).error (), nano::error_common::account_not_found_wallet);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[1]).error (), nano::error_common::bad_private_key);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[2]).error (), nano::error_common::bad_private_key);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[3]).error (), nano::error_common::bad_private_key);
+
+	// Indexes 4 and 5 already sign, as an imported copy and as a seed entry, and both hold cached work
+	ASSERT_EQ (pub[4], wallet.insert_adhoc (transaction, cipher, prv[4]));
+	ASSERT_EQ (pub[5], wallet.deterministic_insert (transaction, cipher, 5u));
+	wallet.work_put (transaction, pub[4], 9);
+	wallet.work_put (transaction, pub[5], 9);
+
+	// Restoring each index returns its account and leaves the cursor after the last one
+	for (uint32_t index = 0; index < 6; ++index)
+	{
+		ASSERT_EQ (pub[index], wallet.deterministic_restore (transaction, cipher, index));
+	}
+	ASSERT_EQ (6, wallet.deterministic_index_get (transaction));
+
+	// Every account now signs with its seed key
+	for (uint32_t index = 0; index < 6; ++index)
+	{
+		auto fetched = wallet.fetch (transaction, cipher, pub[index]);
+		ASSERT_TRUE (fetched);
+		ASSERT_EQ (prv[index], fetched.value ());
+	}
+
+	// The watched and unusable entries became fresh seed entries
+	for (uint32_t index = 0; index < 4; ++index)
+	{
+		ASSERT_EQ (nano::wallet::key_type::deterministic, wallet.key_type (wallet.entry_get_raw (transaction, pub[index])));
+		ASSERT_EQ (0, wallet.work_get (transaction, pub[index]).value ());
+	}
+
+	// The entries that already signed kept their type and cached work
+	ASSERT_EQ (nano::wallet::key_type::adhoc, wallet.key_type (wallet.entry_get_raw (transaction, pub[4])));
+	ASSERT_EQ (nano::wallet::key_type::deterministic, wallet.key_type (wallet.entry_get_raw (transaction, pub[5])));
+	ASSERT_EQ (9, wallet.work_get (transaction, pub[4]).value ());
+	ASSERT_EQ (9, wallet.work_get (transaction, pub[5]).value ());
+}
+
+/*
+ * Allocating the next seed account skips the indexes the wallet can already sign for and no others
+ * A watch-only entry or key data that cannot sign at the next index gets the seed key, and that account is handed out
+ */
+TEST (wallet_store, deterministic_insert_existing_entries)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+	nano::raw_key seed{ 1 };
+	wallet.seed_set (transaction, cipher, seed);
+
+	// Private keys and accounts of seed indexes 0..5
+	std::vector<nano::raw_key> prv;
+	std::vector<nano::public_key> pub;
+	for (uint32_t index = 0; index < 6; ++index)
+	{
+		prv.push_back (nano::deterministic_key (seed, index));
+		pub.push_back (nano::pub_key (prv.back ()));
+	}
+
+	// Index 0 is watched, index 1 an imported copy that signs, index 2 holds key data that cannot sign and index 4 was inserted by index
+	ASSERT_FALSE (wallet.insert_watch (transaction, pub[0]));
+	ASSERT_EQ (pub[1], wallet.insert_adhoc (transaction, cipher, prv[1]));
+	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
+	ASSERT_EQ (pub[4], wallet.deterministic_insert (transaction, cipher, 4u));
+	ASSERT_EQ (0, wallet.deterministic_index_get (transaction));
+
+	// The watched account at the next index gets its seed key and is handed out
+	ASSERT_EQ (pub[0], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (1, wallet.deterministic_index_get (transaction));
+	ASSERT_EQ (nano::wallet::key_type::deterministic, wallet.key_type (wallet.entry_get_raw (transaction, pub[0])));
+	ASSERT_EQ (prv[0], wallet.fetch (transaction, cipher, pub[0]).value ());
+
+	// The imported copy is skipped and stays imported, the unusable entry after it is replaced and handed out
+	ASSERT_EQ (pub[2], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (3, wallet.deterministic_index_get (transaction));
+	ASSERT_EQ (nano::wallet::key_type::adhoc, wallet.key_type (wallet.entry_get_raw (transaction, pub[1])));
+	ASSERT_EQ (nano::wallet::key_type::deterministic, wallet.key_type (wallet.entry_get_raw (transaction, pub[2])));
+	ASSERT_EQ (prv[2], wallet.fetch (transaction, cipher, pub[2]).value ());
+
+	// A free index is allocated next, then the seed account inserted by index is skipped
+	ASSERT_EQ (pub[3], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (4, wallet.deterministic_index_get (transaction));
+	ASSERT_EQ (pub[5], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (6, wallet.deterministic_index_get (transaction));
+}

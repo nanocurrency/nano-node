@@ -81,11 +81,11 @@ public:
 	nano::raw_key seed (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
 	void seed_set (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & seed);
 	nano::wallet::key_type key_type (nano::wallet::wallet_value const &) const;
-	// Allocates the next account: inserts at the stored index and advances it, skipping indexes whose accounts already exist
+	// Allocates the next account: inserts at the stored index and advances it, skipping indexes whose accounts the wallet can already sign for
 	nano::public_key deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &);
 	// Materializes one account at an explicit index, leaving the stored index alone so sequential allocation still fills the indexes below it
 	nano::public_key deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
-	// Restores the exact seed index, upgrading a watch-only entry and preserving an existing signing key
+	// Restores the exact seed index, keeping an entry the wallet can already sign with
 	nano::public_key deterministic_restore (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	nano::raw_key deterministic_key (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index) const;
 	uint32_t deterministic_index_get (nano::store::transaction const &) const;
@@ -138,7 +138,8 @@ private:
 	// Decrypts the wallet seed using an already-unlocked cipher.
 	// Centralises the seed_special / seed_iv_index plumbing so callers can't drift.
 	nano::raw_key seed_decrypt (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
-	void deterministic_put (nano::store::write_transaction const &, nano::account const &, uint32_t index);
+	// Writes a signing entry unless the wallet can already sign for the account
+	void entry_put_signing (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub, nano::wallet::wallet_value const & entry);
 
 private:
 	nano::wallet::wallets_backend & backend;
