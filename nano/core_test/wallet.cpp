@@ -1500,6 +1500,7 @@ TEST (wallet, watch_only_cannot_sign)
 	// The wallet only watches the genesis account
 	auto const & source = nano::dev::genesis_key.pub;
 	ASSERT_FALSE (wallet->insert_watch (source));
+	EXPECT_EQ (nano::wallet::key_type::watch, wallet->key_type (source));
 
 	// Both actions fail and the account keeps its head
 	EXPECT_TRUE (wallet->send_sync (source, nano::account{}, 1).is_zero ());
