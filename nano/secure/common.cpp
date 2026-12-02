@@ -181,6 +181,27 @@ bool nano::topo_key::deserialize (nano::stream & stream_a)
 	return error;
 }
 
+/*
+ * qualified_hash
+ */
+
+void nano::qualified_hash::serialize (nano::stream & stream) const
+{
+	nano::write (stream, hash);
+	root.compact ().serialize (stream);
+}
+
+bool nano::qualified_hash::deserialize (nano::stream & stream)
+{
+	nano::compact_root compact{};
+	auto const error = nano::try_read (stream, hash) || compact.deserialize (stream);
+	if (!error)
+	{
+		root = nano::qualified_root{ compact };
+	}
+	return error;
+}
+
 std::optional<nano::topo_key> nano::next_key (nano::topo_key const & current)
 {
 	if (current.hash.number () < std::numeric_limits<nano::uint256_t>::max ())
