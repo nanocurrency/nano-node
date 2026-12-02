@@ -38,3 +38,9 @@ std::chrono::nanoseconds nano::duty_limiter::available (clock::time_point now) c
 	auto const tokens = bucket.available (now);
 	return std::chrono::nanoseconds{ static_cast<std::chrono::nanoseconds::rep> (tokens) };
 }
+
+std::chrono::nanoseconds nano::duty_limiter::capacity () const
+{
+	auto const tokens = bucket.capacity ();
+	return std::chrono::nanoseconds{ static_cast<std::chrono::nanoseconds::rep> (tokens) };
+}
