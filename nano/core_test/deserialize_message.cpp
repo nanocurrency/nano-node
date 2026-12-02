@@ -278,6 +278,24 @@ std::vector<sample> make_samples ()
 		add ("vote_relay_ack max", std::make_unique<nano::messages::vote_relay_ack> (network, 11, votes));
 	}
 
+	// Vote requests declare their payload length in the header
+	add ("vote_req", std::make_unique<nano::messages::vote_req> (network, 7, random_qualified_hashes (1)));
+	add ("vote_req non_final", std::make_unique<nano::messages::vote_req> (network, 7, random_qualified_hashes (1), nano::vote_finality::any));
+	add ("vote_req max", std::make_unique<nano::messages::vote_req> (network, 7, random_qualified_hashes (nano::messages::vote_req::max_hashes)));
+
+	// A vote ack answers every requested block with an entry, with or without votes, a refusal carries neither
+	add ("vote_ack refused", std::make_unique<nano::messages::vote_ack> (nano::messages::vote_ack::refusal (network, 11)));
+	add ("vote_ack without votes", std::make_unique<nano::messages::vote_ack> (network, 11, std::vector<std::shared_ptr<nano::vote>>{}));
+	add ("vote_ack", std::make_unique<nano::messages::vote_ack> (network, 11, std::vector<std::shared_ptr<nano::vote>>{ nano::test::make_vote (key, random_hashes (1)), nano::test::make_final_vote (key, random_hashes (1)) }));
+	{
+		std::vector<std::shared_ptr<nano::vote>> votes;
+		for (std::size_t n = 0; n < nano::messages::vote_ack::max_votes; ++n)
+		{
+			votes.push_back (nano::test::make_vote (key, random_hashes (n % 3)));
+		}
+		add ("vote_ack max", std::make_unique<nano::messages::vote_ack> (network, 11, votes));
+	}
+
 	return samples;
 }
 }
@@ -459,7 +477,7 @@ TEST (deserialize_message_payload, truncated)
 TEST (deserialize_message_payload, trailing_byte)
 {
 	auto const & network = nano::dev::network_params.network;
-	std::set<nano::messages::message_type> const extensible{ nano::messages::message_type::telemetry_ack, nano::messages::message_type::asc_pull_req, nano::messages::message_type::asc_pull_ack, nano::messages::message_type::vote_relay_req, nano::messages::message_type::vote_relay_ack };
+	std::set<nano::messages::message_type> const extensible{ nano::messages::message_type::telemetry_ack, nano::messages::message_type::asc_pull_req, nano::messages::message_type::asc_pull_ack, nano::messages::message_type::vote_relay_req, nano::messages::message_type::vote_relay_ack, nano::messages::message_type::vote_req, nano::messages::message_type::vote_ack };
 	for (auto const & sample : make_samples ())
 	{
 		auto bytes = *sample.message->to_bytes ();
@@ -581,6 +599,18 @@ TEST (deserialize_message_payload, uniquers)
 	auto const relayed_unshared = parse_relayed (nullptr);
 	ASSERT_NE (relayed_unshared, nullptr);
 	ASSERT_NE (relayed_unshared, vote);
+
+	// So does the same vote answering a vote request
+	nano::messages::vote_ack const vote_ack{ network, 1, { confirm_ack.vote } };
+	auto const vote_ack_bytes = vote_ack.to_bytes ();
+	auto parse_answer = [&] (nano::vote_uniquer * uniquer) -> std::shared_ptr<nano::vote> {
+		auto [message, status] = nano::deserialize_message_payload (payload_of (*vote_ack_bytes), vote_ack.header, network, /* digest */ 0, nullptr, uniquer);
+		return message ? dynamic_cast<nano::messages::vote_ack &> (*message).votes.at (0) : nullptr;
+	};
+	ASSERT_EQ (parse_answer (&vote_uniquer), vote);
+	auto const answer_unshared = parse_answer (nullptr);
+	ASSERT_NE (answer_unshared, nullptr);
+	ASSERT_NE (answer_unshared, vote);
 }
 
 /*

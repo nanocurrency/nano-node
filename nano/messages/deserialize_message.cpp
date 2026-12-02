@@ -17,6 +17,7 @@
 #include <nano/messages/telemetry.hpp>
 #include <nano/messages/uniquers.hpp>
 #include <nano/messages/vote_relay.hpp>
+#include <nano/messages/vote_request.hpp>
 
 namespace
 {
@@ -240,6 +241,28 @@ nano::vote_uniquer * vote_uniquer)
 				return { std::move (message), deserialize_message_status::success };
 			}
 			return { nullptr, deserialize_message_status::invalid_vote_relay_ack_message };
+		}
+		break;
+		case nano::messages::message_type::vote_req:
+		{
+			bool error = false;
+			auto message = std::make_unique<nano::messages::vote_req> (error, stream, header);
+			if (!error) // Intentionally not checking at_end here for forward compatibility
+			{
+				return { std::move (message), deserialize_message_status::success };
+			}
+			return { nullptr, deserialize_message_status::invalid_vote_req_message };
+		}
+		break;
+		case nano::messages::message_type::vote_ack:
+		{
+			bool error = false;
+			auto message = std::make_unique<nano::messages::vote_ack> (error, stream, header, vote_uniquer);
+			if (!error) // Intentionally not checking at_end here for forward compatibility
+			{
+				return { std::move (message), deserialize_message_status::success };
+			}
+			return { nullptr, deserialize_message_status::invalid_vote_ack_message };
 		}
 		break;
 		case nano::messages::message_type::invalid:

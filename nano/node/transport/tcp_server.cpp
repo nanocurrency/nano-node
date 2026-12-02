@@ -595,6 +595,16 @@ void nano::transport::tcp_server::realtime_message_visitor::vote_relay_ack (cons
 	process = true;
 }
 
+void nano::transport::tcp_server::realtime_message_visitor::vote_req (const nano::messages::vote_req & message)
+{
+	process = true;
+}
+
+void nano::transport::tcp_server::realtime_message_visitor::vote_ack (const nano::messages::vote_ack & message)
+{
+	process = true;
+}
+
 /*
  *
  */
