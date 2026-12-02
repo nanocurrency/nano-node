@@ -205,6 +205,9 @@ bool nano::pruning::collect_ledger_pruning_targets (std::deque<nano::block_hash>
 
 nano::container_info nano::pruning::container_info () const
 {
+	nano::lock_guard<nano::mutex> guard{ mutex };
+
 	nano::container_info info;
+	info.add ("pacer", pacer.container_info ());
 	return info;
 }
