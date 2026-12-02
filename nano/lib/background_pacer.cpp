@@ -113,10 +113,14 @@ void nano::background_pacer::charge (std::size_t items, std::chrono::nanoseconds
 nano::container_info nano::background_pacer::container_info () const
 {
 	auto const items = rate.available ();
-	auto const microseconds = std::chrono::duration_cast<std::chrono::microseconds> (duty.available ()).count ();
+
+	// Share of the duty allowance left, from 0 when it is used up or owed to 100 when it is full or there is no limit
+	auto const capacity = duty.capacity ();
+	auto const available = duty.available ();
+	std::size_t const duty_percent = capacity.count () > 0 ? static_cast<std::size_t> (available.count () * 100 / capacity.count ()) : 100;
 
 	nano::container_info info;
 	info.put ("rate", items);
-	info.put ("duty", static_cast<std::size_t> (microseconds));
+	info.put ("duty", duty_percent);
 	return info;
 }

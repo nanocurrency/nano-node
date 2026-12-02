@@ -163,3 +163,18 @@ TEST (duty_limiter, short_stretches)
 	// All of them came off the 100ms allowance
 	ASSERT_EQ (limiter.available (now), 100ms - 99'900ns);
 }
+
+/*
+ * The capacity is the work a full allowance covers, a second's worth of the share: 100ms at 10%, a whole second at 100%, and nothing without a limit
+ */
+TEST (duty_limiter, capacity)
+{
+	nano::duty_limiter tenth{ nano::duty_limit{ .percent = 10 } };
+	ASSERT_EQ (tenth.capacity (), 100ms);
+
+	nano::duty_limiter full{ nano::duty_limit{ .percent = 100 } };
+	ASSERT_EQ (full.capacity (), 1s);
+
+	nano::duty_limiter unlimited{ nano::duty_limit::unlimited () };
+	ASSERT_EQ (unlimited.capacity (), 0ns);
+}

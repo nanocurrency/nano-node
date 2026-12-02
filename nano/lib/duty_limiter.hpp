@@ -39,6 +39,8 @@ public:
 
 	// Time that can still be worked before a rest is owed
 	std::chrono::nanoseconds available (clock::time_point now = clock::now ()) const;
+	// Time that can be worked in one go starting from a full allowance; zero without a limit
+	std::chrono::nanoseconds capacity () const;
 
 private:
 	nano::rate::token_bucket bucket;
