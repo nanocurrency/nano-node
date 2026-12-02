@@ -1126,3 +1126,33 @@ TEST (election, voting_for_sealed_without_decision)
 	ASSERT_TRUE (expired->failed ());
 	ASSERT_FALSE (expired->voting_for ());
 }
+
+/*
+ * An election that outlived its time to live expires as soon as a vote reaches it, without waiting for a tick, so the vote never counts towards quorum.
+ * An election within its time to live takes the same vote and confirms.
+ */
+TEST (election, overdue_expires_on_vote)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.network_params.election.time_to_live = 1s;
+	auto & node = *system.add_node (config);
+
+	// Nothing ticks these elections: one outlives its time to live, the other starts afterwards
+	auto overdue = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TIMELY (5s, overdue->duration () > config.network_params.election.time_to_live);
+	auto current = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+
+	// A final vote carrying the full genesis weight would confirm either, the overdue one expires instead of tallying it
+	ASSERT_EQ (nano::vote_code::indeterminate, overdue->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_final, nano::dev::genesis->hash (), nano::vote_source::live));
+	ASSERT_TRUE (overdue->failed ());
+	ASSERT_EQ (0, overdue->voter_count ());
+
+	// The election within its time to live confirms on the same vote
+	ASSERT_EQ (nano::vote_code::vote, current->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_final, nano::dev::genesis->hash (), nano::vote_source::live));
+	ASSERT_TRUE (current->confirmed ());
+
+	// A tick finds the overdue election already expired and only cleans it up
+	ASSERT_TRUE (overdue->tick (std::chrono::steady_clock::now ()).cleanup);
+	ASSERT_TRUE (overdue->failed ());
+}

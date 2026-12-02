@@ -87,10 +87,10 @@ TEST (online_reps, election)
 }
 
 /*
- * A vote is observed once whatever the number of its hashes an election holds, and not at all when none does.
- * The representative is observed before the elections get the vote, so their quorum check already counts it.
+ * A vote is observed by every election that records it, and not at all when no election holds any of its hashes.
+ * An election observes the representative before it tallies, which its debug check of the voters relies on.
  */
-TEST (online_reps, vote_observed_once)
+TEST (online_reps, vote_observed_per_election)
 {
 	nano::test::system system;
 	auto config = system.default_config ();
@@ -113,21 +113,12 @@ TEST (online_reps, vote_observed_once)
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_new));
 	ASSERT_EQ (0, node.online_reps.online ());
 
-	nano::test::shared_flag online_before_elections;
-	node.vote_router.vote_matched.add ([&node, online_before_elections] (nano::vote_context const &) {
-		// Registered after the node's own observer
-		if (node.online_reps.online () > 0)
-		{
-			online_before_elections.set ();
-		}
-	});
-
+	// One vote for all three blocks: the first election to record it adds the representative, the other two refresh it
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, hashes, 2 * 1024 * 1024);
 	auto const results = node.route_vote (vote);
 	ASSERT_EQ (3, results.size ());
-	ASSERT_TRUE (online_before_elections.is_set ());
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_new));
-	ASSERT_EQ (0, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_update));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_update));
 	ASSERT_GT (node.online_reps.online (), 0);
 }
 
