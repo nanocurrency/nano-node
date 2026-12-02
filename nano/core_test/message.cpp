@@ -1264,10 +1264,12 @@ TEST (message, confirm_req_batch_hashes_serialization)
 
 TEST (message, vote_relay_req_serialization)
 {
-	std::vector<std::pair<nano::block_hash, nano::root>> roots_hashes;
+	// Requested blocks of both shapes, the first block of an account and blocks after an earlier one
+	std::vector<nano::qualified_hash> roots_hashes;
 	for (uint64_t i = 1; i <= 7; ++i)
 	{
-		roots_hashes.emplace_back (nano::block_hash{ i }, nano::root{ i + 100 });
+		nano::root const root{ i + 100 };
+		roots_hashes.push_back ({ nano::block_hash{ i }, nano::qualified_root{ root, i % 2 == 0 ? root.as_block_hash () : nano::block_hash{ 0 } } });
 	}
 	std::vector<nano::account> reps;
 	for (uint64_t i = 1; i <= 3; ++i)
@@ -1288,6 +1290,8 @@ TEST (message, vote_relay_req_serialization)
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::messages::message_type::vote_relay_req, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
+	// Id, flags, count, the requested blocks at 65 bytes each, count, the representatives
+	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + 7 * nano::qualified_hash::size + 1 + 3 * sizeof (nano::account), header.payload_length_bytes ());
 
 	nano::messages::vote_relay_req req2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -1302,7 +1306,7 @@ TEST (message, vote_relay_req_serialization)
 TEST (message, vote_relay_req_serialization_defaults)
 {
 	// A default request wants final votes only, from any representative
-	nano::messages::vote_relay_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::root{ 42 } } } };
+	nano::messages::vote_relay_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
 
 	std::vector<uint8_t> bytes;
 	{
@@ -1349,7 +1353,7 @@ TEST (message, vote_relay_req_invalid)
 	}
 	// A truncated payload is a deserialization error
 	{
-		nano::messages::vote_relay_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::root{ 42 } } } };
+		nano::messages::vote_relay_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
 
 		std::vector<uint8_t> bytes;
 		{
@@ -1357,6 +1361,28 @@ TEST (message, vote_relay_req_invalid)
 			req.serialize (stream);
 		}
 		bytes.resize (bytes.size () - 10);
+
+		bool error = false;
+		nano::bufferstream stream2 (bytes.data (), bytes.size ());
+		nano::messages::message_header header (error, stream2);
+		ASSERT_FALSE (error);
+
+		nano::messages::vote_relay_req req2 (error, stream2, header);
+		ASSERT_TRUE (error);
+	}
+	// A requested block whose root carries a shape byte that is neither shape is a deserialization error
+	{
+		nano::messages::vote_relay_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
+
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			req.serialize (stream);
+		}
+		// The shape byte follows the header, the id, the flags, the count, the hash and the root
+		auto const shape = nano::messages::message_header::size + sizeof (uint64_t) + 1 + 1 + sizeof (nano::block_hash) + sizeof (nano::root);
+		ASSERT_EQ (0, bytes[shape]);
+		bytes[shape] = 2;
 
 		bool error = false;
 		nano::bufferstream stream2 (bytes.data (), bytes.size ());
@@ -1463,11 +1489,11 @@ TEST (message, vote_relay_ack_serialization_empty)
 
 TEST (message, vote_relay_req_serialization_max)
 {
-	// Request at maximum capacity: 255 (hash, root) pairs and 255 requested representatives
-	std::vector<std::pair<nano::block_hash, nano::root>> roots_hashes;
+	// Request at maximum capacity: 255 requested blocks and 255 requested representatives
+	std::vector<nano::qualified_hash> roots_hashes;
 	for (uint64_t i = 1; i <= nano::messages::vote_relay_req::max_hashes; ++i)
 	{
-		roots_hashes.emplace_back (nano::block_hash{ i }, nano::root{ i });
+		roots_hashes.push_back ({ nano::block_hash{ i }, nano::qualified_root{ nano::root{ i }, nano::block_hash{ i } } });
 	}
 	std::vector<nano::account> reps;
 	for (uint64_t i = 1; i <= nano::messages::vote_relay_req::max_reps; ++i)

@@ -3,6 +3,7 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/messages/fwd.hpp>
 #include <nano/messages/message.hpp>
+#include <nano/secure/common.hpp>
 #include <nano/secure/vote.hpp>
 
 #include <deque>
@@ -21,8 +22,8 @@ namespace nano::messages
  * [8 bytes] Request id (big endian)
  * [1 byte] Flags
  * - [0x01] Include non-final votes (voting nodes), otherwise only final votes are served
- * [1 byte] Count of (block hash, root) pairs
- * [N x (32 bytes (block hash) + 32 bytes (root))] Pairs of (block_hash, root)
+ * [1 byte] Count of requested blocks
+ * [N x 65 bytes] Requested blocks, each a block hash with the qualified root it sits at, see nano::qualified_hash
  * [1 byte] Count of requested representatives
  * [M x 32 bytes] Representatives whose votes are wanted, votes from other representatives are not served
  * - An empty list means votes from any representative are wanted
@@ -39,7 +40,7 @@ public:
 
 	explicit vote_relay_req (nano::network_constants const &);
 	// An empty list of requested representatives means votes from any representative are wanted
-	vote_relay_req (nano::network_constants const &, id_t, std::vector<std::pair<nano::block_hash, nano::root>> const &, std::vector<nano::account> const & reps = {}, nano::vote_finality = nano::vote_finality::final);
+	vote_relay_req (nano::network_constants const &, id_t, std::vector<nano::qualified_hash> const &, std::vector<nano::account> const & reps = {}, nano::vote_finality = nano::vote_finality::final);
 	vote_relay_req (bool & error, nano::stream &, message_header const &);
 
 	void serialize (nano::stream &) const override;
@@ -66,7 +67,7 @@ private:
 public: // Payload
 	id_t id{ 0 };
 	uint8_t flags{ 0 };
-	std::vector<std::pair<nano::block_hash, nano::root>> roots_hashes;
+	std::vector<nano::qualified_hash> roots_hashes;
 	std::vector<nano::account> reps; // Representatives whose votes are wanted, an empty list means votes from any representative are wanted
 
 public: // Logging

@@ -18,7 +18,7 @@ vote_relay_req::vote_relay_req (nano::network_constants const & constants) :
 {
 }
 
-vote_relay_req::vote_relay_req (nano::network_constants const & constants, id_t id_a, std::vector<std::pair<nano::block_hash, nano::root>> const & roots_hashes_a, std::vector<nano::account> const & reps_a, nano::vote_finality finality_a) :
+vote_relay_req::vote_relay_req (nano::network_constants const & constants, id_t id_a, std::vector<nano::qualified_hash> const & roots_hashes_a, std::vector<nano::account> const & reps_a, nano::vote_finality finality_a) :
 	message (constants, message_type::vote_relay_req),
 	id{ id_a },
 	roots_hashes{ roots_hashes_a },
@@ -61,10 +61,9 @@ void vote_relay_req::serialize (nano::stream & stream) const
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, nano::narrow_cast<uint8_t> (roots_hashes.size ()));
-	for (auto const & [hash, root] : roots_hashes)
+	for (auto const & entry : roots_hashes)
 	{
-		nano::write (stream, hash);
-		nano::write (stream, root);
+		entry.serialize (stream);
 	}
 	nano::write (stream, nano::narrow_cast<uint8_t> (reps.size ()));
 	for (auto const & rep : reps)
@@ -90,11 +89,12 @@ bool vote_relay_req::deserialize (nano::stream & stream)
 		roots_hashes.reserve (count);
 		for (uint8_t i = 0; i < count; ++i)
 		{
-			nano::block_hash hash;
-			nano::read (stream, hash);
-			nano::root root;
-			nano::read (stream, root);
-			roots_hashes.emplace_back (hash, root);
+			nano::qualified_hash entry;
+			if (entry.deserialize (stream))
+			{
+				return true;
+			}
+			roots_hashes.push_back (entry);
 		}
 		uint8_t reps_count{ 0 };
 		nano::read (stream, reps_count);
@@ -119,7 +119,7 @@ bool vote_relay_req::deserialize (nano::stream & stream)
 
 std::size_t vote_relay_req::payload_size () const
 {
-	return sizeof (id) + sizeof (flags) + sizeof (uint8_t) + roots_hashes.size () * (sizeof (nano::block_hash) + sizeof (nano::root)) + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
+	return sizeof (id) + sizeof (flags) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
 }
 
 void vote_relay_req::update_header ()

@@ -109,6 +109,19 @@ std::vector<std::pair<nano::block_hash, nano::root>> random_roots_hashes (std::s
 	return roots_hashes;
 }
 
+// Requested blocks for the vote request messages, alternating the two shapes a qualified root takes
+std::vector<nano::qualified_hash> random_qualified_hashes (std::size_t count)
+{
+	std::vector<nano::qualified_hash> result;
+	for (std::size_t n = 0; n < count; ++n)
+	{
+		nano::root const root{ nano::test::random_hash () };
+		auto const previous = n % 2 == 0 ? root.as_block_hash () : nano::block_hash{ 0 };
+		result.push_back ({ nano::test::random_hash (), nano::qualified_root{ root, previous } });
+	}
+	return result;
+}
+
 struct sample
 {
 	std::string name;
@@ -235,15 +248,15 @@ std::vector<sample> make_samples ()
 	add_asc_pull_ack ("asc_pull_ack topo_index empty", nano::messages::asc_pull_type::topo_index, nano::messages::asc_pull_ack::topo_index_payload{});
 
 	// Vote relay messages declare their payload length in the header, an empty representative list asks for votes from any representative
-	add ("vote_relay_req", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_roots_hashes (1)));
-	add ("vote_relay_req non_final", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_roots_hashes (1), std::vector<nano::account>{ key.pub }, nano::vote_finality::any));
+	add ("vote_relay_req", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_qualified_hashes (1)));
+	add ("vote_relay_req non_final", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_qualified_hashes (1), std::vector<nano::account>{ key.pub }, nano::vote_finality::any));
 	{
 		std::vector<nano::account> reps;
 		for (std::size_t n = 0; n < nano::messages::vote_relay_req::max_reps; ++n)
 		{
 			reps.push_back (nano::test::random_account ());
 		}
-		add ("vote_relay_req max", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_roots_hashes (nano::messages::vote_relay_req::max_hashes), reps));
+		add ("vote_relay_req max", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_qualified_hashes (nano::messages::vote_relay_req::max_hashes), reps));
 	}
 
 	// An ack without votes terminates a relay request, each vote carries its own hash count
