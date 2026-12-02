@@ -302,8 +302,8 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 			should_observe |= rep_crawler.process (context.vote, context.channel);
 		}
 
-		// Anyone can send these, so only a representative with more than the minimum weight counts
-		if (should_observe && ledger.weight (context.vote->account) > config.representative_vote_weight_minimum)
+		// Only a representative whose votes can reach an election counts as online
+		if (should_observe && context.principal)
 		{
 			online_reps.observe (context.vote->account);
 		}
