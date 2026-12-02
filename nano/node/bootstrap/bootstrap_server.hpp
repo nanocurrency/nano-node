@@ -56,8 +56,8 @@ private:
 	using request_type = std::pair<nano::messages::asc_pull_req, std::shared_ptr<nano::transport::channel>>; // <request, response channel>
 	using queue_type = nano::fair_queue<request_type, nano::no_value, std::shared_ptr<nano::transport::channel>>;
 
-	/** Main thread loop */
-	void run ();
+	/** Main thread loop, holding the thread's batches to its own pacer */
+	void run (nano::background_pacer &);
 	/** Pops the requests ready to be served, up to `max_count` */
 	queue_type::batch next_batch (std::size_t max_count);
 	/** Serves the batch under one read transaction */
@@ -99,6 +99,10 @@ private: // Dependencies
 private:
 	// Pending requests, at most `channel_limit` per channel, served round robin across channels, a dead channel's requests go with it
 	queue_type queue{ nano::dead_origin_policy::discard };
+
+	// One pacer per thread, so that the duty limit applies to each thread on its own
+	// A deque, so that the reference each thread holds stays valid
+	std::deque<nano::background_pacer> pacers;
 
 	std::atomic<bool> stopped{ false };
 	nano::condition_variable condition;

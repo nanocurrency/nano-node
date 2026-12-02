@@ -42,17 +42,28 @@ nano::bootstrap_server::~bootstrap_server ()
 void nano::bootstrap_server::start ()
 {
 	debug_assert (threads.empty ());
+	debug_assert (pacers.empty ());
 
 	if (!config.enable)
 	{
 		return;
 	}
 
-	for (auto i = 0u; i < config.threads; ++i)
+	// The rate limit is shared out between the threads, rounded up so that a small limit does not become no limit
+	auto const thread_rate = (config.rate_limit + config.threads - 1) / config.threads;
 	{
-		threads.push_back (std::thread ([this] () {
+		nano::lock_guard<nano::mutex> guard{ mutex };
+		for (auto i = 0u; i < config.threads; ++i)
+		{
+			pacers.emplace_back (nano::rate_limit{ .rate = thread_rate, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
+		}
+	}
+
+	for (auto & pacer : pacers)
+	{
+		threads.push_back (std::thread ([this, &pacer] () {
 			nano::thread_role::set (nano::thread_role::name::bootstrap_server);
-			run ();
+			run (pacer);
 		}));
 	}
 }
@@ -219,14 +230,8 @@ void nano::bootstrap_server::respond (nano::messages::asc_pull_ack & response, s
 	});
 }
 
-void nano::bootstrap_server::run ()
+void nano::bootstrap_server::run (nano::background_pacer & pacer)
 {
-	// Rounded up, so that a small limit does not become no limit
-	auto const thread_rate = (config.rate_limit + config.threads - 1) / config.threads;
-
-	// Each thread has its own pacer, so the duty limit applies per thread while the rate limit is shared out between them
-	nano::background_pacer pacer{ nano::rate_limit{ .rate = thread_rate, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit } };
-
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
@@ -558,8 +563,15 @@ nano::container_info nano::bootstrap_server::container_info () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
 
+	nano::container_info pacers_info;
+	for (auto i = 0u; i < pacers.size (); ++i)
+	{
+		pacers_info.add (std::to_string (i), pacers[i].container_info ());
+	}
+
 	nano::container_info info;
 	info.add ("queue", queue.container_info ());
+	info.add ("pacers", pacers_info);
 	return info;
 }
 
