@@ -8270,7 +8270,7 @@ TEST (rpc, deterministic_key_index)
 	ASSERT_EQ (nano::pub_key (nano::deterministic_key (seed, max)).to_account (), wait_response (system, rpc_ctx, request).get<std::string> ("account"));
 
 	// Out of range, fractional and negative indexes are errors without an account
-	for (auto index : { "4294967296", "1.5", "-1" })
+	for (auto index : { "4294967296", "1.5", "-1", "-18446744073709551615" })
 	{
 		request.put ("index", index);
 		auto response = wait_response (system, rpc_ctx, request);
@@ -8336,4 +8336,32 @@ TEST (rpc, send_idempotent_pruned)
 	EXPECT_EQ (before->head, after->head);
 	EXPECT_EQ (before->block_count, after->block_count);
 	EXPECT_EQ (before->balance, after->balance);
+}
+
+/*
+ * account_create rejects an index that is negative or not a whole number instead of deriving an account from it
+ * The longest negative value wraps to index 1 when read as an unsigned number, so only an explicit sign check rejects it
+ */
+TEST (rpc, account_create_index)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const accounts = wallet->accounts ().size ();
+	boost::property_tree::ptree request;
+	request.put ("action", "account_create");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// Each index is rejected with an error and without an account
+	for (auto index : { "-18446744073709551615", "-1", "1.5" })
+	{
+		request.put ("index", index);
+		auto response = wait_response (system, rpc_ctx, request);
+		EXPECT_EQ (std::error_code (nano::error_common::invalid_index).message (), response.get<std::string> ("error", "")) << index;
+		EXPECT_EQ (0, response.count ("account")) << index;
+	}
+
+	// The wallet holds no new account
+	EXPECT_EQ (accounts, wallet->accounts ().size ());
 }
