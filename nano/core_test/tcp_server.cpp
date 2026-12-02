@@ -8,6 +8,7 @@
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/messages/publish.hpp>
 #include <nano/messages/vote_relay.hpp>
+#include <nano/messages/vote_request.hpp>
 #include <nano/node/block_processor.hpp>
 #include <nano/node/message_processor.hpp>
 #include <nano/node/network.hpp>
@@ -1076,4 +1077,26 @@ TEST (tcp_server, handshake_v1_response_after_v3_query_rejected)
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_server, nano::stat::detail::handshake_response_invalid));
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::handshake, nano::stat::detail::ok));
 	ASSERT_EQ (nullptr, node.network.find_node_id (handshake.node_id));
+}
+
+/*
+ * Realtime connections accept vote requests and acks, and a node that does not serve them yet drops each one under its message type
+ */
+TEST (tcp_server, vote_request_messages_dropped)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// A request and an ack go out over the realtime connection
+	nano::qualified_hash const genesis{ nano::dev::genesis->hash (), nano::dev::genesis->qualified_root () };
+	nano::messages::vote_req const request{ nano::dev::network_params.network, /* id */ 1, { genesis } };
+	ASSERT_TRUE (peer.send (request));
+	nano::messages::vote_ack const ack{ nano::dev::network_params.network, /* id */ 1, { nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) } };
+	ASSERT_TRUE (peer.send (ack));
+
+	// Both pass the realtime filter and reach the dispatcher, which counts them as dropped by type; an ignored message would never get there
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_req, nano::stat::dir::in));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_ack, nano::stat::dir::in));
 }

@@ -171,6 +171,8 @@ enum class detail
 	asc_pull_ack,
 	vote_relay_req,
 	vote_relay_ack,
+	vote_req,
+	vote_ack,
 	bulk_pull,
 	bulk_push,
 	frontier_req,

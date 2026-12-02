@@ -1,6 +1,7 @@
 #include <nano/crypto_lib/random_pool.hpp>
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/enum_util.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/messages/messages.hpp>
 #include <nano/node/endpoint.hpp>
@@ -1858,4 +1859,392 @@ TEST (message, confirm_req_include_non_final_v2)
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::vote_finality::any, parsed.finality ());
 	ASSERT_EQ (roots_hashes, parsed.roots_hashes);
+}
+
+/*
+ * A vote request names each block with the qualified root it sits at: blocks at roots of both shapes and the flag asking for any vote survive the round trip, at 65 bytes per block
+ */
+TEST (message, vote_req_serialization)
+{
+	// Requested blocks of both shapes, the first block of an account and blocks after an earlier one
+	std::vector<nano::qualified_hash> roots_hashes;
+	for (uint64_t i = 1; i <= 7; ++i)
+	{
+		nano::root const root{ i + 100 };
+		roots_hashes.push_back ({ nano::block_hash{ i }, nano::qualified_root{ root, i % 2 == 0 ? root.as_block_hash () : nano::block_hash{ 0 } } });
+	}
+	nano::messages::vote_req const req{ nano::dev::network_params.network, 12345, roots_hashes, nano::vote_finality::any };
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		req.serialize (stream);
+	}
+
+	// Id, flags, count, the requested blocks at 65 bytes each
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (nano::messages::message_type::vote_req, header.type);
+	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
+	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + 7 * nano::qualified_hash::size, header.payload_length_bytes ());
+
+	nano::messages::vote_req const req2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (12345, req2.id);
+	ASSERT_EQ (nano::vote_finality::any, req2.finality ());
+	ASSERT_EQ (roots_hashes, req2.roots_hashes);
+}
+
+/*
+ * A vote request wants final votes only unless told otherwise, and then sets no flag on the wire
+ */
+TEST (message, vote_req_finality_default)
+{
+	nano::messages::vote_req const req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
+	ASSERT_EQ (nano::vote_finality::final, req.finality ());
+	ASSERT_EQ (0, req.flags);
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		req.serialize (stream);
+	}
+
+	// The default survives the round trip
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	nano::messages::vote_req const req2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (nano::vote_finality::final, req2.finality ());
+	ASSERT_EQ (req.roots_hashes, req2.roots_hashes);
+}
+
+/*
+ * A request that names no block, one cut short in a requested block or before its count, and one whose root carries a shape byte that is neither shape are deserialization errors
+ */
+TEST (message, vote_req_invalid)
+{
+	// A request naming no block, which the constructor never builds
+	{
+		nano::messages::vote_req req{ nano::dev::network_params.network };
+		req.id = 1;
+
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			req.serialize (stream);
+		}
+
+		bool error = false;
+		nano::bufferstream stream2 (bytes.data (), bytes.size ());
+		nano::messages::message_header header (error, stream2);
+		ASSERT_FALSE (error);
+		nano::messages::vote_req req2 (error, stream2, header);
+		ASSERT_TRUE (error);
+	}
+	// A payload cut short in the requested block
+	{
+		nano::messages::vote_req const req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
+
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			req.serialize (stream);
+		}
+		bytes.resize (bytes.size () - 10);
+
+		bool error = false;
+		nano::bufferstream stream2 (bytes.data (), bytes.size ());
+		nano::messages::message_header header (error, stream2);
+		ASSERT_FALSE (error);
+		nano::messages::vote_req req2 (error, stream2, header);
+		ASSERT_TRUE (error);
+	}
+	// A requested block whose root carries a shape byte that is neither shape
+	{
+		nano::messages::vote_req const req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
+
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			req.serialize (stream);
+		}
+		// The shape byte follows the header, the id, the flags, the count, the hash and the root
+		auto const shape = nano::messages::message_header::size + sizeof (uint64_t) + 1 + 1 + sizeof (nano::block_hash) + sizeof (nano::root);
+		ASSERT_EQ (0, bytes[shape]);
+		bytes[shape] = 2;
+
+		bool error = false;
+		nano::bufferstream stream2 (bytes.data (), bytes.size ());
+		nano::messages::message_header header (error, stream2);
+		ASSERT_FALSE (error);
+		nano::messages::vote_req req2 (error, stream2, header);
+		ASSERT_TRUE (error);
+	}
+	// A payload that ends inside the id, before the flags and the count
+	{
+		nano::messages::vote_req const req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
+
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			req.serialize (stream);
+		}
+		bytes.resize (nano::messages::message_header::size + sizeof (uint64_t) / 2);
+
+		bool error = false;
+		nano::bufferstream stream2 (bytes.data (), bytes.size ());
+		nano::messages::message_header header (error, stream2);
+		ASSERT_FALSE (error);
+		nano::messages::vote_req req2 (error, stream2, header);
+		ASSERT_TRUE (error);
+	}
+}
+
+/*
+ * A request naming the most blocks it holds fits the 16 bit payload length and reads back whole
+ */
+TEST (message, vote_req_serialization_max)
+{
+	std::vector<nano::qualified_hash> roots_hashes;
+	for (uint64_t i = 1; i <= nano::messages::vote_req::max_hashes; ++i)
+	{
+		roots_hashes.push_back ({ nano::block_hash{ i }, nano::qualified_root{ nano::root{ i }, nano::block_hash{ i } } });
+	}
+	nano::messages::vote_req const req{ nano::dev::network_params.network, 12345, roots_hashes };
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		req.serialize (stream);
+	}
+
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
+
+	nano::messages::vote_req const req2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (roots_hashes, req2.roots_hashes);
+}
+
+/*
+ * An ack carries the votes the node gives for the requested blocks: a normal vote and a final vote survive the round trip
+ */
+TEST (message, vote_ack_serialization)
+{
+	nano::keypair key;
+	std::vector<std::shared_ptr<nano::vote>> const votes{ nano::test::make_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 }, nano::block_hash{ 2 } }), nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 3 } }) };
+	nano::messages::vote_ack const ack{ nano::dev::network_params.network, 77, votes };
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		ack.serialize (stream);
+	}
+
+	// Id, flags, vote count, the votes with their hash counts
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (nano::messages::message_type::vote_ack, header.type);
+	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
+	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + nano::messages::vote_ack::vote_size (votes[0]) + nano::messages::vote_ack::vote_size (votes[1]), header.payload_length_bytes ());
+
+	nano::messages::vote_ack const ack2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (77, ack2.id);
+	ASSERT_FALSE (ack2.refused ());
+	ASSERT_EQ (2, ack2.votes.size ());
+	ASSERT_EQ (*votes[0], *ack2.votes[0]);
+	ASSERT_FALSE (ack2.votes[0]->is_final ());
+	ASSERT_EQ (*votes[1], *ack2.votes[1]);
+	ASSERT_TRUE (ack2.votes[1]->is_final ());
+}
+
+/*
+ * An answer may carry no votes at all, when the node gives none for the requested blocks, and stays an answer rather than a refusal
+ */
+TEST (message, vote_ack_without_votes)
+{
+	nano::messages::vote_ack const ack{ nano::dev::network_params.network, 88, {} };
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		ack.serialize (stream);
+	}
+
+	// Id, flags and a vote count of zero
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
+	nano::messages::vote_ack const ack2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (88, ack2.id);
+	ASSERT_FALSE (ack2.refused ());
+	ASSERT_TRUE (ack2.votes.empty ());
+}
+
+/*
+ * A refusal carries the request id and the refused flag and no votes, the flag round-trips and an answer never carries it
+ */
+TEST (message, vote_ack_refusal)
+{
+	auto const ack = nano::messages::vote_ack::refusal (nano::dev::network_params.network, 321);
+	ASSERT_TRUE (ack.refused ());
+	ASSERT_TRUE (ack.votes.empty ());
+	ASSERT_FALSE ((nano::messages::vote_ack{ nano::dev::network_params.network, 321, {} }).refused ());
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		ack.serialize (stream);
+	}
+
+	// Id, flags and a vote count of zero
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
+	ASSERT_EQ (sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
+
+	nano::messages::vote_ack const ack2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (321, ack2.id);
+	ASSERT_TRUE (ack2.refused ());
+	ASSERT_TRUE (ack2.votes.empty ());
+}
+
+/*
+ * A refusal that carries votes contradicts itself and is malformed
+ */
+TEST (message, vote_ack_inconsistent)
+{
+	// A refusal given a vote after the fact, which the factory never builds
+	nano::keypair key;
+	auto refusal_with_vote = nano::messages::vote_ack::refusal (nano::dev::network_params.network, 1);
+	refusal_with_vote.votes.push_back (nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } }));
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		refusal_with_vote.serialize (stream);
+	}
+
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	nano::messages::vote_ack ack2 (error, stream2, header);
+	ASSERT_TRUE (error);
+}
+
+/*
+ * An ack cut short, before its vote count or inside a vote, is a deserialization error
+ */
+TEST (message, vote_ack_invalid)
+{
+	nano::keypair key;
+	nano::messages::vote_ack const ack{ nano::dev::network_params.network, 1, { nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } }) } };
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		ack.serialize (stream);
+	}
+
+	// Reads the first length bytes as an ack, returning true on error
+	auto fails = [&bytes] (std::size_t length) {
+		bool error = false;
+		nano::bufferstream stream2 (bytes.data (), length);
+		nano::messages::message_header header (error, stream2);
+		EXPECT_FALSE (error);
+		nano::messages::vote_ack ack2 (error, stream2, header);
+		return error;
+	};
+
+	// The whole ack reads, cut after the flags or inside the vote it does not
+	ASSERT_FALSE (fails (bytes.size ()));
+	ASSERT_TRUE (fails (nano::messages::message_header::size + sizeof (uint64_t) + 1));
+	ASSERT_TRUE (fails (bytes.size () - 10));
+}
+
+/*
+ * An ack holds as many votes as fit: seven votes holding the most hashes a vote holds fill its 16 bit payload length, so an eighth is left out, while a smaller vote after it still goes in
+ * Past the 255 votes its count names, the rest are left out as well
+ */
+TEST (message, vote_ack_serialization_max_size)
+{
+	// Eight votes holding the most hashes a vote holds, then a vote of one hash
+	std::vector<std::shared_ptr<nano::vote>> votes;
+	for (uint64_t i = 0; i < 8; ++i)
+	{
+		nano::keypair key;
+		std::vector<nano::block_hash> hashes;
+		for (uint64_t j = 0; j < nano::vote::max_hashes; ++j)
+		{
+			hashes.emplace_back (i * 1000 + j + 1);
+		}
+		votes.push_back (nano::test::make_final_vote (key, hashes));
+	}
+	nano::keypair key;
+	votes.push_back (nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } }));
+	nano::messages::vote_ack const ack{ nano::dev::network_params.network, 98765, votes };
+
+	// The first seven and the small vote go in, the eighth would overflow the payload length
+	std::vector<std::shared_ptr<nano::vote>> expected (votes.begin (), votes.begin () + 7);
+	expected.push_back (votes.back ());
+	ASSERT_EQ (expected, ack.votes);
+
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		ack.serialize (stream);
+	}
+
+	// The payload fits its length field, an eighth vote of the most hashes would not
+	bool error = false;
+	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::messages::message_header header (error, stream2);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
+	ASSERT_LE (header.payload_length_bytes (), nano::messages::vote_ack::max_payload);
+	ASSERT_GT (header.payload_length_bytes () + nano::messages::vote_ack::vote_size (votes.front ()), nano::messages::vote_ack::max_payload);
+
+	nano::messages::vote_ack const ack2 (error, stream2, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream2));
+	ASSERT_EQ (expected.size (), ack2.votes.size ());
+	for (std::size_t i = 0; i < expected.size (); ++i)
+	{
+		ASSERT_EQ (*expected[i], *ack2.votes[i]);
+	}
+
+	// Votes past the 255 the count names are left out too, even though their bytes would fit
+	std::vector<std::shared_ptr<nano::vote>> many;
+	for (uint64_t i = 0; i < nano::messages::vote_ack::max_votes + 1; ++i)
+	{
+		many.push_back (nano::test::make_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ i + 1 } }));
+	}
+	nano::messages::vote_ack const counted{ nano::dev::network_params.network, 1, many };
+	ASSERT_EQ (nano::messages::vote_ack::max_votes, counted.votes.size ());
+	ASSERT_EQ (many[nano::messages::vote_ack::max_votes - 1], counted.votes.back ());
+	ASSERT_LT (counted.payload_size (), nano::messages::vote_ack::max_payload);
 }

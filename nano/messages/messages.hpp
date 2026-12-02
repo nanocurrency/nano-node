@@ -20,3 +20,4 @@
 #include <nano/messages/publish.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/messages/vote_relay.hpp>
+#include <nano/messages/vote_request.hpp>
