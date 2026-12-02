@@ -950,3 +950,83 @@ TEST (numbers, block_hash_truncated)
 		ASSERT_TRUE (read.deserialize (stream));
 	}
 }
+
+/*
+ * A qualified root takes one of two shapes, previous equal to the root or zero for the first block of an account, and its compact form keeps the root with a flag for the shape, 0 and 1.
+ * Each shape turns into its compact form and back into the qualified root it came from.
+ */
+TEST (numbers, qualified_root_compact)
+{
+	nano::root const root{ 42 };
+	nano::qualified_root const successor{ root, root.as_block_hash () };
+	nano::qualified_root const first_block{ root, nano::block_hash{ 0 } };
+
+	for (auto const & [expected, flag] : { std::pair{ successor, uint8_t{ 0 } }, std::pair{ first_block, uint8_t{ 1 } } })
+	{
+		auto const compact = expected.compact ();
+		ASSERT_EQ (root, compact.root);
+		ASSERT_EQ (flag, compact.flag);
+		ASSERT_EQ (expected, nano::qualified_root{ compact });
+	}
+}
+
+/*
+ * The compact form travels as the root, then the flag byte, and reads back to the same parts for both flags
+ */
+TEST (numbers, compact_root_serialization)
+{
+	nano::root const root{ 42 };
+	for (uint8_t const flag : { uint8_t{ 0 }, uint8_t{ 1 } })
+	{
+		nano::compact_root const compact{ root, flag };
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream{ bytes };
+			compact.serialize (stream);
+		}
+
+		// The root, then the flag
+		ASSERT_EQ (nano::compact_root::size, bytes.size ());
+		ASSERT_TRUE (std::equal (root.bytes.begin (), root.bytes.end (), bytes.begin ()));
+		ASSERT_EQ (flag, bytes.back ());
+
+		// Reading it back gives the same parts
+		nano::bufferstream stream{ bytes.data (), bytes.size () };
+		nano::compact_root read{};
+		ASSERT_FALSE (read.deserialize (stream));
+		ASSERT_EQ (root, read.root);
+		ASSERT_EQ (flag, read.flag);
+	}
+}
+
+/*
+ * Reading the compact form fails on a flag other than 0 and 1, and on a stream too short to hold the form
+ */
+TEST (numbers, compact_root_malformed)
+{
+	// A root followed by flags no shape has
+	for (uint8_t const flag : { uint8_t{ 2 }, uint8_t{ 0x80 }, uint8_t{ 0xff } })
+	{
+		std::vector<uint8_t> bytes (sizeof (nano::root), 0x11);
+		bytes.push_back (flag);
+		nano::bufferstream stream{ bytes.data (), bytes.size () };
+		nano::compact_root read{};
+		ASSERT_TRUE (read.deserialize (stream));
+	}
+
+	// A root without its flag
+	{
+		std::vector<uint8_t> const bytes (sizeof (nano::root), 0x11);
+		nano::bufferstream stream{ bytes.data (), bytes.size () };
+		nano::compact_root read{};
+		ASSERT_TRUE (read.deserialize (stream));
+	}
+
+	// Nothing at all
+	{
+		std::vector<uint8_t> const empty;
+		nano::bufferstream stream{ empty.data (), empty.size () };
+		nano::compact_root read{};
+		ASSERT_TRUE (read.deserialize (stream));
+	}
+}

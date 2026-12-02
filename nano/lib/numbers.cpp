@@ -542,6 +542,42 @@ nano::public_key nano::pub_key (nano::raw_key const & raw_key_a)
 	return result;
 }
 
+void nano::compact_root::serialize (nano::stream & stream) const
+{
+	nano::write (stream, root);
+	nano::write (stream, flag);
+}
+
+bool nano::compact_root::deserialize (nano::stream & stream)
+{
+	try
+	{
+		nano::read (stream, root);
+		nano::read (stream, flag);
+	}
+	catch (std::runtime_error const &)
+	{
+		return true;
+	}
+
+	// A qualified root takes only the two shapes the flag tells apart
+	return flag > 1;
+}
+
+nano::qualified_root::qualified_root (nano::compact_root const & compact) :
+	qualified_root{ compact.root, compact.flag == 1 ? nano::block_hash{ 0 } : compact.root.as_block_hash () }
+{
+	debug_assert (compact.flag <= 1);
+}
+
+nano::compact_root nano::qualified_root::compact () const
+{
+	// The first block of an account has no previous, the previous of any other block is its root
+	bool const first_block = previous ().is_zero ();
+	debug_assert (first_block || previous () == root ().as_block_hash ());
+	return { root (), static_cast<uint8_t> (first_block ? 1 : 0) };
+}
+
 nano::signature nano::sign_message (nano::raw_key const & private_key, nano::public_key const & public_key, uint8_t const * data, size_t size)
 {
 	nano::signature result;
