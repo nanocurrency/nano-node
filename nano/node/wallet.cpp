@@ -241,6 +241,11 @@ namespace
 		return { cipher.encrypt (prv, pub.owords[0]), 0 };
 	}
 
+	wallet_value make_watch_entry ()
+	{
+		return wallet_value (nano::raw_key (0), 0);
+	}
+
 	wallet_value make_deterministic_entry (uint32_t index)
 	{
 		// A deterministic entry is tagged by a marker carrying its account index in the low 32 bits
@@ -262,7 +267,7 @@ bool wallet_store::insert_watch (nano::store::write_transaction const & transact
 	bool error (!valid_public_key (pub_a));
 	if (!error && !backend.entry_exists (transaction_a, handle, pub_a))
 	{
-		entry_put_raw (transaction_a, pub_a, nano::wallet::wallet_value (nano::raw_key (0), 0));
+		entry_put_raw (transaction_a, pub_a, make_watch_entry ());
 	}
 	return error;
 }
@@ -310,7 +315,11 @@ nano::wallet::key_type wallet_store::key_type (nano::wallet::wallet_value const 
 {
 	auto number (value_a.key.number ());
 	nano::wallet::key_type result;
-	if (number > std::numeric_limits<uint64_t>::max ())
+	if (number == 0)
+	{
+		result = key_type::watch;
+	}
+	else if (number > std::numeric_limits<uint64_t>::max ())
 	{
 		result = key_type::adhoc;
 	}
@@ -342,14 +351,14 @@ nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const 
 {
 	release_assert (cipher.issuer == this);
 	auto value = entry_get_raw (transaction, pub);
-	if (value.key.is_zero ())
-	{
-		return nano::error (nano::error_common::account_not_found_wallet);
-	}
 
 	nano::raw_key prv;
 	switch (key_type (value))
 	{
+		case key_type::watch:
+		{
+			return nano::error (nano::error_common::account_not_found_wallet);
+		}
 		case key_type::deterministic:
 		{
 			auto seed_l = seed_decrypt (transaction, cipher);
@@ -465,7 +474,7 @@ nano::result<bool> wallet_store::import (nano::store::write_transaction const & 
 	for (auto i (other.begin (transaction)), n (other.end (transaction)); i != n; ++i)
 	{
 		auto const & [account, entry] = *i;
-		if (entry.key.is_zero ())
+		if (key_type (entry) == key_type::watch)
 		{
 			insert_watch (transaction, account);
 		}
@@ -486,7 +495,7 @@ nano::result<bool> wallet_store::import (nano::store::write_transaction const & 
 std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const & transaction, nano::public_key const & pub) const
 {
 	auto entry = entry_get_raw (transaction, pub);
-	if (!entry.key.is_zero ())
+	if (key_type (entry) != key_type::watch)
 	{
 		return entry.work;
 	}
@@ -496,7 +505,7 @@ std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const &
 void wallet_store::work_put (nano::store::write_transaction const & transaction_a, nano::public_key const & pub_a, uint64_t work_a)
 {
 	auto entry (entry_get_raw (transaction_a, pub_a));
-	debug_assert (!entry.key.is_zero ());
+	debug_assert (key_type (entry) != key_type::watch);
 	entry.work = work_a;
 	entry_put_raw (transaction_a, pub_a, entry);
 }
@@ -1428,7 +1437,7 @@ bool wallet::search_receivable_impl (nano::store::transaction const & wallet_tra
 			auto ledger_txn = wallets.ledger.tx_begin_read ();
 			nano::account const & account (i->first);
 			// Don't search pending for watch-only accounts
-			if (!nano::wallet::wallet_value (i->second).key.is_zero ())
+			if (store.key_type (i->second) != key_type::watch)
 			{
 				for (auto j (wallets.ledger.store.pending.begin (ledger_txn, nano::pending_key (account, 0))), k (wallets.ledger.store.pending.end (ledger_txn)); j != k && nano::pending_key (j->first).account == account; ++j)
 				{

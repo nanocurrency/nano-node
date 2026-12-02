@@ -26,9 +26,10 @@ namespace nano::wallet
 {
 enum class key_type
 {
-	unknown,
-	adhoc,
-	deterministic
+	unknown, // Stored data of no known form
+	watch, // No key, also what an account missing from the wallet reads as
+	adhoc, // Encrypted private key
+	deterministic // Seed index
 };
 
 class wallet_store;
