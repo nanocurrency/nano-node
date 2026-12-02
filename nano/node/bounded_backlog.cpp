@@ -459,6 +459,7 @@ nano::container_info nano::bounded_backlog::container_info () const
 	nano::container_info info;
 	info.put ("backlog", index.size ());
 	info.add ("index", index.container_info ());
+	info.add ("scan_pacer", scan_pacer.container_info ());
 	return info;
 }
 
