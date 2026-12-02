@@ -585,7 +585,7 @@ nano::error nano::bounded_backlog_config::serialize (nano::tomlconfig & toml) co
 {
 	toml.put ("enable", enable, "Enable the bounded backlog. \ntype:bool");
 	toml.put ("batch_size", batch_size, "Maximum number of blocks to rollback per iteration. \ntype:uint64");
-	toml.put ("scan_rate_limit", scan_rate_limit, "Rate limit for refreshing the backlog index. \ntype:uint64");
+	toml.put ("scan_rate_limit", scan_rate_limit, "Number of tracked blocks re-checked against the ledger per second, in batches of batch_size. Use 0 for no limit. \ntype:uint64");
 	toml.put ("scan_duty_limit", scan_duty_limit, "Share of wall time in percent that refreshing the backlog index may take. A refresh that takes longer rests in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
