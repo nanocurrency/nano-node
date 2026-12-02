@@ -5955,6 +5955,14 @@ TEST (rpc, wallet_add_watch)
 		ASSERT_EQ (std::error_code (error).message (), response_error.get<std::string> ("error"));
 		ASSERT_FALSE (wallet->exists (fresh.pub));
 	}
+
+	// A locked wallet refuses the valid batch as well
+	ASSERT_FALSE (wallet->rekey ("password"));
+	wallet->lock ();
+	request.put_child ("accounts", peers_l);
+	auto response_locked = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ (std::error_code (nano::error_common::wallet_locked).message (), response_locked.get<std::string> ("error"));
+	ASSERT_FALSE (wallet->exists (fresh.pub));
 }
 
 TEST (rpc, online_reps)

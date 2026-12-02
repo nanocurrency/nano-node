@@ -1514,3 +1514,45 @@ TEST (wallets, representative_in_multiple_wallets)
 	ASSERT_FALSE (primary->enter_password ("primary"));
 	EXPECT_EQ (1, signer_count ());
 }
+
+/*
+ * A full representative scan finds the signing key whichever wallet it visits first
+ * The representative is watched in one wallet and held with its key in the other, then the two wallets swap roles
+ */
+TEST (wallets, representative_watched_in_other_wallet)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop ();
+	auto wallets = make_wallets (node); // Only the explicit refreshes below run a representative scan
+	auto first = wallets.all_wallets ().begin ()->second;
+	auto second = wallets.create (nano::random_wallet_id ());
+	ASSERT_NE (nullptr, second);
+	auto const & rep = nano::dev::genesis_key;
+	auto sign = wallets.signer ();
+	auto signer_count = [&] () {
+		unsigned count = 0;
+		sign ([&] (nano::public_key const & pub, nano::raw_key const & prv) {
+			EXPECT_EQ (rep.pub, pub);
+			EXPECT_EQ (pub, nano::pub_key (prv));
+			++count;
+		});
+		return count;
+	};
+
+	// The first wallet watches the representative and the second holds its key
+	ASSERT_FALSE (first->insert_watch (rep.pub));
+	ASSERT_TRUE (second->insert_adhoc (rep.prv, false));
+	wallets.refresh_reps ();
+	EXPECT_EQ (1, wallets.reps ().voting);
+	EXPECT_EQ (1, signer_count ());
+
+	// The scan meets the wallets in the same order after they swap roles, so it has now started from each kind of copy
+	first->remove_account (rep.pub);
+	second->remove_account (rep.pub);
+	ASSERT_TRUE (first->insert_adhoc (rep.prv, false));
+	ASSERT_FALSE (second->insert_watch (rep.pub));
+	wallets.refresh_reps ();
+	EXPECT_EQ (1, wallets.reps ().voting);
+	EXPECT_EQ (1, signer_count ());
+}

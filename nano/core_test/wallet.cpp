@@ -1864,3 +1864,163 @@ TEST (wallet_store, deterministic_insert_existing_entries)
 	ASSERT_EQ (pub[5], wallet.deterministic_insert (transaction, cipher));
 	ASSERT_EQ (6, wallet.deterministic_index_get (transaction));
 }
+
+/*
+ * Importing a signing key replaces whatever the destination holds for the account unless the destination can already sign for it
+ * A source entry that cannot be read is reported and left behind, and the rest of the source is still imported
+ */
+TEST (wallet_store, import_existing_entries)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store destination (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	nano::wallet::wallet_store source (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "1");
+	auto cipher = destination.unlock (transaction).value ();
+	auto source_cipher = source.unlock (transaction).value ();
+	nano::wallet::wallet_value const unusable_entry (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9);
+
+	// The destination watches one account, cannot sign with what it holds for a second, and has none for a third
+	nano::keypair watched, unusable, absent;
+	ASSERT_FALSE (destination.insert_watch (transaction, watched.pub));
+	destination.entry_put_raw (transaction, unusable.pub, unusable_entry);
+	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_common::bad_private_key);
+
+	// It already signs for two more, as a seed account and as an imported key, both with cached work
+	auto seeded = destination.deterministic_insert (transaction, cipher);
+	auto seeded_prv = destination.fetch (transaction, cipher, seeded).value ();
+	nano::keypair imported;
+	ASSERT_EQ (imported.pub, destination.insert_adhoc (transaction, cipher, imported.prv));
+	destination.work_put (transaction, seeded, 9);
+	destination.work_put (transaction, imported.pub, 9);
+
+	// The source holds the key of all five accounts, and one entry that cannot be read
+	for (auto const & prv : { watched.prv, unusable.prv, absent.prv, seeded_prv, imported.prv })
+	{
+		source.insert_adhoc (transaction, source_cipher, prv);
+	}
+	nano::keypair damaged;
+	source.entry_put_raw (transaction, damaged.pub, unusable_entry);
+
+	// The import reports the unreadable entry and leaves it in the source, which is otherwise emptied
+	auto result = destination.import (transaction, source);
+	ASSERT_TRUE (result);
+	ASSERT_TRUE (result.value ());
+	ASSERT_FALSE (destination.exists (transaction, damaged.pub));
+	ASSERT_EQ (std::vector<nano::account>{ damaged.pub }, source.accounts (transaction));
+
+	// The watched, the unusable and the missing account arrived as imported keys
+	for (auto const & key : { watched, unusable, absent })
+	{
+		ASSERT_EQ (nano::wallet::key_type::adhoc, destination.key_type (destination.entry_get_raw (transaction, key.pub)));
+		ASSERT_EQ (key.prv, destination.fetch (transaction, cipher, key.pub).value ());
+		ASSERT_EQ (0, destination.work_get (transaction, key.pub).value ());
+	}
+
+	// The accounts the destination already signed for kept their type and cached work
+	ASSERT_EQ (nano::wallet::key_type::deterministic, destination.key_type (destination.entry_get_raw (transaction, seeded)));
+	ASSERT_EQ (nano::wallet::key_type::adhoc, destination.key_type (destination.entry_get_raw (transaction, imported.pub)));
+	ASSERT_EQ (seeded_prv, destination.fetch (transaction, cipher, seeded).value ());
+	ASSERT_EQ (imported.prv, destination.fetch (transaction, cipher, imported.pub).value ());
+	ASSERT_EQ (9, destination.work_get (transaction, seeded).value ());
+	ASSERT_EQ (9, destination.work_get (transaction, imported.pub).value ());
+}
+
+/*
+ * Moving a signing key replaces whatever the destination holds for the account unless the destination can already sign for it
+ * A source entry that cannot be read refuses the whole batch and leaves both wallets as they were
+ */
+TEST (wallet_store, move_existing_entries)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store destination (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	nano::wallet::wallet_store source (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "1");
+	auto cipher = destination.unlock (transaction).value ();
+	auto source_cipher = source.unlock (transaction).value ();
+	nano::wallet::wallet_value const unusable_entry (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9);
+
+	// The destination watches one account, cannot sign with what it holds for a second, and has none for a third
+	nano::keypair watched, unusable, absent;
+	ASSERT_FALSE (destination.insert_watch (transaction, watched.pub));
+	destination.entry_put_raw (transaction, unusable.pub, unusable_entry);
+	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_common::bad_private_key);
+
+	// It already signs for two more, as a seed account and as an imported key, both with cached work
+	auto seeded = destination.deterministic_insert (transaction, cipher);
+	auto seeded_prv = destination.fetch (transaction, cipher, seeded).value ();
+	nano::keypair imported;
+	ASSERT_EQ (imported.pub, destination.insert_adhoc (transaction, cipher, imported.prv));
+	destination.work_put (transaction, seeded, 9);
+	destination.work_put (transaction, imported.pub, 9);
+
+	// The source holds the key of all five accounts, and one entry that cannot be read
+	for (auto const & prv : { watched.prv, unusable.prv, absent.prv, seeded_prv, imported.prv })
+	{
+		source.insert_adhoc (transaction, source_cipher, prv);
+	}
+	nano::keypair damaged;
+	source.entry_put_raw (transaction, damaged.pub, unusable_entry);
+
+	// A batch that includes the unreadable entry is refused before anything moves
+	auto refused = destination.move (transaction, source, { absent.pub, damaged.pub, watched.pub });
+	ASSERT_TRUE (refused);
+	ASSERT_TRUE (refused.value ());
+	ASSERT_FALSE (destination.exists (transaction, absent.pub));
+	ASSERT_FALSE (destination.fetch (transaction, cipher, watched.pub));
+	ASSERT_EQ (6, source.accounts (transaction).size ());
+
+	// The five readable accounts move and leave only the unreadable entry in the source
+	auto moved = destination.move (transaction, source, { watched.pub, unusable.pub, absent.pub, seeded, imported.pub });
+	ASSERT_TRUE (moved);
+	ASSERT_FALSE (moved.value ());
+	ASSERT_EQ (std::vector<nano::account>{ damaged.pub }, source.accounts (transaction));
+
+	// The watched, the unusable and the missing account arrived as imported keys
+	for (auto const & key : { watched, unusable, absent })
+	{
+		ASSERT_EQ (nano::wallet::key_type::adhoc, destination.key_type (destination.entry_get_raw (transaction, key.pub)));
+		ASSERT_EQ (key.prv, destination.fetch (transaction, cipher, key.pub).value ());
+		ASSERT_EQ (0, destination.work_get (transaction, key.pub).value ());
+	}
+
+	// The accounts the destination already signed for kept their type and cached work
+	ASSERT_EQ (nano::wallet::key_type::deterministic, destination.key_type (destination.entry_get_raw (transaction, seeded)));
+	ASSERT_EQ (nano::wallet::key_type::adhoc, destination.key_type (destination.entry_get_raw (transaction, imported.pub)));
+	ASSERT_EQ (seeded_prv, destination.fetch (transaction, cipher, seeded).value ());
+	ASSERT_EQ (imported.prv, destination.fetch (transaction, cipher, imported.pub).value ());
+	ASSERT_EQ (9, destination.work_get (transaction, seeded).value ());
+	ASSERT_EQ (9, destination.work_get (transaction, imported.pub).value ());
+}
+
+/*
+ * A batch of watched accounts is added whole or not at all
+ * An account number in the range of the wallet's own entries and a locked wallet each refuse every account of the batch
+ */
+TEST (wallet, insert_watch_accounts)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+	nano::keypair first, last;
+
+	// A reserved account number in the middle of the batch refuses the accounts around it
+	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, nano::account{ 1 }, last.pub }), nano::error_common::bad_public_key);
+	ASSERT_FALSE (wallet->exists (first.pub));
+	ASSERT_FALSE (wallet->exists (last.pub));
+
+	// A locked wallet refuses a valid batch
+	ASSERT_FALSE (wallet->rekey ("password"));
+	wallet->lock ();
+	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, last.pub }), nano::error_common::wallet_locked);
+	ASSERT_FALSE (wallet->exists (first.pub));
+	ASSERT_FALSE (wallet->exists (last.pub));
+
+	// Unlocked, the same batch adds both accounts without a key
+	ASSERT_FALSE (wallet->enter_password ("password"));
+	ASSERT_FALSE (wallet->insert_watch_accounts ({ first.pub, last.pub }));
+	ASSERT_EQ (wallet->fetch_prv (first.pub).error (), nano::error_common::account_not_found_wallet);
+	ASSERT_EQ (wallet->fetch_prv (last.pub).error (), nano::error_common::account_not_found_wallet);
+	ASSERT_TRUE (wallet->exists (first.pub));
+	ASSERT_TRUE (wallet->exists (last.pub));
+}
