@@ -76,8 +76,8 @@ public:
 	};
 
 public:
-	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
-	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
+	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::logger &, nano::account representative, unsigned fanout, std::string const & wallet_path);
+	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::logger &, unsigned fanout, std::string const & wallet_path, std::string const & json);
 
 	// Returns a cipher if the password decrypts the wallet key correctly.
 	// The cipher is the only way to encrypt/decrypt account data.
@@ -159,6 +159,7 @@ private:
 
 private:
 	nano::wallet::wallets_backend & backend;
+	nano::logger & logger;
 
 public:
 	static unsigned const version_1 = 1;
