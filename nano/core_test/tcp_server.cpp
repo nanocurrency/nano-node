@@ -590,7 +590,7 @@ TEST (tcp_server, vote_relay_messages_dropped)
 	ASSERT_TRUE (peer.handshake ());
 
 	// A request and an ack go out over the realtime connection
-	nano::messages::vote_relay_req const request{ nano::dev::network_params.network, /* id */ 1, { { nano::dev::genesis->hash (), nano::dev::genesis->root () } } };
+	nano::messages::vote_relay_req const request{ nano::dev::network_params.network, /* id */ 1, { { nano::dev::genesis->hash (), nano::dev::genesis->qualified_root () } } };
 	ASSERT_TRUE (peer.send (request));
 	nano::messages::vote_relay_ack const ack{ nano::dev::network_params.network, /* id */ 1, { nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) } };
 	ASSERT_TRUE (peer.send (ack));
@@ -748,7 +748,7 @@ TEST (tcp_server, other_messages_skip_duplicate_filter)
 	ASSERT_TRUE (peer.handshake ());
 
 	// The same vote relay request twice over one connection
-	nano::messages::vote_relay_req const request{ nano::dev::network_params.network, /* id */ 1, { { nano::dev::genesis->hash (), nano::dev::genesis->root () } } };
+	nano::messages::vote_relay_req const request{ nano::dev::network_params.network, /* id */ 1, { { nano::dev::genesis->hash (), nano::dev::genesis->qualified_root () } } };
 	ASSERT_TRUE (peer.send (request));
 	ASSERT_TRUE (peer.send (request));
 
