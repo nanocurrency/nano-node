@@ -310,7 +310,6 @@ nano::wallet::key_type wallet_store::key_type (nano::wallet::wallet_value const 
 {
 	auto number (value_a.key.number ());
 	nano::wallet::key_type result;
-	auto text (number.convert_to<std::string> ());
 	if (number > std::numeric_limits<uint64_t>::max ())
 	{
 		result = key_type::adhoc;
@@ -627,7 +626,6 @@ void wallet_store::deterministic_index_set (nano::store::write_transaction const
 
 void wallet_store::deterministic_clear (nano::store::write_transaction const & transaction_a)
 {
-	nano::uint256_union key (0);
 	for (auto i (begin (transaction_a)), n (end (transaction_a)); i != n;)
 	{
 		switch (key_type (nano::wallet::wallet_value (i->second)))
@@ -1475,15 +1473,6 @@ bool wallet::search_receivable_impl (nano::store::transaction const & wallet_tra
 		logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet is locked. Blocks won't be auto-received until the wallet is unlocked");
 	}
 	return result;
-}
-
-void wallet::init_free_accounts_impl (nano::store::transaction const & transaction_a)
-{
-	free_accounts.clear ();
-	for (auto i (store.begin (transaction_a)), n (store.end (transaction_a)); i != n; ++i)
-	{
-		free_accounts.insert (i->first);
-	}
 }
 
 std::optional<uint32_t> wallet::deterministic_check (uint32_t index)
