@@ -1636,20 +1636,20 @@ TEST (bootstrap_server, serve_batch_not_starved)
 }
 
 /*
- * Serving is held to the duty limit, and what the response observers do counts as serving: at 1% a batch whose observer takes 15ms overdraws the 10ms the limit starts with, so the next batch waits half a second for that to be earned back
+ * Serving is held to the duty limit, and what the response observers do counts as serving: at 10% a batch whose observer takes 150ms overdraws the 100ms the limit starts with, so the next batch waits at least half a second for that to be earned back
  */
 TEST (bootstrap_server, serve_duty_limit)
 {
 	nano::test::system system{};
 	nano::node_config config;
-	config.bootstrap_server->duty_limit = 1;
+	config.bootstrap_server->duty_limit = 10;
 	auto & node = *system.add_node (config);
 
 	// The observer notes when each response is ready, then takes its time
 	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> responses;
 	node.bootstrap_server.on_response.add ([responses] (auto const &, auto const &) {
 		responses->push_back (std::chrono::steady_clock::now ());
-		std::this_thread::sleep_for (15ms);
+		std::this_thread::sleep_for (150ms);
 	});
 
 	auto make_request = [&] (nano::messages::asc_pull_req::id_t id) {
@@ -1675,7 +1675,7 @@ TEST (bootstrap_server, serve_duty_limit)
 	ASSERT_TRUE (node.bootstrap_server.request (make_request (2), channel));
 	ASSERT_TIMELY_EQ (5s, responses->size (), 2);
 
-	// That batch could only start once the 5ms overdrawn by the first were earned back
+	// That batch could only start once the 50ms or more overdrawn by the first were earned back
 	auto const first = responses->at (0);
 	auto const second = responses->at (1);
 	ASSERT_GE (second - first, 500ms);
