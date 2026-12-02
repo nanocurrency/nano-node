@@ -1557,7 +1557,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	nano::test::system system{};
 	nano::node_config config;
 	config.bootstrap_server->threads = 2;
-	config.bootstrap_server->rate_limit = 100; // One request every 10 ms, the bucket starts with three seconds of budget
+	config.bootstrap_server->rate_limit = 50; // Per thread, so 100 requests a second between the two; each thread's bucket starts with three seconds of budget
 	config.bootstrap_server->channel_limit = 512;
 	auto & node = *system.add_node (config);
 
@@ -1586,7 +1586,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	};
 	auto const last_id = std::numeric_limits<nano::messages::asc_pull_req::id_t>::max ();
 
-	// Spend the bucket's starting budget so that every later batch has to wait for refilled tokens
+	// Spend both threads' starting budget so that every later batch has to wait for refilled tokens
 	auto channel_drain = nano::test::test_channel (node, nano::account{ 1 });
 	for (int n = 1; n <= 300; ++n)
 	{

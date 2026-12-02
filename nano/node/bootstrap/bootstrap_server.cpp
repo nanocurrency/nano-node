@@ -49,13 +49,12 @@ void nano::bootstrap_server::start ()
 		return;
 	}
 
-	// The rate limit is shared out between the threads, rounded up so that a small limit does not become no limit
-	auto const thread_rate = (config.rate_limit + config.threads - 1) / config.threads;
+	// Each thread gets a pacer of its own, with both limits in full
 	{
 		nano::lock_guard<nano::mutex> guard{ mutex };
 		for (auto i = 0u; i < config.threads; ++i)
 		{
-			pacers.emplace_back (nano::rate_limit{ .rate = thread_rate, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
+			pacers.emplace_back (nano::rate_limit{ .rate = config.rate_limit, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
 		}
 	}
 
@@ -608,7 +607,7 @@ nano::error nano::bootstrap_server_config::serialize (nano::tomlconfig & toml) c
 	toml.put ("channel_limit", channel_limit, "Maximum number of queued requests per channel. \ntype:uint64");
 	toml.put ("threads", threads, "Number of threads to process requests. \ntype:uint64");
 	toml.put ("batch_size", batch_size, "Maximum number of requests to process in a single batch. \ntype:uint64");
-	toml.put ("rate_limit", rate_limit, "Rate limit for processing requests, shared out between the threads. Use 0 for unlimited. \ntype:uint64");
+	toml.put ("rate_limit", rate_limit, "Rate limit for processing requests, per thread. Use 0 for unlimited. \ntype:uint64");
 	toml.put ("duty_limit", duty_limit, "Share of each thread's time in percent that serving requests may take. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
