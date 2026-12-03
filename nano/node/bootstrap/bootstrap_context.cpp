@@ -549,7 +549,7 @@ size_t bootstrap_context::count_tags (nano::block_hash const & hash, strategy so
  * Inspects a block that has been processed by the block processor
  * - Marks an account as blocked if the result code is gap source as there is no reason request additional blocks for this account until the dependency is resolved
  * - Marks an account as forwarded if it has been recently referenced by a block that has been inserted
- * - Unblocks an account once the send it was blocked on is inserted, whatever the source of the send
+ * - Unblocks an account once a block lands on it or the send it was blocked on is inserted, whatever the source of the block
  */
 void bootstrap_context::inspect (secure::transaction const & tx, nano::block_status const & result, nano::block_context const & context)
 {
@@ -568,10 +568,17 @@ void bootstrap_context::inspect (secure::transaction const & tx, nano::block_sta
 		return strategy::invalid;
 	}();
 
-	// A send fulfils the dependency of an account blocked on it however it reached the node, as its receive may no longer be in the unchecked cache
-	if (result == nano::block_status::progress && block.is_send ())
+	// Whatever its source, a block that lands ends the waits it settles, which puts each unblocked account back into the priority set
+	if (result == nano::block_status::progress)
 	{
-		accounts.unblock (block.destination (), hash); // Unblocking automatically inserts account into priority set
+		// The block the account waited to insert either landed too or is now a fork
+		accounts.unblock (block.account ());
+
+		// The receive the destination waits on may no longer be in the unchecked cache to be replayed
+		if (block.is_send ())
+		{
+			accounts.unblock (block.destination (), hash);
+		}
 	}
 
 	auto const feedback = classify_feedback (result, source);
@@ -579,11 +586,7 @@ void bootstrap_context::inspect (secure::transaction const & tx, nano::block_sta
 	{
 		case account_feedback::progressed:
 		{
-			const auto account = block.account ();
-
-			// If we've inserted any block in to an account, unmark it as blocked
-			accounts.unblock (account);
-			accounts.priority_up (account);
+			accounts.priority_up (block.account ());
 
 			if (block.is_send ())
 			{
