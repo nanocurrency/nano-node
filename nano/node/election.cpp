@@ -175,7 +175,6 @@ void nano::election::request_sent ()
 	nano::lock_guard<nano::mutex> guard{ mutex };
 
 	pacing.request_sent (std::chrono::steady_clock::now ());
-	++confirmation_request_count;
 
 	node.stats.inc (nano::stat::type::election, nano::stat::detail::confirmation_request);
 	node.logger.debug (nano::log::type::election, "Sent confirmation request for root: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms, confirmation requests: {})",
@@ -185,7 +184,7 @@ void nano::election::request_sent ()
 	ballot.voter_count (),
 	ballot.block_count (),
 	duration ().count (),
-	confirmation_request_count.load ());
+	pacing.request_count ());
 }
 
 bool nano::election::transition_priority ()
@@ -298,8 +297,8 @@ nano::election_status nano::election::status_locked () const
 		.final_tally = last_round.final_winner_weight,
 		.election_end = election_end,
 		.election_duration = election_duration,
-		.confirmation_request_count = confirmation_request_count,
-		.vote_broadcast_count = vote_broadcast_count,
+		.confirmation_request_count = pacing.request_count (),
+		.vote_broadcast_count = pacing.vote_count (),
 		.block_count = nano::narrow_cast<unsigned> (ballot.block_count ()),
 		.voter_count = nano::narrow_cast<unsigned> (ballot.voter_count ()),
 	};
@@ -474,12 +473,13 @@ void nano::election::confirm_if_quorum (nano::unique_lock<nano::mutex> & lock_a)
 	auto const round = evaluate_locked ();
 	if (round.quorum)
 	{
-		// The first quorum casts this node's final vote at once instead of at the next paced broadcast
-		if (!is_quorum.exchange (true))
+		// The first quorum casts this node's final vote at once, ahead of the next paced broadcast
+		if (!is_quorum)
 		{
+			is_quorum = true;
 			if (auto const intent = voting_for_locked ())
 			{
-				++vote_broadcast_count;
+				pacing.early_vote_sent ();
 				node.vote_generator.vote (intent.value (), bucket);
 			}
 		}
@@ -666,7 +666,7 @@ nano::election_snapshot nano::election::snapshot_locked () const
 	return {
 		.qualified_root = qualified_root,
 		.winner = ballot.winner (),
-		.quorum = is_quorum.load (),
+		.quorum = is_quorum,
 		.votes = ballot.votes (),
 	};
 }
@@ -771,7 +771,6 @@ void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_poin
 
 	node.stats.inc (nano::stat::type::election, nano::stat::detail::broadcast_vote);
 	node.stats.inc (nano::stat::type::election, is_final ? nano::stat::detail::broadcast_vote_final : nano::stat::detail::broadcast_vote_normal);
-	++vote_broadcast_count;
 
 	node.logger.trace (nano::log::type::election, nano::log::detail::broadcast_vote,
 	nano::log::arg{ "id", id },

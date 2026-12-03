@@ -1094,7 +1094,7 @@ TEST (election, voting_for_final)
 
 	// The first quorum handed the final vote to the generator right away
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_generator_final, nano::stat::detail::queue));
-	ASSERT_EQ (1, election->vote_broadcast_count);
+	ASSERT_EQ (1, election->get_status ().vote_broadcast_count);
 
 	// A confirmed election keeps voting final
 	election->force_confirm ();
@@ -1123,7 +1123,7 @@ TEST (election, voting_for_not_voting)
 	ASSERT_EQ (nano::vote_code::vote, election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_min, nano::dev::genesis->hash (), nano::vote_source::live));
 	ASSERT_FALSE (election->voting_for ());
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_generator_final, nano::stat::detail::queue));
-	ASSERT_EQ (0, election->vote_broadcast_count);
+	ASSERT_EQ (0, election->get_status ().vote_broadcast_count);
 }
 
 /*
@@ -1222,4 +1222,36 @@ TEST (election, overdue_expires_on_publish)
 	ASSERT_TRUE (current->publish (fork));
 	ASSERT_FALSE (current->failed ());
 	ASSERT_TRUE (current->contains_block (fork->hash ()));
+}
+
+/*
+ * The final vote cast at first quorum is counted and leaves the pace of the votes as it was.
+ * The next paced vote repeats it, since the vote generator drops a vote whose block is not in the ledger yet.
+ */
+TEST (election, first_quorum_vote_keeps_pace)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv); // Local representative that can vote
+	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TRUE (election->transition_active ());
+
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (nano::dev::genesis_key.pub);
+
+	// The first tick sends the normal vote that sets the pace
+	auto const paced = std::chrono::steady_clock::now ();
+	election->tick (paced);
+	ASSERT_EQ (1, election->get_status ().vote_broadcast_count);
+
+	// The vote of genesis brings the first quorum, which casts the final vote ahead of its turn
+	ASSERT_EQ (nano::vote_code::vote, election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_min, nano::dev::genesis->hash (), nano::vote_source::live));
+	ASSERT_EQ (2, election->get_status ().vote_broadcast_count);
+
+	// The next paced vote is still due one interval after the normal vote, not after the final one
+	auto const interval = node.network_params.election.vote_broadcast_interval;
+	election->tick (paced + interval - 1ms);
+	ASSERT_EQ (2, election->get_status ().vote_broadcast_count);
+	election->tick (paced + interval);
+	ASSERT_EQ (3, election->get_status ().vote_broadcast_count);
 }

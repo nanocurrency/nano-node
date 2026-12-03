@@ -15,12 +15,22 @@ bool nano::election_pacing::due_vote (std::chrono::steady_clock::time_point now)
 void nano::election_pacing::vote_sent (std::chrono::steady_clock::time_point now)
 {
 	last_vote = now;
-	++vote_count;
+	++votes;
+}
+
+void nano::election_pacing::early_vote_sent ()
+{
+	++votes;
 }
 
 void nano::election_pacing::reset_vote ()
 {
 	last_vote.reset ();
+}
+
+unsigned nano::election_pacing::vote_count () const
+{
+	return votes;
 }
 
 bool nano::election_pacing::due_flood (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const
@@ -32,12 +42,12 @@ void nano::election_pacing::flood_sent (nano::block_hash const & winner, std::ch
 {
 	last_flood = now;
 	last_flood_hash = winner;
-	++flood_count;
+	++floods;
 }
 
 bool nano::election_pacing::is_first_flood () const
 {
-	return flood_count == 0;
+	return floods == 0;
 }
 
 bool nano::election_pacing::due_directed (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const
@@ -54,7 +64,6 @@ void nano::election_pacing::directed_sent (nano::block_hash const & winner, std:
 {
 	last_directed = now;
 	last_directed_hash = winner;
-	++directed_count;
 }
 
 bool nano::election_pacing::due_request (std::chrono::steady_clock::time_point now) const
@@ -65,12 +74,17 @@ bool nano::election_pacing::due_request (std::chrono::steady_clock::time_point n
 void nano::election_pacing::request_sent (std::chrono::steady_clock::time_point now)
 {
 	last_request = now;
-	++request_count;
+	++requests;
 }
 
 std::chrono::milliseconds nano::election_pacing::request_interval () const
 {
 	// One doubling per request after the first, bounded so the shift of a long running election cannot overflow
-	auto const doublings = request_count > 0 ? std::min (request_count - 1, 31u) : 0u;
+	auto const doublings = requests > 0 ? std::min (requests - 1, 31u) : 0u;
 	return std::min (params.base_latency * (1u << doublings), params.request_interval);
+}
+
+unsigned nano::election_pacing::request_count () const
+{
+	return requests;
 }

@@ -383,7 +383,7 @@ TEST (vote_solicitor, election_round)
 	// The rep is asked for votes and gets the winner once the delay passed, the election counts the request
 	ASSERT_TIMELY (5s, confirm_reqs.value () >= 1);
 	ASSERT_TIMELY (5s, publishes.value () >= 1);
-	ASSERT_TIMELY (5s, election->confirmation_request_count >= 1);
+	ASSERT_TIMELY (5s, election->get_status ().confirmation_request_count >= 1);
 }
 
 /*
@@ -600,7 +600,7 @@ TEST (vote_solicitor, election_round_refused)
 
 	// Every round tries again and nothing is recorded as sent
 	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::confirm_req, nano::stat::dir::out) >= 3);
-	ASSERT_EQ (0, election->confirmation_request_count);
+	ASSERT_EQ (0, election->get_status ().confirmation_request_count);
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::election, nano::stat::detail::confirmation_request));
 }
 
