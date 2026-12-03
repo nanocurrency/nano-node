@@ -1091,9 +1091,11 @@ TEST (election, voting_for_final)
 	nano::vote_intent const expected{ nano::dev::genesis->qualified_root (), nano::dev::genesis->hash (), nano::vote_type::final };
 	ASSERT_EQ (expected, election->voting_for ().value ());
 
-	// The first quorum handed the final vote to the generator right away
+	// The first quorum handed the final vote to the generator right away, counted like every vote the election broadcasts
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_generator_final, nano::stat::detail::queue));
 	ASSERT_EQ (1, election->get_status ().vote_broadcast_count);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::election, nano::stat::detail::broadcast_vote));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::election, nano::stat::detail::broadcast_vote_final));
 
 	// A confirmed election keeps voting final
 	election->force_confirm ();

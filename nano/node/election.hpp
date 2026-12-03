@@ -43,6 +43,41 @@ struct election_actions final
 	bool cleanup{ false };
 };
 
+// What an election asks of the node once an event was applied to it, collected with the election mutex held and performed before it is released
+struct election_effects final
+{
+	// The winner moved to another fork
+	struct winner_change final
+	{
+		nano::block_hash previous; // Winner before the change
+		std::shared_ptr<nano::block> winner; // Winner now
+	};
+
+	// Route votes for this hash to the election
+	std::optional<nano::block_hash> connect;
+
+	// Stop routing votes for this hash to the election
+	std::optional<nano::block_hash> disconnect;
+
+	// Erase this block from the network filter so that it can be received again
+	std::shared_ptr<nano::block> unfilter;
+
+	// The winner changed, the new one has to be forced into the ledger
+	std::optional<winner_change> switched;
+
+	// Cast this vote
+	std::optional<nano::vote_intent> vote;
+
+	// The election confirmed with this status: record it, cement the winner and process it again in case it was rolled back meanwhile
+	std::optional<nano::election_status> confirmed;
+
+	// The election outlived its time to live without a decision
+	bool expired{ false };
+
+	// The state or the behavior changed, tick the election again without waiting for its turn
+	bool changed{ false };
+};
+
 enum class election_state
 {
 	passive, // only listening for incoming votes
@@ -72,7 +107,7 @@ private: // State management
 	// Whether the current state allows a move to the given one
 	bool can_transition (nano::election_state) const;
 	// Move to the given state if the current one allows it and ask to be ticked, returns whether the election moved
-	bool transition (nano::election_state, std::chrono::steady_clock::time_point now);
+	bool transition (nano::election_state, nano::election_effects &, std::chrono::steady_clock::time_point now);
 
 public: // State transitions
 	// Advance the election state machine and return the outbound actions that are due
@@ -179,10 +214,10 @@ public: // Information
 	size_t block_count () const;
 
 private:
-	// Retally the ballot against the current quorum threshold and handle a winner switch
-	nano::election_ballot::round evaluate_locked (std::chrono::steady_clock::time_point now);
+	// Retally the ballot against the current quorum threshold and report a winner switch
+	nano::election_ballot::round evaluate_locked (nano::election_effects &);
 	// Confirm the current winner once final vote quorum is met
-	void confirm_if_quorum (nano::unique_lock<nano::mutex> & lock, std::chrono::steady_clock::time_point now);
+	void confirm_if_quorum (nano::election_effects &, std::chrono::steady_clock::time_point now);
 	// Snapshot for vote solicitation and winner broadcasts
 	nano::election_snapshot snapshot_locked () const;
 	// Whether the election reached confirmation, including the expired-confirmed end state
@@ -193,18 +228,28 @@ private:
 	nano::election_status status_locked () const;
 	// Extend the composed status with copies of the ballot's votes, blocks and tally
 	nano::election_extended_status extended_status_locked () const;
-	// Transition into the confirmed state and dispatch the confirmation actions; the lock does not own the mutex on return
-	void confirm_once (nano::unique_lock<nano::mutex> & lock, std::chrono::steady_clock::time_point now);
+	// Transition into the confirmed state and report the confirmation, a sealed election stays as it is
+	void confirm_once (nano::election_effects &, std::chrono::steady_clock::time_point now);
 	// The vote voting_for () reports, read with the mutex held
 	std::optional<nano::vote_intent> voting_for_locked () const;
-	// Broadcast a vote for the current winner if due, final if reached quorum or already confirmed
-	void broadcast_vote_locked (std::chrono::steady_clock::time_point now);
+	// Ask for a vote for the current winner if one is due, final if reached quorum or already confirmed
+	void broadcast_vote_locked (nano::election_effects &, std::chrono::steady_clock::time_point now);
 	// Maximum lifetime by election behavior before the election expires
 	std::chrono::milliseconds time_to_live () const;
 	// Expire an unconfirmed election that outlived its time to live, returns whether this call expired it
-	bool expire_if_overdue_locked (std::chrono::steady_clock::time_point now);
+	bool expire_if_overdue_locked (nano::election_effects &, std::chrono::steady_clock::time_point now);
 	// Time the election has run for as of the given time
 	std::chrono::milliseconds duration (std::chrono::steady_clock::time_point now) const;
+
+	// Record the vote and re-tally
+	nano::vote_code vote_locked (nano::account const & representative, uint64_t timestamp, nano::block_hash const & block_hash, nano::vote_source, nano::rep_tier, nano::election_effects &, std::chrono::steady_clock::time_point now);
+	// Offer the block to the ballot and re-tally if it got in, returns whether it did; a full ballot weighs the cached tally
+	bool publish_locked (std::shared_ptr<nano::block> const & block, nano::uint128_t cached_tally, nano::election_effects &, std::chrono::steady_clock::time_point now);
+	// Advance the state machine and return the outbound actions that are due
+	nano::election_actions tick_locked (nano::election_effects &, std::chrono::steady_clock::time_point now);
+
+	// Carry out, count and log what an event asked for, with the mutex held
+	void perform (nano::election_effects const &, std::chrono::steady_clock::time_point now);
 
 private:
 	// Set once a tally shows quorum for the winner, never cleared
