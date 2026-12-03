@@ -543,7 +543,8 @@ void nano::active_elections::tick_elections (nano::unique_lock<nano::mutex> & lo
 
 	for (auto const & election : election_list)
 	{
-		auto const actions = election->tick (now);
+		// The clock is read per election, so one processed late in the batch is not judged by the time the batch started
+		auto const actions = election->tick (std::chrono::steady_clock::now ());
 
 		if (auto const & snapshot = actions.snapshot)
 		{

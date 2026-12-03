@@ -1156,3 +1156,47 @@ TEST (election, overdue_expires_on_vote)
 	ASSERT_TRUE (overdue->tick (std::chrono::steady_clock::now ()).cleanup);
 	ASSERT_TRUE (overdue->failed ());
 }
+
+/*
+ * An election that outlived its time to live expires as soon as a block reaches it, without waiting for a tick, so the block never enters its ballot.
+ * An election within its time to live admits the same block.
+ */
+TEST (election, overdue_expires_on_publish)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.network_params.election.time_to_live = 1s;
+	auto & node = *system.add_node (config);
+
+	// Two blocks competing for the same root, the first one enters the ledger and the fork only the elections
+	auto make_send = [&] () {
+		return nano::state_block_builder ()
+		.account (nano::dev::genesis_key.pub)
+		.previous (nano::dev::genesis->hash ())
+		.representative (nano::dev::genesis_key.pub)
+		.balance (nano::dev::constants.genesis_amount - 1)
+		.link (nano::keypair{}.pub)
+		.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+		.work (*system.work.generate (nano::dev::genesis->hash ()))
+		.build ();
+	};
+	auto const send = make_send ();
+	auto const fork = make_send ();
+	ASSERT_NE (send->hash (), fork->hash ());
+	ASSERT_TRUE (nano::test::process (node, { send }));
+
+	// Nothing ticks these elections: one outlives its time to live, the other starts afterwards
+	auto overdue = std::make_shared<nano::election> (node, send, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TIMELY (5s, overdue->duration () > config.network_params.election.time_to_live);
+	auto current = std::make_shared<nano::election> (node, send, nano::election_behavior::priority, /* bucket */ 0);
+
+	// The overdue election expires instead of admitting the fork
+	ASSERT_FALSE (overdue->publish (fork));
+	ASSERT_TRUE (overdue->failed ());
+	ASSERT_FALSE (overdue->contains_block (fork->hash ()));
+
+	// The election within its time to live admits the same fork
+	ASSERT_TRUE (current->publish (fork));
+	ASSERT_FALSE (current->failed ());
+	ASSERT_TRUE (current->contains_block (fork->hash ()));
+}
