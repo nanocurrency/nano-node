@@ -1,6 +1,7 @@
 #include <nano/crypto/blake2/blake2.h>
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/object_stream.hpp>
+#include <nano/lib/stats_enums.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/secure/vote.hpp>
@@ -238,4 +239,24 @@ void nano::vote::operator() (nano::object_stream & obs) const
 std::string_view nano::to_string (nano::vote_finality finality)
 {
 	return nano::enum_to_string (finality);
+}
+
+nano::stat::detail nano::to_stat_detail (nano::vote_code code)
+{
+	return nano::enum_convert<nano::stat::detail> (code);
+}
+
+std::string_view nano::to_string (nano::vote_code code)
+{
+	return nano::enum_to_string (code);
+}
+
+nano::stat::detail nano::to_stat_detail (nano::vote_source source)
+{
+	return nano::enum_convert<nano::stat::detail> (source);
+}
+
+std::string_view nano::to_string (nano::vote_source source)
+{
+	return nano::enum_to_string (source);
 }

@@ -3,9 +3,9 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/messages/fwd.hpp>
-#include <nano/node/election_status.hpp>
 #include <nano/node/fwd.hpp>
 #include <nano/node/transport/transport.hpp>
+#include <nano/secure/election_status.hpp>
 
 namespace nano
 {

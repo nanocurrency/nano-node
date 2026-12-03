@@ -5,11 +5,11 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
 #include <nano/lib/stats_enums.hpp>
-#include <nano/node/election_pacing.hpp>
-#include <nano/node/election_status.hpp>
 #include <nano/node/fwd.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/secure/election_ballot.hpp>
+#include <nano/secure/election_pacing.hpp>
+#include <nano/secure/election_status.hpp>
 
 #include <atomic>
 #include <chrono>

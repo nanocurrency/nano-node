@@ -3,8 +3,8 @@
 #include <nano/lib/fwd.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/stats_enums.hpp>
-#include <nano/node/fwd.hpp>
 #include <nano/secure/election_ballot.hpp>
+#include <nano/secure/fwd.hpp>
 
 #include <chrono>
 #include <memory>

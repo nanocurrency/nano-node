@@ -22,6 +22,29 @@ enum class vote_finality : uint8_t
 
 std::string_view to_string (vote_finality);
 
+enum class vote_code : uint8_t
+{
+	invalid, // Vote is not signed correctly
+	replay, // Vote does not have the highest timestamp, it's a replay
+	vote, // Vote has the highest timestamp
+	indeterminate, // Unknown if replay or vote
+	ignored, // Vote is valid, but got ignored (e.g. due to cooldown)
+	late, // Vote is late, the election is already confirmed and present in the recently confirmed set
+};
+
+nano::stat::detail to_stat_detail (vote_code);
+std::string_view to_string (vote_code);
+
+enum class vote_source : uint8_t
+{
+	live,
+	rebroadcast,
+	cache,
+};
+
+nano::stat::detail to_stat_detail (vote_source);
+std::string_view to_string (vote_source);
+
 /**
  * A representative's signed statement for a batch of block hashes.
  * The signature covers hash (): a fixed prefix, the hashes and the packed timestamp, so the same content signed by two representatives shares a hash () and differs only in full_hash ().

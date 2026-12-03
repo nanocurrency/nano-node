@@ -5,13 +5,13 @@
 #include <nano/lib/tomlconfig.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/node/active_elections.hpp>
-#include <nano/node/election_behavior.hpp>
 #include <nano/node/monitor.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/online_reps.hpp>
 #include <nano/node/repcrawler.hpp>
 #include <nano/node/transport/tcp_listener.hpp>
+#include <nano/secure/election_behavior.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/store/ledger_store.hpp>
 

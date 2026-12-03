@@ -9,6 +9,12 @@ add_library(
   common.cpp
   election_ballot.hpp
   election_ballot.cpp
+  election_behavior.hpp
+  election_behavior.cpp
+  election_pacing.hpp
+  election_pacing.cpp
+  election_status.hpp
+  election_status.cpp
   endpoint_key.hpp
   endpoint_key.cpp
   fwd.hpp

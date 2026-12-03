@@ -27,7 +27,6 @@
 #include <nano/node/daemonconfig.hpp>
 #include <nano/node/distributed_work_factory.hpp>
 #include <nano/node/election.hpp>
-#include <nano/node/election_status.hpp>
 #include <nano/node/endpoint.hpp>
 #include <nano/node/epoch_upgrader.hpp>
 #include <nano/node/fork_cache.hpp>
@@ -70,6 +69,7 @@
 #include <nano/node/vote_solicitor.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/node/websocket.hpp>
+#include <nano/secure/election_status.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/secure/ledger_set_cemented.hpp>

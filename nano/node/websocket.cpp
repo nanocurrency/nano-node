@@ -7,7 +7,6 @@
 #include <nano/lib/logging.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/messages/telemetry.hpp>
-#include <nano/node/election_status.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/node_observers.hpp>
 #include <nano/node/transport/channel.hpp>
@@ -15,6 +14,7 @@
 #include <nano/node/vote_router.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/node/websocket.hpp>
+#include <nano/secure/election_status.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
 

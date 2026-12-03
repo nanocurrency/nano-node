@@ -16,7 +16,6 @@ class active_elections_config;
 class backlog_scan;
 class backlog_scan_config;
 class bandwidth_limiter;
-struct block_confirmation_info;
 class block_context;
 class block_processor;
 class block_processor_config;
@@ -33,9 +32,7 @@ class cementing_set;
 class cementing_set_config;
 class distributed_work_factory;
 class election;
-class election_pacing;
 struct election_snapshot;
-struct election_status;
 class epoch_upgrader;
 class fork_cache;
 class fork_cache_config;
@@ -95,11 +92,7 @@ class voting_policy;
 class websocket_server;
 
 enum class block_source;
-enum class confirmation_type;
-enum class election_behavior;
 enum class election_state;
-enum class vote_code : uint8_t;
-enum class vote_source : uint8_t;
 }
 
 namespace nano::bootstrap

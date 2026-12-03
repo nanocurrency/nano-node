@@ -2,8 +2,8 @@
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/object_stream.hpp>
 #include <nano/lib/timer.hpp>
-#include <nano/node/election_behavior.hpp>
-#include <nano/node/election_status.hpp>
+#include <nano/secure/election_behavior.hpp>
+#include <nano/secure/election_status.hpp>
 
 /*
  * confirmation_type
