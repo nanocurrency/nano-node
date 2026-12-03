@@ -290,13 +290,19 @@ void wallet_store::entry_put_raw (nano::store::write_transaction const & transac
 	backend.entry_put (transaction_a, handle, pub_a, entry_a);
 }
 
-void wallet_store::entry_put_signing (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub, nano::wallet::wallet_value const & entry)
+auto wallet_store::entry_put_signing (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub, nano::wallet::wallet_value const & entry) -> put_outcome
 {
-	// An entry that already signs keeps its derivation type and cached work, a watch-only or unusable one is replaced
 	auto const existing = fetch (transaction, cipher, pub);
-	if (!existing)
+	if (existing)
 	{
+		// An entry that already signs keeps its derivation type and cached work
+		return put_outcome::kept;
+	}
+	else
+	{
+		// A missing, watch-only or unusable entry is replaced
 		entry_put_raw (transaction, pub, entry);
+		return put_outcome::written;
 	}
 }
 
@@ -572,37 +578,31 @@ nano::public_key wallet_store::deterministic_insert (nano::store::write_transact
 {
 	release_assert (cipher.issuer == this);
 	auto index (deterministic_index_get (transaction));
-	auto prv = deterministic_key (transaction, cipher, index);
-	nano::public_key result (nano::pub_key (prv));
 	// Accounts at or above the cursor that already sign are skipped, a watch-only or unusable entry gets its seed key instead
-	while (fetch (transaction, cipher, result))
+	auto inserted = deterministic_insert (transaction, cipher, index);
+	while (inserted.outcome == put_outcome::kept)
 	{
 		++index;
-		prv = deterministic_key (transaction, cipher, index);
-		result = nano::pub_key (prv);
+		inserted = deterministic_insert (transaction, cipher, index);
 	}
-	entry_put_raw (transaction, result, make_deterministic_entry (index));
-	++index;
-	deterministic_index_set (transaction, index);
-	return result;
+	deterministic_index_set (transaction, index + 1);
+	return inserted.account;
 }
 
 // Random access counterpart of the allocating overload above: the cursor stays put, otherwise inserting a high index would strand every account below it
-nano::public_key wallet_store::deterministic_insert (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t const index)
+auto wallet_store::deterministic_insert (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t const index) -> deterministic_insert_result
 {
 	release_assert (cipher.issuer == this);
-	auto prv = deterministic_key (transaction, cipher, index);
-	nano::public_key result (nano::pub_key (prv));
-	entry_put_raw (transaction, result, make_deterministic_entry (index));
-	return result;
+	auto const account = nano::pub_key (deterministic_key (transaction, cipher, index));
+	auto const entry_outcome = entry_put_signing (transaction, cipher, account, make_deterministic_entry (index));
+	return { account, entry_outcome };
 }
 
 nano::public_key wallet_store::deterministic_restore (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index)
 {
-	auto const account = nano::pub_key (deterministic_key (transaction, cipher, index));
-	entry_put_signing (transaction, cipher, account, make_deterministic_entry (index));
+	auto const inserted = deterministic_insert (transaction, cipher, index);
 	deterministic_index_set (transaction, index + 1);
-	return account;
+	return inserted.account;
 }
 
 nano::raw_key wallet_store::deterministic_key (nano::store::transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index) const
@@ -830,16 +830,23 @@ nano::public_key wallet::deterministic_insert_impl (nano::store::write_transacti
 
 nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index, bool generate_work)
 {
-	auto key = store.deterministic_insert (transaction, cipher, index);
+	auto const inserted = store.deterministic_insert (transaction, cipher, index);
 
-	logger.info (nano::log::type::wallet, "Deterministically inserted new account: {} with index: {}", key.to_account (), index);
+	if (inserted.outcome == wallet_store::put_outcome::written)
+	{
+		logger.info (nano::log::type::wallet, "Deterministically inserted new account: {} with index: {}", inserted.account.to_account (), index);
+	}
+	else
+	{
+		logger.info (nano::log::type::wallet, "Account already in wallet: {} with index: {}", inserted.account.to_account (), index);
+	}
 
 	if (generate_work)
 	{
-		work_ensure (key);
+		work_ensure (inserted.account);
 	}
 
-	return key;
+	return inserted.account;
 }
 
 bool wallet::register_representative (nano::account const & account)
