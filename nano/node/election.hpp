@@ -62,8 +62,6 @@ class election final : public std::enable_shared_from_this<election>
 
 private:
 	// Callbacks
-	std::function<void (std::shared_ptr<nano::block> const &)> confirmation_action;
-	std::function<void (nano::account const &)> vote_action;
 	std::function<void (nano::qualified_root const &)> update_action;
 
 private: // State management
@@ -123,8 +121,6 @@ public: // Interface
 	std::shared_ptr<nano::block> const & block,
 	nano::election_behavior behavior,
 	nano::bucket_index bucket = 0,
-	std::function<void (std::shared_ptr<nano::block> const &)> confirmation_action = nullptr,
-	std::function<void (nano::account const &)> vote_action = nullptr,
 	std::function<void (nano::qualified_root const &)> update_action = nullptr);
 
 	std::shared_ptr<nano::block> find (nano::block_hash const &) const;

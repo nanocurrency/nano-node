@@ -208,16 +208,17 @@ TEST (vote_router, vote_during_election_start)
 	nano::block_hash const starting{ 2 };
 	auto started = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
 
-	// Runs while the router votes on the routed hash, after it found no route for the other hash and before it caches the vote
-	auto start_election = [&] (nano::account const &) {
+	// Runs after the router found no route for the starting hash and before it caches the vote
+	node.vote_cache.insert_action = [&] () {
 		ASSERT_TRUE (node.vote_router.connect (starting, started));
 		ASSERT_TRUE (node.vote_cache.find (starting).empty ());
 	};
-	auto voting = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0, nullptr, start_election);
+	auto voting = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
 	ASSERT_TRUE (node.vote_router.connect (routed, voting));
 
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ routed, starting }, 1);
 	auto results = node.vote_router.vote (vote);
+	node.vote_cache.insert_action = nullptr;
 	ASSERT_EQ (nano::vote_code::vote, results.at (routed));
 	ASSERT_EQ (nano::vote_code::vote, results.at (starting));
 	ASSERT_EQ (1, matched);
@@ -240,17 +241,15 @@ TEST (vote_router, vote_during_election_start_observes_representative)
 	flags.disable_rep_crawler = true;
 	auto & node = *system.add_node (flags);
 	nano::block_hash const starting{ 1 };
+	auto started = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
+
+	// The node observes the representative on the same announcement and registered first, so its weight is online before the election gets the vote
 	std::size_t matched{ 0 };
-	std::size_t counted{ 0 };
 	node.vote_router.vote_matched.add ([&] (auto const &) {
 		++matched;
-	});
-	auto check_observed = [&] (nano::account const &) {
-		++counted;
-		EXPECT_EQ (1, matched);
 		EXPECT_GT (node.online_reps.online (), 0);
-	};
-	auto started = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0, nullptr, check_observed);
+		EXPECT_TRUE (started->votes ().empty ());
+	});
 
 	// The cache runs the action after the first lookup, before the vote is stored
 	node.vote_cache.insert_action = [&] () {
@@ -266,7 +265,7 @@ TEST (vote_router, vote_during_election_start_observes_representative)
 
 	ASSERT_EQ (nano::vote_code::vote, results.at (starting));
 	ASSERT_EQ (1, matched);
-	ASSERT_EQ (1, counted);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::election, nano::stat::detail::vote));
 	ASSERT_EQ (starting, started->votes ().at (nano::dev::genesis_key.pub).hash);
 }
 
@@ -283,15 +282,16 @@ TEST (vote_router, vote_during_election_start_already_delivered)
 	auto started = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ routed, starting }, 1);
 
-	// Runs while the router votes on the routed hash, the starting election gets the vote the way a vote cache read delivers it
-	auto start_election = [&] (nano::account const &) {
+	// Runs before the router looks again, the starting election gets the vote the way a vote cache read delivers it
+	node.vote_cache.insert_action = [&] () {
 		ASSERT_TRUE (node.vote_router.connect (starting, started));
 		ASSERT_EQ (nano::vote_code::vote, started->vote (vote->account, vote->timestamp (), starting, nano::vote_source::cache));
 	};
-	auto voting = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0, nullptr, start_election);
+	auto voting = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
 	ASSERT_TRUE (node.vote_router.connect (routed, voting));
 
 	auto results = node.vote_router.vote (vote);
+	node.vote_cache.insert_action = nullptr;
 	ASSERT_EQ (nano::vote_code::vote, results.at (routed));
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (starting));
 	ASSERT_EQ (1, started->votes ().count (nano::dev::genesis_key.pub));

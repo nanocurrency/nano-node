@@ -24,9 +24,7 @@ using namespace std::chrono;
  * election
  */
 
-nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> const & block_a, nano::election_behavior election_behavior_a, nano::bucket_index bucket_a, std::function<void (std::shared_ptr<nano::block> const &)> confirmation_action_a, std::function<void (nano::account const &)> vote_action_a, std::function<void (nano::qualified_root const &)> update_action_a) :
-	confirmation_action (std::move (confirmation_action_a)),
-	vote_action (std::move (vote_action_a)),
+nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> const & block_a, nano::election_behavior election_behavior_a, nano::bucket_index bucket_a, std::function<void (nano::qualified_root const &)> update_action_a) :
 	update_action (std::move (update_action_a)),
 	node (node_a),
 	pacing{ node_a.config.network_params.election },
@@ -92,13 +90,6 @@ void nano::election::confirm_once (nano::unique_lock<nano::mutex> & lock)
 	{
 		node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
 			update_action_l (qualified_root_l);
-		});
-	}
-
-	if (confirmation_action)
-	{
-		node.election_workers.post ([status_l, confirmation_action_l = confirmation_action] () {
-			confirmation_action_l (status_l.winner);
 		});
 	}
 }
@@ -563,12 +554,6 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 	nano::vote::is_final_timestamp (timestamp),
 	to_string (tier),
 	to_string (source));
-
-	// Runs for every counted vote, before the tally is evaluated
-	if (vote_action)
-	{
-		vote_action (representative);
-	}
 
 	// Re-evaluate quorum with the newly recorded vote
 	confirm_if_quorum (lock);
