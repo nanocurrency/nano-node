@@ -7,7 +7,7 @@
 #include <nano/lib/threading.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/lib/work_version.hpp>
-#include <nano/node/xorshift.hpp>
+#include <nano/lib/xorshift.hpp>
 
 #include <future>
 

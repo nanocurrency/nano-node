@@ -251,8 +251,7 @@ add_library(
   websocketconfig.hpp
   websocketconfig.cpp
   websocket_stream.hpp
-  websocket_stream.cpp
-  xorshift.hpp)
+  websocket_stream.cpp)
 
 target_link_libraries(
   node
