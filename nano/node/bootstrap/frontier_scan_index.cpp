@@ -77,6 +77,13 @@ bool frontier_scan_index::process (nano::account start, std::deque<std::pair<nan
 	release_assert (it != heads_by_start.begin ());
 	it = std::prev (it);
 
+	// A reply to a cursor the head has moved past since the request went out belongs to no page it still collects
+	if (it->next != start)
+	{
+		stats.inc (nano::stat::type::bootstrap_frontier_scan, nano::stat::detail::stale);
+		return false;
+	}
+
 	bool done = false;
 	heads_by_start.modify (it, [this, &response, &done] (frontier_head & entry) {
 		entry.completed += 1;

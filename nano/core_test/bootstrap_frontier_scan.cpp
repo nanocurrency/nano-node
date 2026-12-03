@@ -232,11 +232,83 @@ TEST (bootstrap_frontier_scan, empty_responses)
 	ASSERT_TRUE (frontier_scan.process (start, response));
 	ASSERT_EQ (frontier_scan.next (), start.number () + 1);
 
-	// However, after receiving enough empty responses, head should wrap around to the start
-	ASSERT_FALSE (frontier_scan.process (start, empty_response));
-	ASSERT_FALSE (frontier_scan.process (start, empty_response));
-	ASSERT_FALSE (frontier_scan.process (start, empty_response));
-	ASSERT_EQ (frontier_scan.next (), start.number () + 1);
-	ASSERT_TRUE (frontier_scan.process (start, empty_response));
+	// However, after receiving enough empty responses to its new cursor, head should wrap around to the start
+	nano::account const second{ start.number () + 1 };
+	ASSERT_FALSE (frontier_scan.process (second, empty_response));
+	ASSERT_FALSE (frontier_scan.process (second, empty_response));
+	ASSERT_FALSE (frontier_scan.process (second, empty_response));
+	ASSERT_EQ (frontier_scan.next (), second);
+	ASSERT_TRUE (frontier_scan.process (second, empty_response));
 	ASSERT_EQ (frontier_scan.next (), start); // Wraps around
+}
+
+/*
+ * A reply to a cursor its head has already moved past counts toward no page, so the next page still collects consideration_count replies to its own cursor.
+ * Such a reply comes from a request that was picked before the head advanced and answered after it.
+ */
+TEST (bootstrap_frontier_scan, stale_reply_not_counted)
+{
+	nano::frontier_scan_config config;
+	config.head_parallelism = 1;
+	config.consideration_count = 2;
+	test_context ctx{ config };
+	auto & frontier_scan = ctx.frontier_scan;
+
+	// Two requests go out for the first page
+	auto const first = frontier_scan.next ();
+	ASSERT_EQ (first, frontier_scan.next ());
+
+	// Both replies arrive and the head advances to the last account they reported
+	std::deque<std::pair<nano::account, nano::block_hash>> const first_reply{ { nano::account{ 2 }, nano::block_hash{ 1 } }, { nano::account{ 3 }, nano::block_hash{ 2 } } };
+	ASSERT_FALSE (frontier_scan.process (first, first_reply));
+	ASSERT_TRUE (frontier_scan.process (first, first_reply));
+	auto const second = frontier_scan.next ();
+	ASSERT_EQ (nano::account{ 3 }, second);
+
+	// A late reply to the first cursor arrives
+	std::deque<std::pair<nano::account, nano::block_hash>> const late_reply{ { nano::account{ 2 }, nano::block_hash{ 1 } }, { nano::account{ 3 }, nano::block_hash{ 2 } }, { nano::account{ 4 }, nano::block_hash{ 3 } } };
+	ASSERT_FALSE (frontier_scan.process (first, late_reply));
+
+	// The second page still needs two replies to its own cursor before it advances
+	std::deque<std::pair<nano::account, nano::block_hash>> const second_reply{ { nano::account{ 4 }, nano::block_hash{ 3 } }, { nano::account{ 5 }, nano::block_hash{ 4 } } };
+	ASSERT_FALSE (frontier_scan.process (second, second_reply));
+	ASSERT_TRUE (frontier_scan.process (second, second_reply));
+	ASSERT_EQ (nano::account{ 5 }, frontier_scan.next ());
+
+	// The late reply was counted as stale
+	ASSERT_EQ (1, ctx.stats.count (nano::stat::type::bootstrap_frontier_scan, nano::stat::detail::stale));
+}
+
+/*
+ * A reply to the last page of a sweep that arrives after its head wrapped around to the start of the range leaves the head at the start.
+ * Its accounts lie at the far end of the range, so taking them as candidates of the first page would skip the whole range on this sweep.
+ */
+TEST (bootstrap_frontier_scan, stale_reply_after_wrap_around)
+{
+	nano::frontier_scan_config config;
+	config.head_parallelism = 1;
+	config.consideration_count = 1;
+	test_context ctx{ config };
+	auto & frontier_scan = ctx.frontier_scan;
+
+	// The first page reports an account near the end of the range, which becomes the next cursor
+	auto const first = frontier_scan.next ();
+	nano::account const far{ "F000000000000000000000000000000000000000000000000000000000000000" };
+	std::deque<std::pair<nano::account, nano::block_hash>> const first_reply{ { far, nano::block_hash{ 1 } } };
+	ASSERT_TRUE (frontier_scan.process (first, first_reply));
+	ASSERT_EQ (far, frontier_scan.next ());
+
+	// One reply to the last page reaches the end of the range and the head wraps around to the start
+	std::deque<std::pair<nano::account, nano::block_hash>> const end_reply{ { nano::account{ std::numeric_limits<nano::uint256_t>::max () }, nano::block_hash{ 2 } } };
+	ASSERT_TRUE (frontier_scan.process (far, end_reply));
+	ASSERT_EQ (first, frontier_scan.next ());
+
+	// Another reply to the last page arrives late and is ignored
+	std::deque<std::pair<nano::account, nano::block_hash>> const late_reply{ { nano::account{ far.number () + 1 }, nano::block_hash{ 3 } }, { nano::account{ far.number () + 2 }, nano::block_hash{ 4 } } };
+	ASSERT_FALSE (frontier_scan.process (far, late_reply));
+
+	// The first page of the new sweep advances only as far as its own reply reports
+	std::deque<std::pair<nano::account, nano::block_hash>> const restart_reply{ { nano::account{ 2 }, nano::block_hash{ 5 } }, { nano::account{ 3 }, nano::block_hash{ 6 } } };
+	ASSERT_TRUE (frontier_scan.process (first, restart_reply));
+	ASSERT_EQ (nano::account{ 3 }, frontier_scan.next ());
 }
