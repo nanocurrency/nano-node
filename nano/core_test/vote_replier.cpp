@@ -72,7 +72,9 @@ TEST (vote_replier, unknown_block)
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
 	config.enable_voting = true;
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
 	auto channel = nano::test::test_channel (node);
@@ -99,7 +101,9 @@ TEST (vote_replier, block_not_eligible)
 	config.backlog_scan->enable = false;
 	config.hinted_scheduler->enable = false;
 	config.optimistic_scheduler->enable = false;
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
 	// Create a block but don't confirm it - voting policy will reject
@@ -289,7 +293,9 @@ TEST (vote_replier, integration_confirm_req)
 	config.backlog_scan->enable = false;
 	config.hinted_scheduler->enable = false;
 	config.optimistic_scheduler->enable = false;
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	node.wallets.refresh_reps ();
 
@@ -525,7 +531,9 @@ TEST (vote_replier, cemented_no_spacing)
 TEST (vote_replier, multiple_representatives)
 {
 	nano::test::system system;
-	auto & node = *system.add_node ();
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (flags);
 	auto & wallet = *system.wallet (0);
 
 	// Set up two representatives with voting weight
@@ -589,7 +597,9 @@ TEST (vote_replier, channel_full_deferred)
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
 	config.enable_voting = true;
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	node.wallets.refresh_reps ();
 
@@ -626,7 +636,9 @@ TEST (vote_replier, channel_dead_discarded)
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
 	config.enable_voting = true;
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	node.wallets.refresh_reps ();
 
@@ -658,7 +670,9 @@ TEST (vote_replier, overfill_evicts_oldest)
 	nano::node_config config = system.default_config ();
 	config.enable_voting = true;
 	config.vote_replier->channel_limit = 2;
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	node.wallets.refresh_reps ();
 
