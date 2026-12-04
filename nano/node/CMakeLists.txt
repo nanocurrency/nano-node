@@ -87,12 +87,7 @@ add_library(
   distributed_work_factory.cpp
   election.hpp
   election.cpp
-  election_behavior.hpp
   election_insertion_result.hpp
-  election_pacing.hpp
-  election_pacing.cpp
-  election_status.hpp
-  election_status.cpp
   endpoint.cpp
   endpoint.hpp
   endpoint_templ.hpp
@@ -251,8 +246,7 @@ add_library(
   websocketconfig.hpp
   websocketconfig.cpp
   websocket_stream.hpp
-  websocket_stream.cpp
-  xorshift.hpp)
+  websocket_stream.cpp)
 
 target_link_libraries(
   node

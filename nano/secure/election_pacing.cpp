@@ -1,4 +1,4 @@
-#include <nano/node/election_pacing.hpp>
+#include <nano/secure/election_pacing.hpp>
 
 #include <algorithm>
 

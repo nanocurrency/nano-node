@@ -3,8 +3,8 @@
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
-#include <nano/node/election_status.hpp>
 #include <nano/secure/common.hpp>
+#include <nano/secure/election_status.hpp>
 
 #include <boost/multi_index/hashed_index.hpp>
 #include <boost/multi_index/member.hpp>

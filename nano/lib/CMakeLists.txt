@@ -158,7 +158,8 @@ add_library(
   walletconfig.cpp
   work.hpp
   work.cpp
-  work_version.hpp)
+  work_version.hpp
+  xorshift.hpp)
 
 if(APPLE)
   set_source_files_properties(plat/darwin/working.mm

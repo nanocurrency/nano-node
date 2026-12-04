@@ -6,8 +6,11 @@
 namespace nano
 {
 class account_info;
+struct block_confirmation_info;
 class election_ballot;
 struct election_constants;
+class election_pacing;
+struct election_status;
 class ledger;
 class ledger_cache;
 class ledger_constants;
@@ -19,7 +22,11 @@ class vote_permit;
 class voting_policy;
 
 enum class block_status;
+enum class confirmation_type;
+enum class election_behavior;
+enum class vote_code : uint8_t;
 enum class vote_finality : uint8_t;
+enum class vote_source : uint8_t;
 enum class vote_type;
 }
 

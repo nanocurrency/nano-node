@@ -1,4 +1,3 @@
-#include <nano/lib/enum_util.hpp>
 #include <nano/lib/thread_roles.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/node/active_elections.hpp>
@@ -338,28 +337,4 @@ void nano::vote_router::run ()
 		}
 		condition.wait_for (lock, 15s, [&] () { return stopped; });
 	}
-}
-
-/*
- *
- */
-
-nano::stat::detail nano::to_stat_detail (nano::vote_code code)
-{
-	return nano::enum_convert<nano::stat::detail> (code);
-}
-
-std::string_view nano::to_string (nano::vote_code code)
-{
-	return nano::enum_to_string (code);
-}
-
-nano::stat::detail nano::to_stat_detail (nano::vote_source source)
-{
-	return nano::enum_convert<nano::stat::detail> (source);
-}
-
-std::string_view nano::to_string (nano::vote_source source)
-{
-	return nano::enum_to_string (source);
 }

@@ -1,6 +1,6 @@
 #include <nano/node/active_elections_index.hpp>
 #include <nano/node/election.hpp>
-#include <nano/node/election_behavior.hpp>
+#include <nano/secure/election_behavior.hpp>
 #include <nano/test_common/chains.hpp>
 #include <nano/test_common/random.hpp>
 #include <nano/test_common/system.hpp>

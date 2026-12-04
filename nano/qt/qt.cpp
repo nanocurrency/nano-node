@@ -5,7 +5,6 @@
 #include <nano/lib/stats_sinks.hpp>
 #include <nano/lib/thread_pool.hpp>
 #include <nano/lib/version.hpp>
-#include <nano/node/election_status.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
@@ -14,6 +13,7 @@
 #include <nano/node/wallet.hpp>
 #include <nano/qt/qt.hpp>
 #include <nano/secure/election_ballot.hpp>
+#include <nano/secure/election_status.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/store/ledger/account.hpp>

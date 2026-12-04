@@ -3,8 +3,8 @@
 #include <nano/lib/config.hpp>
 #include <nano/lib/constants.hpp>
 #include <nano/lib/locks.hpp>
+#include <nano/lib/xorshift.hpp>
 #include <nano/node/openclconfig.hpp>
-#include <nano/node/xorshift.hpp>
 
 #include <atomic>
 #include <mutex>

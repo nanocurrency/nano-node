@@ -1,5 +1,5 @@
 #include <nano/lib/constants.hpp>
-#include <nano/node/election_pacing.hpp>
+#include <nano/secure/election_pacing.hpp>
 #include <nano/secure/network_params.hpp>
 
 #include <gtest/gtest.h>
