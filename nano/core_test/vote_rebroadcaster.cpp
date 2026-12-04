@@ -547,3 +547,36 @@ TEST (vote_rebroadcaster, disabled)
 	// Verify no votes were queued (rebroadcaster is disabled)
 	ASSERT_ALWAYS_EQ (250ms, 0, node.stats.count (nano::stat::type::vote_rebroadcaster, nano::stat::detail::queued));
 }
+
+/*
+ * A vote of version 2 is not rebroadcast: rebroadcasts go out as confirm_ack to any peer, and one that predates version 2 cannot read it
+ */
+TEST (vote_rebroadcaster, version_2_votes_skipped)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	config.hinted_scheduler->enable = false;
+	config.optimistic_scheduler->enable = false;
+
+	// Node without rep key in wallet - will act as rebroadcaster
+	auto & node = *system.add_node (config);
+	auto & peer_node = *system.add_node (config);
+
+	// An election for a block
+	auto block = nano::test::setup_chain (system, node, 1, nano::dev::genesis_key, false).front ();
+	ASSERT_TRUE (nano::test::start_election (system, node, block->hash ()));
+	ASSERT_NE (nano::rep_tier::none, node.rep_tiers.tier (nano::dev::genesis_key.pub));
+
+	// A version 2 vote of the principal representative reaches the election
+	auto const vote = std::make_shared<nano::vote> (nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, nano::vote::timestamp_min, 0, std::vector<nano::qualified_hash>{ { block->hash (), block->qualified_root () } }, nano::vote_version::v2);
+	node.stats.clear ();
+	node.process_active (vote);
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote_rebroadcaster, nano::stat::detail::newer_version));
+
+	// The election counts it, and nothing queues it for rebroadcast
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote, nano::stat::detail::vote));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_rebroadcaster, nano::stat::detail::queued));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_rebroadcaster, nano::stat::detail::rebroadcast));
+}
