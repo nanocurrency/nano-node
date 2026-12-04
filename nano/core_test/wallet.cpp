@@ -2084,3 +2084,28 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 	ASSERT_EQ (prv[5], wallet.fetch (transaction, cipher, pub[5]).value ());
 	ASSERT_EQ (9, wallet.work_get (transaction, pub[5]).value ());
 }
+
+/*
+ * With work precaching disabled a wallet generates work only for the block that needs it
+ * Neither inserting an account nor creating a block schedules work for the account's next block
+ */
+TEST (wallet, work_precache_disabled)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_work_precache = true;
+	auto & node = *system.add_node (flags);
+	auto wallet = system.wallet (0);
+
+	// Inserting the genesis key schedules no precache
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+	ASSERT_EQ (0, node.wallets.delayed_work->count (nano::dev::genesis_key.pub));
+
+	// A send generates its own work and schedules none for the next block
+	nano::keypair destination;
+	auto send = wallet->send_action (nano::dev::genesis_key.pub, destination.pub, 1);
+	ASSERT_NE (nullptr, send);
+	ASSERT_EQ (send->hash (), node.latest (nano::dev::genesis_key.pub));
+	ASSERT_EQ (0, node.wallets.delayed_work->count (nano::dev::genesis_key.pub));
+	ASSERT_EQ (0, wallet->get_work (nano::dev::genesis_key.pub).value ());
+}

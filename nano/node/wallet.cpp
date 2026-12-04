@@ -1397,6 +1397,11 @@ void wallet::work_ensure (nano::account const & account)
 
 void wallet::work_ensure (nano::account const & account_a, nano::root const & root_a)
 {
+	if (wallets.node.flags.disable_work_precache)
+	{
+		return;
+	}
+
 	using namespace std::chrono_literals;
 	std::chrono::seconds const precache_delay = wallets.network_params.network.is_dev_network () ? 1s : 10s;
 
