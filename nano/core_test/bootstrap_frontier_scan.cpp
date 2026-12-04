@@ -293,19 +293,19 @@ TEST (bootstrap_frontier_scan, stale_reply_after_wrap_around)
 
 	// The first page reports an account near the end of the range, which becomes the next cursor
 	auto const first = frontier_scan.next ();
-	nano::account const far{ "F000000000000000000000000000000000000000000000000000000000000000" };
-	std::deque<std::pair<nano::account, nano::block_hash>> const first_reply{ { far, nano::block_hash{ 1 } } };
+	nano::account const far_account{ "F000000000000000000000000000000000000000000000000000000000000000" };
+	std::deque<std::pair<nano::account, nano::block_hash>> const first_reply{ { far_account, nano::block_hash{ 1 } } };
 	ASSERT_TRUE (frontier_scan.process (first, first_reply));
-	ASSERT_EQ (far, frontier_scan.next ());
+	ASSERT_EQ (far_account, frontier_scan.next ());
 
 	// One reply to the last page reaches the end of the range and the head wraps around to the start
 	std::deque<std::pair<nano::account, nano::block_hash>> const end_reply{ { nano::account{ std::numeric_limits<nano::uint256_t>::max () }, nano::block_hash{ 2 } } };
-	ASSERT_TRUE (frontier_scan.process (far, end_reply));
+	ASSERT_TRUE (frontier_scan.process (far_account, end_reply));
 	ASSERT_EQ (first, frontier_scan.next ());
 
 	// Another reply to the last page arrives late and is ignored
-	std::deque<std::pair<nano::account, nano::block_hash>> const late_reply{ { nano::account{ far.number () + 1 }, nano::block_hash{ 3 } }, { nano::account{ far.number () + 2 }, nano::block_hash{ 4 } } };
-	ASSERT_FALSE (frontier_scan.process (far, late_reply));
+	std::deque<std::pair<nano::account, nano::block_hash>> const late_reply{ { nano::account{ far_account.number () + 1 }, nano::block_hash{ 3 } }, { nano::account{ far_account.number () + 2 }, nano::block_hash{ 4 } } };
+	ASSERT_FALSE (frontier_scan.process (far_account, late_reply));
 
 	// The first page of the new sweep advances only as far as its own reply reports
 	std::deque<std::pair<nano::account, nano::block_hash>> const restart_reply{ { nano::account{ 2 }, nano::block_hash{ 5 } }, { nano::account{ 3 }, nano::block_hash{ 6 } } };
