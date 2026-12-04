@@ -1107,10 +1107,10 @@ TEST (tcp_server, vote_request_messages_dropped)
 }
 
 /*
- * Realtime connections accept a vote_publish, and a node that does not process it yet drops it under its message type
+ * Realtime connections accept a vote_publish and its vote reaches the vote processor
  * A copy of it is counted as a duplicate and the connection carries on, as it does for the other flooded messages
  */
-TEST (tcp_server, vote_publish_dropped)
+TEST (tcp_server, vote_publish_received)
 {
 	nano::test::system system;
 	auto & node = *system.add_node ();
@@ -1121,15 +1121,16 @@ TEST (tcp_server, vote_publish_dropped)
 	nano::messages::vote_publish const message{ nano::dev::network_params.network, nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
 	ASSERT_TRUE (peer.send (message));
 
-	// It passes the realtime filter and reaches the dispatcher, which counts it as dropped by type; an ignored message would never get there
-	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	// It passes the realtime filter and the dispatcher hands its vote to the vote processor
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote_processor, nano::stat::detail::process));
 
 	// A copy is a duplicate, and a different vote after it still arrives over the same connection
 	ASSERT_TRUE (peer.send (message));
 	nano::messages::vote_publish const other{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
 	ASSERT_TRUE (peer.send (other));
-	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::vote_processor, nano::stat::detail::process));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
 }
 
 /*
