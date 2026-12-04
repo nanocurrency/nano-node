@@ -101,13 +101,14 @@ public:
 	std::function<void (nano::public_key const &, nano::raw_key const &)> const &)>;
 
 	/**
-	 * Sign votes for the given permits.
+	 * Sign votes of the given version for the given permits, from version 2 on with each permit's qualified root.
 	 * Permit hashes are split into votes by nano::vote::batch_hashes, keeping their order, and every representative signs each of them.
 	 * The signer provides representative key pairs via callback.
 	 * Timestamp and duration are controlled based on vote type.
 	 */
 	std::vector<std::shared_ptr<nano::vote>> sign (
 	nano::vote_type type,
+	nano::vote_version version,
 	std::vector<vote_permit> const & permits,
 	vote_signer_t const & signer,
 	nano::millis_t timestamp = nano::milliseconds_since_epoch ()) const;
