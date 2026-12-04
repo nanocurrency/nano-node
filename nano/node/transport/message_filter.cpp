@@ -37,6 +37,7 @@ bool nano::transport::message_filter::deduplicates (nano::messages::message_type
 		// Blocks and votes are flooded, so the same one arrives from many peers
 		case nano::messages::message_type::publish:
 		case nano::messages::message_type::confirm_ack:
+		case nano::messages::message_type::vote_publish:
 			return true;
 		// The rest are requests, replies to them and periodic updates, where a repeat is a message in its own right
 		case nano::messages::message_type::invalid:

@@ -14,6 +14,7 @@
 #include <nano/messages/message_header.hpp>
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/messages/telemetry.hpp>
+#include <nano/messages/vote_publish.hpp>
 #include <nano/messages/vote_relay.hpp>
 #include <nano/messages/vote_request.hpp>
 
@@ -282,6 +283,10 @@ std::size_t message_header::payload_length_bytes () const
 		{
 			return vote_ack::size (*this);
 		}
+		case message_type::vote_publish:
+		{
+			return vote_publish::size (*this);
+		}
 		case message_type::invalid:
 		case message_type::not_a_type:
 			break;
@@ -312,6 +317,7 @@ bool message_header::is_valid_message_type () const
 		case message_type::vote_relay_ack:
 		case message_type::vote_req:
 		case message_type::vote_ack:
+		case message_type::vote_publish:
 		{
 			return true;
 		}

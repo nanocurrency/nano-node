@@ -110,6 +110,7 @@ private: // Visitors
 		void vote_relay_ack (nano::messages::vote_relay_ack const &) override;
 		void vote_req (nano::messages::vote_req const &) override;
 		void vote_ack (nano::messages::vote_ack const &) override;
+		void vote_publish (nano::messages::vote_publish const &) override;
 	};
 };
 }
