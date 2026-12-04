@@ -312,6 +312,10 @@ TEST (deserialize_message_header, message_types)
 		SCOPED_TRACE (nano::messages::to_string (type));
 		nano::messages::message_header header{ network, type };
 		header.block_type_set (nano::block_type::state); // Publish derives its payload length from the block type
+		if (type == nano::messages::message_type::confirm_ack)
+		{
+			header.vote_version_set (nano::vote_version::v1); // A confirm_ack derives it from the vote version, held in the same bits
+		}
 		auto const bytes = serialize_header (header);
 
 		auto [parsed, status] = nano::deserialize_message_header (bytes, network);
@@ -987,4 +991,55 @@ TEST (deserialize_message_payload, asc_pull_blocks_random_embedded_terminator)
 	auto const & parsed = std::get<nano::messages::asc_pull_req::blocks_random_payload> (request.payload);
 	ASSERT_EQ (parsed.hashes.size (), 1);
 	ASSERT_EQ (parsed.hashes.front (), hashes.front ());
+}
+
+/*
+ * A confirm_ack whose header names a vote version this node cannot read is refused with its header, since the length of its payload follows from the version
+ * A confirm_req names the highest version its sender reads, which leaves its length alone, so its header passes whatever version it names
+ */
+TEST (deserialize_message_header, confirm_vote_version)
+{
+	auto const & network = nano::dev::network_params.network;
+	auto parse = [&network] (nano::messages::message_type type, unsigned version) {
+		nano::messages::message_header header{ network, type };
+		header.vote_version_set (static_cast<nano::vote_version> (version));
+		auto [parsed, status] = nano::deserialize_message_header (serialize_header (header), network);
+		return status;
+	};
+
+	// Version 1 passes in both
+	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_ack, 1));
+	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, 1));
+
+	// Every other value of the four bits is refused in a confirm_ack and passes in a confirm_req
+	for (unsigned version = 0; version <= 0xf; ++version)
+	{
+		if (version != 1)
+		{
+			ASSERT_EQ (nano::deserialize_message_status::invalid_header, parse (nano::messages::message_type::confirm_ack, version)) << version;
+			ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, version)) << version;
+		}
+	}
+}
+
+/*
+ * A confirm_req naming vote version 0 is malformed, since no version precedes the first, while one naming a version past those this node reads is a valid request
+ */
+TEST (deserialize_message_payload, confirm_req_vote_version)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::messages::confirm_req const confirm_req{ network, nano::test::random_hash (), nano::test::random_hash () };
+	auto const bytes = confirm_req.to_bytes ();
+
+	// Parses the payload under a header naming the given version
+	auto parse = [&] (unsigned version) {
+		auto header = confirm_req.header;
+		header.vote_version_set (static_cast<nano::vote_version> (version));
+		auto [message, status] = nano::deserialize_message_payload (payload_of (*bytes), header, network);
+		return status;
+	};
+
+	ASSERT_EQ (nano::deserialize_message_status::success, parse (1));
+	ASSERT_EQ (nano::deserialize_message_status::success, parse (0xf));
+	ASSERT_EQ (nano::deserialize_message_status::invalid_confirm_req_message, parse (0));
 }

@@ -4,6 +4,7 @@
 #include <nano/lib/fwd.hpp>
 #include <nano/lib/networks.hpp>
 #include <nano/messages/message_type.hpp>
+#include <nano/secure/fwd.hpp>
 
 #include <bitset>
 #include <cstdint>
@@ -67,11 +68,16 @@ public:
 	bool confirm_is_v2 () const;
 	void confirm_set_v2 (bool);
 
+	// Vote version of a confirm_req or confirm_ack, held where older nodes write the block type not_a_block, which reads as version 1
+	nano::vote_version vote_version () const;
+	void vote_version_set (nano::vote_version);
+
 	/** Size of the payload in bytes. For some messages, the payload size is based on header flags. */
 	std::size_t payload_length_bytes () const;
 	bool is_valid_message_type () const;
 
 	static extensions_bitset_t constexpr block_type_mask{ 0x0f00 };
+	static extensions_bitset_t constexpr vote_version_mask{ 0x0f00 };
 	static extensions_bitset_t constexpr count_mask{ 0xf000 };
 	static extensions_bitset_t constexpr count_v2_mask_left{ 0xf000 };
 	static extensions_bitset_t constexpr count_v2_mask_right{ 0x00f0 };

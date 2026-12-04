@@ -2386,3 +2386,64 @@ TEST (message, vote_relay_req_version)
 	bytes[offset] = 0;
 	ASSERT_FALSE (read (bytes));
 }
+
+/*
+ * A confirm_req names the highest vote version its sender reads where older nodes write the block type not_a_block: version 1 leaves the bytes as older nodes send them, and a request naming a later version reads back with it
+ */
+TEST (message, confirm_req_vote_version)
+{
+	// Version 1 by default, in the bits older nodes read as not_a_block
+	nano::messages::confirm_req const req{ nano::dev::network_params.network, nano::block_hash{ 1 }, nano::root{ 2 } };
+	ASSERT_EQ (nano::vote_version::v1, req.header.vote_version ());
+	ASSERT_EQ (nano::block_type::not_a_block, req.header.block_type ());
+
+	// The same request naming version 2
+	auto later = req;
+	later.header.vote_version_set (static_cast<nano::vote_version> (2));
+	auto const bytes = later.to_bytes ();
+
+	// It reads back with the version it names, equal to itself and not to the request naming version 1
+	bool error = false;
+	nano::bufferstream stream (bytes->data (), bytes->size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+	nano::messages::confirm_req const read (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_EQ (static_cast<nano::vote_version> (2), read.header.vote_version ());
+	ASSERT_TRUE (later == read);
+	ASSERT_FALSE (req == read);
+}
+
+/*
+ * A confirm_ack holds the version of its vote where older nodes write the block type not_a_block: a vote of version 1 leaves the bytes as older nodes send them, and the payload does not read under a header naming any other version
+ */
+TEST (message, confirm_ack_vote_version)
+{
+	// Version 1, in the bits older nodes read as not_a_block
+	nano::keypair key;
+	nano::messages::confirm_ack const ack{ nano::dev::network_params.network, nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } }) };
+	ASSERT_EQ (nano::vote_version::v1, ack.header.vote_version ());
+	ASSERT_EQ (nano::block_type::not_a_block, ack.header.block_type ());
+
+	// Reads the payload under a header naming the given version, returning true on error
+	auto const bytes = ack.to_bytes ();
+	auto fails = [&] (unsigned version) {
+		auto header = ack.header;
+		header.vote_version_set (static_cast<nano::vote_version> (version));
+		bool error = false;
+		nano::bufferstream stream (bytes->data () + nano::messages::message_header::size, bytes->size () - nano::messages::message_header::size);
+		nano::messages::confirm_ack const read (error, stream, header);
+		return error;
+	};
+
+	// Version 1 reads, every other value of the four bits does not
+	ASSERT_FALSE (fails (1));
+	for (unsigned version = 0; version <= 0xf; ++version)
+	{
+		if (version != 1)
+		{
+			ASSERT_TRUE (fails (version)) << version;
+		}
+	}
+}

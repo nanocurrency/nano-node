@@ -31,9 +31,8 @@ confirm_req::confirm_req (nano::network_constants const & constants, std::vector
 	debug_assert (!roots_hashes.empty ());
 	debug_assert (roots_hashes.size () <= max_hashes);
 
-	// Set `not_a_block` (1) block type for hashes + roots request
-	// This is needed to keep compatibility with previous protocol versions (<= V25.1)
-	header.block_type_set (nano::block_type::not_a_block);
+	// Version 1 is the only one this node reads, and older nodes read its bits as the block type not_a_block
+	header.vote_version_set (nano::vote_version::v1);
 
 	header.flag_set (include_non_final_flag, finality_a == nano::vote_finality::any);
 
@@ -93,7 +92,8 @@ bool confirm_req::deserialize (nano::stream & stream_a)
 			}
 		}
 
-		result = roots_hashes.empty () || (roots_hashes.size () != count);
+		// No vote version precedes the first
+		result = roots_hashes.empty () || (roots_hashes.size () != count) || header.vote_version () < nano::vote_version::v1;
 	}
 	catch (std::runtime_error const &)
 	{
@@ -108,7 +108,7 @@ bool confirm_req::operator== (confirm_req const & other_a) const
 	bool equal (false);
 	if (!roots_hashes.empty () && !other_a.roots_hashes.empty ())
 	{
-		equal = roots_hashes == other_a.roots_hashes && finality () == other_a.finality ();
+		equal = roots_hashes == other_a.roots_hashes && finality () == other_a.finality () && header.vote_version () == other_a.header.vote_version ();
 	}
 	return equal;
 }
@@ -153,6 +153,7 @@ void confirm_req::operator() (nano::object_stream & obs) const
 	message::operator() (obs); // Write common data
 
 	obs.write ("finality", finality ());
+	obs.write ("vote_version", header.vote_version ());
 
 	// Write roots as: [ { root: ##, hash: ## } ,...]
 	obs.write_range ("roots", roots_hashes, [] (auto const & root_hash, nano::object_stream & obs) {
@@ -168,7 +169,7 @@ void confirm_req::operator() (nano::object_stream & obs) const
 
 confirm_ack::confirm_ack (bool & error_a, nano::stream & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
 	message (header_a),
-	vote{ nano::make_shared<nano::vote> (error_a, stream_a, hash_count (header_a), nano::vote_version::v1) },
+	vote{ nano::make_shared<nano::vote> (error_a, stream_a, hash_count (header_a), header_a.vote_version ()) },
 	digest{ digest_a }
 {
 	if (!error_a && uniquer_a)
@@ -183,7 +184,8 @@ confirm_ack::confirm_ack (nano::network_constants const & constants, std::shared
 {
 	debug_assert (vote->hashes.size () <= nano::vote::max_hashes);
 
-	header.block_type_set (nano::block_type::not_a_block);
+	// Older nodes read the bits of version 1 as the block type not_a_block
+	header.vote_version_set (nano::vote_version::v1);
 	header.flag_set (rebroadcasted_flag, rebroadcasted_a);
 
 	if (vote->hashes.size () >= 16)
@@ -230,7 +232,7 @@ uint8_t confirm_ack::hash_count (const message_header & header)
 std::size_t confirm_ack::size (const message_header & header)
 {
 	auto const count = hash_count (header);
-	return nano::vote::body_size (count, nano::vote_version::v1);
+	return nano::vote::body_size (count, header.vote_version ());
 }
 
 bool confirm_ack::is_rebroadcasted () const
