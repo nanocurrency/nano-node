@@ -208,19 +208,18 @@ void block_processing_benchmark::run_iteration (std::deque<std::shared_ptr<nano:
 	nano::interval progress_interval;
 	while (true)
 	{
+		auto const remaining = current_blocks.lock ()->size ();
+
+		if (remaining == 0 || progress_interval.elapse (3s))
 		{
-			auto current_l = current_blocks.lock ();
-			if (current_l->empty () || progress_interval.elapse (3s))
-			{
-				fmt::print ("Blocks remaining: {:>9} (block processor: {:>9} | unchecked: {:>5})\n",
-				current_l->size (),
-				node->block_processor.size (),
-				node->unchecked.count ());
-			}
-			if (current_l->empty ())
-			{
-				break;
-			}
+			fmt::print ("Blocks remaining: {:>9} (block processor: {:>9} | unchecked: {:>5})\n",
+			remaining,
+			node->block_processor.size (),
+			node->unchecked.count ());
+		}
+		if (remaining == 0)
+		{
+			break;
 		}
 
 		std::this_thread::sleep_for (1ms);

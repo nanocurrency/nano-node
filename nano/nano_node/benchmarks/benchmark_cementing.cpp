@@ -243,19 +243,18 @@ void cementing_benchmark::run_iteration (std::deque<std::shared_ptr<nano::block>
 	nano::interval progress_interval;
 	while (true)
 	{
+		auto const remaining = pending_cementing.lock ()->size ();
+
+		if (remaining == 0 || progress_interval.elapse (3s))
 		{
-			auto pending_l = pending_cementing.lock ();
-			if (pending_l->empty () || progress_interval.elapse (3s))
-			{
-				fmt::print ("Blocks remaining: {:>9} (cementing set: {:>5} | deferred: {:>5})\n",
-				pending_l->size (),
-				node->cementing_set.size (),
-				node->cementing_set.deferred_size ());
-			}
-			if (pending_l->empty ())
-			{
-				break;
-			}
+			fmt::print ("Blocks remaining: {:>9} (cementing set: {:>5} | deferred: {:>5})\n",
+			remaining,
+			node->cementing_set.size (),
+			node->cementing_set.deferred_size ());
+		}
+		if (remaining == 0)
+		{
+			break;
 		}
 
 		std::this_thread::sleep_for (1ms);

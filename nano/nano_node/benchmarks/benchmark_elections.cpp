@@ -257,8 +257,10 @@ void elections_benchmark::run_iteration (std::deque<std::shared_ptr<nano::block>
 	// Initialize timing entries for open blocks only
 	{
 		auto now = std::chrono::steady_clock::now ();
-		auto timings_l = block_timings.lock ();
+
+		// Same lock order as the observers above
 		auto pending_cementing_l = pending_cementing.lock ();
+		auto timings_l = block_timings.lock ();
 		auto pending_confirmation_l = pending_confirmation.lock ();
 		for (auto const & open : opens)
 		{
@@ -282,23 +284,23 @@ void elections_benchmark::run_iteration (std::deque<std::shared_ptr<nano::block>
 	nano::interval progress_interval;
 	while (true)
 	{
-		{
-			auto pending_cementing_l = pending_cementing.lock ();
-			auto pending_confirmation_l = pending_confirmation.lock ();
+		// No benchmark lock is held while calling into the node, active_elections notifies election_started under its own lock
+		auto const cementing_remaining = pending_cementing.lock ()->size ();
+		auto const confirmation_remaining = pending_confirmation.lock ()->size ();
+		bool const finished = cementing_remaining == 0 && confirmation_remaining == 0;
 
-			if ((pending_cementing_l->empty () && pending_confirmation_l->empty ()) || progress_interval.elapse (3s))
-			{
-				fmt::print ("Confirming elections: {:>9} remaining | cementing: {:>9} remaining (active: {:>5} | cementing: {:>5} | deferred: {:>5})\n",
-				pending_confirmation_l->size (),
-				pending_cementing_l->size (),
-				node->active.size (),
-				node->cementing_set.size (),
-				node->cementing_set.deferred_size ());
-			}
-			if (pending_cementing_l->empty () && pending_confirmation_l->empty ())
-			{
-				break;
-			}
+		if (finished || progress_interval.elapse (3s))
+		{
+			fmt::print ("Confirming elections: {:>9} remaining | cementing: {:>9} remaining (active: {:>5} | cementing: {:>5} | deferred: {:>5})\n",
+			confirmation_remaining,
+			cementing_remaining,
+			node->active.size (),
+			node->cementing_set.size (),
+			node->cementing_set.deferred_size ());
+		}
+		if (finished)
+		{
+			break;
 		}
 
 		std::this_thread::sleep_for (1ms);

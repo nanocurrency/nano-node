@@ -255,8 +255,10 @@ void pipeline_benchmark::run_iteration (std::deque<std::shared_ptr<nano::block>>
 	// Initialize timing entries for all blocks
 	{
 		auto now = std::chrono::steady_clock::now ();
-		auto timings_l = block_timings.lock ();
+
+		// Same lock order as the observers above
 		auto pending_l = pending_cementing.lock ();
+		auto timings_l = block_timings.lock ();
 		for (auto const & block : blocks)
 		{
 			timings_l->emplace (block->hash (), block_timing{ now });
@@ -280,21 +282,21 @@ void pipeline_benchmark::run_iteration (std::deque<std::shared_ptr<nano::block>>
 	nano::interval progress_interval;
 	while (true)
 	{
+		// No benchmark lock is held while calling into the node, active_elections notifies election_started under its own lock
+		auto const remaining = pending_cementing.lock ()->size ();
+
+		if (remaining == 0 || progress_interval.elapse (3s))
 		{
-			auto pending_l = pending_cementing.lock ();
-			if (pending_l->empty () || progress_interval.elapse (3s))
-			{
-				fmt::print ("Blocks remaining: {:>9} (block processor: {:>9} | active: {:>5} | cementing: {:>5} | pool: {:>5})\n",
-				pending_l->size (),
-				node->block_processor.size (),
-				node->active.size (),
-				node->cementing_set.size (),
-				node->scheduler.priority.size ());
-			}
-			if (pending_l->empty ())
-			{
-				break;
-			}
+			fmt::print ("Blocks remaining: {:>9} (block processor: {:>9} | active: {:>5} | cementing: {:>5} | pool: {:>5})\n",
+			remaining,
+			node->block_processor.size (),
+			node->active.size (),
+			node->cementing_set.size (),
+			node->scheduler.priority.size ());
+		}
+		if (remaining == 0)
+		{
+			break;
 		}
 
 		std::this_thread::sleep_for (1ms);
