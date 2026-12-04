@@ -20,6 +20,7 @@ namespace nano::messages
  * [8 bytes] Request id (big endian)
  * [1 byte] Flags
  * - [0x01] Include non-final votes, otherwise only final votes are wanted
+ * [1 byte] Highest vote version the requester reads, at least 1; the answer carries no newer votes
  * [1 byte] Count of requested blocks, at least one
  * [N x 65 bytes] Requested blocks, each a block hash with the qualified root it sits at, see nano::qualified_hash
  *
@@ -63,6 +64,7 @@ private:
 public: // Payload
 	id_t id{ 0 };
 	uint8_t flags{ 0 };
+	nano::vote_version version{ nano::vote_version::v1 }; // Highest vote version the requester reads, the answer carries no newer votes
 	std::vector<nano::qualified_hash> roots_hashes; // Blocks whose votes are wanted, each with the qualified root it sits at
 
 public: // Logging
