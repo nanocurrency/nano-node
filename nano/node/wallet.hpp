@@ -156,6 +156,8 @@ private:
 	nano::raw_key seed_decrypt (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
 	// Writes a signing entry unless the wallet can already sign for the account, in which case its entry is kept
 	nano::wallet::wallet_store::put_outcome entry_put_signing (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub, nano::wallet::wallet_value const & entry);
+	// Warns when the entry about to be replaced holds key data that does not yield the account's key, given what fetching it returned
+	void warn_if_unusable (nano::account const & pub, nano::result<nano::raw_key> const & existing) const;
 
 private:
 	nano::wallet::wallets_backend & backend;
