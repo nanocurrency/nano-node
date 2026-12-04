@@ -8,10 +8,12 @@
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/transport/message_filter.hpp>
+#include <nano/node/transport/test_channel.hpp>
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_replier.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/vote.hpp>
+#include <nano/test_common/chains.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -336,4 +338,29 @@ TEST (message_dispatcher, vote_publish_refused)
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
 	ASSERT_FALSE (node.network.filter.contains (second));
 	ASSERT_TRUE (node.network.filter.contains (first));
+}
+
+/*
+ * The vote version a confirm_req names in its header reaches the vote replier, so a request naming version 2 is answered in version 2
+ */
+TEST (message_dispatcher, confirm_req_vote_version)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.enable_voting = true;
+	auto & node = *system.add_node (config);
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+	node.wallets.refresh_reps ();
+	auto const block = nano::test::setup_chain (system, node, 1).front ();
+
+	auto channel = nano::test::test_channel (node);
+	auto future = channel->observe<nano::messages::confirm_ack> ();
+	nano::messages::confirm_req request{ nano::dev::network_params.network, block->hash (), block->root () };
+	request.header.vote_version_set (nano::vote_version::v2);
+	node.inbound (request, channel);
+
+	ASSERT_EQ (future.wait_for (5s), std::future_status::ready);
+	auto const ack = future.get ();
+	ASSERT_EQ (nano::vote_version::v2, ack.vote->version);
+	ASSERT_EQ (nano::vote_version::v2, ack.header.vote_version ());
 }

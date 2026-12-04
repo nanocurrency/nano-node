@@ -718,3 +718,50 @@ TEST (vote_replier, overfill_evicts_oldest)
 	ASSERT_EQ (std::ranges::count (hashes (), blocks[1]->hash ()), 1);
 	ASSERT_EQ (std::ranges::count (hashes (), blocks[2]->hash ()), 1);
 }
+
+/*
+ * A request is answered in the vote version it asks for: version 2 votes for each block with its qualified root, version 1 leaves the roots out, and a request naming a version past those this node signs gets the highest it signs
+ */
+TEST (vote_replier, reply_version)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.enable_voting = true;
+	auto & node = *system.add_node (config);
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+	node.wallets.refresh_reps ();
+	auto const block = nano::test::setup_chain (system, node, 1).front ();
+
+	// Requests votes on the block up to the version, returning the vote that answers, sent in a confirm_ack naming its version
+	auto reply = [&] (nano::vote_version version) -> std::shared_ptr<nano::vote> {
+		auto channel = nano::test::test_channel (node);
+		auto future = channel->observe<nano::messages::confirm_ack> ();
+		EXPECT_TRUE (node.vote_replier.request ({ { block->hash (), block->root () } }, channel, version));
+		if (future.wait_for (5s) != std::future_status::ready)
+		{
+			return nullptr;
+		}
+		auto const ack = future.get ();
+		EXPECT_EQ (ack.vote->version, ack.header.vote_version ());
+		return ack.vote;
+	};
+
+	// Version 2 names the block's root and signs it
+	auto const second = reply (nano::vote_version::v2);
+	ASSERT_NE (nullptr, second);
+	ASSERT_EQ (nano::vote_version::v2, second->version);
+	ASSERT_EQ ((std::vector<nano::qualified_hash>{ { block->hash (), block->qualified_root () } }), second->hashes);
+	ASSERT_TRUE (second->is_final ());
+	ASSERT_FALSE (second->validate ()); // validate returns false for a valid signature
+
+	// Version 1 leaves the root out
+	auto const first = reply (nano::vote_version::v1);
+	ASSERT_NE (nullptr, first);
+	ASSERT_EQ (nano::vote_version::v1, first->version);
+	ASSERT_EQ (nano::test::unrooted ({ block->hash () }), first->hashes);
+
+	// A version this node does not sign yet is answered in the highest it signs
+	auto const later = reply (static_cast<nano::vote_version> (7));
+	ASSERT_NE (nullptr, later);
+	ASSERT_EQ (nano::vote::version_max, later->version);
+}
