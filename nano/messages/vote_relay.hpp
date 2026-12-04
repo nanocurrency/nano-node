@@ -3,6 +3,7 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/messages/fwd.hpp>
 #include <nano/messages/message.hpp>
+#include <nano/secure/common.hpp>
 #include <nano/secure/vote.hpp>
 
 #include <deque>
@@ -21,8 +22,9 @@ namespace nano::messages
  * [8 bytes] Request id (big endian)
  * [1 byte] Flags
  * - [0x01] Include non-final votes (voting nodes), otherwise only final votes are served
- * [1 byte] Count of (block hash, root) pairs
- * [N x (32 bytes (block hash) + 32 bytes (root))] Pairs of (block_hash, root)
+ * [1 byte] Highest vote version the requester reads, at least 1; the relay serves no newer votes
+ * [1 byte] Count of requested blocks
+ * [N x 65 bytes] Requested blocks, each a block hash with the qualified root it sits at, see nano::qualified_hash
  * [1 byte] Count of requested representatives
  * [M x 32 bytes] Representatives whose votes are wanted, votes from other representatives are not served
  * - An empty list means votes from any representative are wanted
@@ -39,7 +41,7 @@ public:
 
 	explicit vote_relay_req (nano::network_constants const &);
 	// An empty list of requested representatives means votes from any representative are wanted
-	vote_relay_req (nano::network_constants const &, id_t, std::vector<std::pair<nano::block_hash, nano::root>> const &, std::vector<nano::account> const & reps = {}, nano::vote_finality = nano::vote_finality::final);
+	vote_relay_req (nano::network_constants const &, id_t, std::vector<nano::qualified_hash> const &, std::vector<nano::account> const & reps = {}, nano::vote_finality = nano::vote_finality::final);
 	vote_relay_req (bool & error, nano::stream &, message_header const &);
 
 	void serialize (nano::stream &) const override;
@@ -57,6 +59,7 @@ public:
 
 	// Wire flag set when any vote is wanted, otherwise only final votes are served
 	static uint8_t constexpr flag_include_non_final = 1 << 0;
+
 	// Which votes are wanted, read from the flags
 	nano::vote_finality finality () const;
 
@@ -66,8 +69,9 @@ private:
 public: // Payload
 	id_t id{ 0 };
 	uint8_t flags{ 0 };
-	std::vector<std::pair<nano::block_hash, nano::root>> roots_hashes;
-	std::vector<nano::account> reps; // Representatives whose votes are wanted, an empty list means votes from any representative are wanted
+	nano::vote_version version{ nano::vote_version::v1 }; // Highest vote version the requester reads, the relay serves no newer votes
+	std::vector<nano::qualified_hash> roots_hashes;
+	std::vector<nano::account> reps;
 
 public: // Logging
 	void operator() (nano::object_stream &) const override;
@@ -84,8 +88,7 @@ public: // Logging
  * - [0x02] Last ack of the request, no more votes follow
  * [1 byte] Count of votes
  * - An ack without votes ends its request as well
- * [N x (1 byte (hash count) + vote)] Votes prefixed with their hash count
- * - Each vote is serialized/deserialized by the `nano::vote` class.
+ * [N x vote] Votes, each framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
  *
  * Header extensions:
  * - [0xffff] Payload length in bytes
@@ -113,9 +116,6 @@ public:
 
 	constexpr static std::size_t max_votes = 64;
 
-	// Size of a single vote on the wire, including the hash count prefix
-	static std::size_t vote_size (std::shared_ptr<nano::vote> const &);
-
 	// Maximum total payload size that fits the 16 bit length field
 	constexpr static std::size_t max_payload = std::numeric_limits<uint16_t>::max ();
 
@@ -124,15 +124,18 @@ public:
 
 	// Wire flag set on the terminator of a request the relay did not take, which tells it from an answer with no votes
 	static uint8_t constexpr flag_refused = 1 << 0;
+	// Wire flag set on the last ack of a request, no more votes follow it; an empty ack ends a request as well
+	static uint8_t constexpr flag_completed = 1 << 1;
+
 	// Whether the relay refused the request, read from the flags
 	bool refused () const;
+
 	// Terminator of a request the relay did not take
 	static vote_relay_ack refusal (nano::network_constants const &, id_t);
 
-	// Wire flag set on the last ack of a request, no more votes follow it; an empty ack ends a request as well
-	static uint8_t constexpr flag_completed = 1 << 1;
 	// Whether no more votes follow this ack, read from the flags
 	bool completed () const;
+
 	// Last ack of a request, carrying its final votes if any
 	static vote_relay_ack completion (nano::network_constants const &, id_t, std::vector<std::shared_ptr<nano::vote>> const &);
 

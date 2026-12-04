@@ -16,7 +16,9 @@
 #include <nano/messages/publish.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/messages/uniquers.hpp>
+#include <nano/messages/vote_publish.hpp>
 #include <nano/messages/vote_relay.hpp>
+#include <nano/messages/vote_request.hpp>
 
 namespace
 {
@@ -63,6 +65,11 @@ auto nano::deserialize_message_header (nano::buffer_view buffer, nano::network_c
 	}
 	// The payload length of a publish follows from its block type, so a type without a block leaves the length undefined
 	if (header.type == nano::messages::message_type::publish && !is_block (header.block_type ()))
+	{
+		return { std::nullopt, deserialize_message_status::invalid_header };
+	}
+	// The payload length of a confirm_ack follows from its vote version, so a version this node cannot read leaves the length undefined
+	if (header.type == nano::messages::message_type::confirm_ack && header.vote_version () != nano::vote_version::v1)
 	{
 		return { std::nullopt, deserialize_message_status::invalid_header };
 	}
@@ -240,6 +247,39 @@ nano::vote_uniquer * vote_uniquer)
 				return { std::move (message), deserialize_message_status::success };
 			}
 			return { nullptr, deserialize_message_status::invalid_vote_relay_ack_message };
+		}
+		break;
+		case nano::messages::message_type::vote_req:
+		{
+			bool error = false;
+			auto message = std::make_unique<nano::messages::vote_req> (error, stream, header);
+			if (!error) // Intentionally not checking at_end here for forward compatibility
+			{
+				return { std::move (message), deserialize_message_status::success };
+			}
+			return { nullptr, deserialize_message_status::invalid_vote_req_message };
+		}
+		break;
+		case nano::messages::message_type::vote_ack:
+		{
+			bool error = false;
+			auto message = std::make_unique<nano::messages::vote_ack> (error, stream, header, vote_uniquer);
+			if (!error) // Intentionally not checking at_end here for forward compatibility
+			{
+				return { std::move (message), deserialize_message_status::success };
+			}
+			return { nullptr, deserialize_message_status::invalid_vote_ack_message };
+		}
+		break;
+		case nano::messages::message_type::vote_publish:
+		{
+			bool error = false;
+			auto message = std::make_unique<nano::messages::vote_publish> (error, stream, header, digest, vote_uniquer);
+			if (!error) // Intentionally not checking at_end here for forward compatibility
+			{
+				return { std::move (message), deserialize_message_status::success };
+			}
+			return { nullptr, deserialize_message_status::invalid_vote_publish_message };
 		}
 		break;
 		case nano::messages::message_type::invalid:

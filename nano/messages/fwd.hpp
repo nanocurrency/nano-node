@@ -29,6 +29,9 @@ class asc_pull_req;
 class asc_pull_ack;
 class vote_relay_req;
 class vote_relay_ack;
+class vote_req;
+class vote_ack;
+class vote_publish;
 }
 
 namespace nano
