@@ -302,6 +302,12 @@ auto wallet_store::entry_put_signing (nano::store::write_transaction const & tra
 	}
 	else
 	{
+		// A missing or watch-only entry reads as not found, any other failure means stored key data that does not yield the account's key
+		if (existing.error () != nano::error_common::account_not_found_wallet)
+		{
+			logger.warn (nano::log::type::wallet, "Replacing unusable key data for account: {}", pub.to_account ());
+		}
+
 		// A missing, watch-only or unusable entry is replaced
 		entry_put_raw (transaction, pub, entry);
 		return put_outcome::written;
