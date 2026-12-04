@@ -36,6 +36,16 @@ bool vote_publish::rebroadcasted () const
 	return (flags & flag_rebroadcasted) != 0;
 }
 
+std::optional<nano::vote_body_view> vote_publish::vote_body (std::span<uint8_t const> payload)
+{
+	// The vote's frame follows the flags
+	if (payload.size () < sizeof (flags))
+	{
+		return std::nullopt;
+	}
+	return nano::vote::framed_body (payload.subspan (sizeof (flags)));
+}
+
 void vote_publish::visit (message_visitor & visitor) const
 {
 	visitor.vote_publish (*this);

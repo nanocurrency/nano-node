@@ -24,7 +24,7 @@ public:
 	// Whether messages of this type go through the filter: blocks and votes do, and none does once deduplication is turned off
 	bool deduplicates (nano::messages::message_type) const;
 
-	// Digest of a message's payload, read the way its header says
+	// Digest of a message's payload, read the way its header says; a vote_publish's digest covers the body of its vote alone
 	nano::filter_digest hash (nano::messages::message_header const &, std::span<uint8_t const> payload) const;
 
 	// Digest of the publish that carries the block
@@ -45,6 +45,12 @@ public:
 
 	// Advances the epoch by `epochs`, which must be positive. Returns true when the epoch bits the entries keep have wrapped, which is when the caller clears the filter
 	bool advance (uint64_t epochs = 1);
+
+private:
+	// Domain of a payload digested as a whole: the message type and, for a publish, the block type, which together decide how the bytes are read
+	static uint64_t payload_domain (nano::messages::message_type, nano::block_type);
+	// Domain of a vote body: the type of the message that carries it and the version that decides how its bytes are read
+	static uint64_t vote_domain (nano::messages::message_type, nano::vote_version);
 
 private: // Dependencies
 	nano::network_config const & config;
