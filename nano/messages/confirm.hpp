@@ -22,8 +22,8 @@ namespace nano::messages
  *
  * Header extensions:
  * - [0xf000] Count (for V1 protocol)
- * - [0x0f00] Block type
- *   - Not used anymore (V25.1+), but still present and set to `not_a_block = 0x1` for backwards compatibility
+ * - [0x0f00] Highest vote version the requester reads, at least 1
+ *   - Older nodes write the block type `not_a_block = 0x1` here, which reads as version 1, and ignore it when they reply
  * - [0xf000 (high), 0x00f0 (low)] Count V2 (for V2 protocol)
  * - [0x0001] Confirm V2 flag
  * - [0x0002] Reserved for V3+ versioning
@@ -76,8 +76,8 @@ public: // Logging
  *
  * Header extensions:
  * - [0xf000] Count (for V1 protocol)
- * - [0x0f00] Block type
- *   - Not used anymore (V25.1+), but still present and set to `not_a_block = 0x1` for backwards compatibility
+ * - [0x0f00] Version of the vote, which decides the length of its body; a version this node cannot read is refused with the header
+ *   - Older nodes write the block type `not_a_block = 0x1` here, which reads as version 1
  * - [0xf000 (high), 0x00f0 (low)] Count V2 masks (for V2 protocol)
  * - [0x0001] Confirm V2 flag
  * - [0x0002] Reserved for V3+ versioning

@@ -67,6 +67,11 @@ auto nano::deserialize_message_header (nano::buffer_view buffer, nano::network_c
 	{
 		return { std::nullopt, deserialize_message_status::invalid_header };
 	}
+	// The payload length of a confirm_ack follows from its vote version, so a version this node cannot read leaves the length undefined
+	if (header.type == nano::messages::message_type::confirm_ack && header.vote_version () != nano::vote_version::v1)
+	{
+		return { std::nullopt, deserialize_message_status::invalid_header };
+	}
 	return { header, deserialize_message_status::success };
 }
 
