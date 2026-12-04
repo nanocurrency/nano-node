@@ -22,6 +22,7 @@ namespace nano::messages
  * [8 bytes] Request id (big endian)
  * [1 byte] Flags
  * - [0x01] Include non-final votes (voting nodes), otherwise only final votes are served
+ * [1 byte] Highest vote version the requester reads, at least 1; the relay serves no newer votes
  * [1 byte] Count of requested blocks
  * [N x 65 bytes] Requested blocks, each a block hash with the qualified root it sits at, see nano::qualified_hash
  * [1 byte] Count of requested representatives
@@ -55,14 +56,16 @@ public:
 
 	// Wire flag set when any vote is wanted, otherwise only final votes are served
 	static uint8_t constexpr flag_include_non_final = 1 << 0;
+
 	// Which votes are wanted, read from the flags
 	nano::vote_finality finality () const;
 
 public: // Payload
 	id_t id{ 0 };
 	uint8_t flags{ 0 };
+	nano::vote_version version{ nano::vote_version::v1 }; // Highest vote version the requester reads, the relay serves no newer votes
 	std::vector<nano::qualified_hash> roots_hashes;
-	std::vector<nano::account> reps; // Representatives whose votes are wanted, an empty list means votes from any representative are wanted
+	std::vector<nano::account> reps;
 
 public: // Logging
 	void operator() (nano::object_stream &) const override;
