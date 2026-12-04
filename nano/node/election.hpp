@@ -10,6 +10,7 @@
 #include <nano/secure/election_ballot.hpp>
 #include <nano/secure/election_pacing.hpp>
 #include <nano/secure/election_status.hpp>
+#include <nano/secure/voting_policy.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -107,6 +108,9 @@ public: // Status
 	std::shared_ptr<nano::block> winner () const;
 	std::chrono::milliseconds duration () const;
 
+	// The vote this node casts in the election now, nothing while the node does not vote or once the election ended without a decision
+	std::optional<nano::vote_intent> voting_for () const;
+
 	// Copy of the current status, composed under the mutex
 	nano::election_status get_status () const;
 	// The status joined with copies of the ballot's votes, blocks and tally
@@ -197,6 +201,8 @@ private:
 	nano::election_extended_status extended_status_locked () const;
 	// Transition into the confirmed state and dispatch the confirmation actions; the lock does not own the mutex on return
 	void confirm_once (nano::unique_lock<nano::mutex> & lock);
+	// The vote voting_for () reports, read with the mutex held
+	std::optional<nano::vote_intent> voting_for_locked () const;
 	// Broadcast a vote for the current winner if due, final if reached quorum or already confirmed
 	void broadcast_vote_locked (std::chrono::steady_clock::time_point now);
 	// Maximum lifetime by election behavior before the election expires

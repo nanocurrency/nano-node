@@ -20,6 +20,19 @@ enum class vote_type
 };
 
 /**
+ * The vote an election casts at its root.
+ * Proves nothing about eligibility: the voting policy checks the block before a permit lets it be signed.
+ */
+struct vote_intent final
+{
+	nano::qualified_root root; // Root the election decides
+	nano::block_hash hash; // Block the election votes for
+	nano::vote_type type; // Whether the vote is final
+
+	bool operator== (nano::vote_intent const &) const = default;
+};
+
+/**
  * Proof that a vote eligibility check was performed.
  * Can only be created by voting_policy — private constructor ensures callers cannot bypass the policy.
  */

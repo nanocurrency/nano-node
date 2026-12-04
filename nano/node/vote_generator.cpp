@@ -62,15 +62,15 @@ void nano::vote_generator::stop ()
 	final_broadcaster.stop ();
 }
 
-void nano::vote_generator::vote (nano::qualified_root const & root, nano::block_hash const & hash, nano::bucket_index bucket, nano::vote_type type)
+void nano::vote_generator::vote (nano::vote_intent const & intent, nano::bucket_index bucket)
 {
-	switch (type)
+	switch (intent.type)
 	{
 		case nano::vote_type::normal:
-			vote_normal (root, hash, bucket);
+			vote_normal (intent.root, intent.hash, bucket);
 			break;
 		case nano::vote_type::final:
-			vote_final (root, hash, bucket);
+			vote_final (intent.root, intent.hash, bucket);
 			break;
 	}
 }
