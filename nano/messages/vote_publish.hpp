@@ -6,6 +6,8 @@
 #include <nano/secure/vote.hpp>
 
 #include <memory>
+#include <optional>
+#include <span>
 
 namespace nano::messages
 {
@@ -39,6 +41,9 @@ public:
 
 	// Whether a peer passed the vote on, read from the flags
 	bool rebroadcasted () const;
+
+	// Body of the vote in a payload, which copies of one vote share whatever their flags or trailing bytes; none if the payload is cut short or names a version this node cannot read
+	static std::optional<nano::vote_body_view> vote_body (std::span<uint8_t const> payload);
 
 	void serialize (nano::stream &) const override;
 	bool deserialize (nano::stream &, nano::vote_uniquer * = nullptr);

@@ -110,6 +110,28 @@ std::size_t nano::vote::body_size (uint8_t count, nano::vote_version version)
 	return partial_size + count * sizeof (nano::block_hash);
 }
 
+std::optional<nano::vote_body_view> nano::vote::framed_body (std::span<uint8_t const> bytes)
+{
+	// The hash count and the version ahead of the body
+	std::size_t constexpr prefix = sizeof (uint8_t) + sizeof (nano::vote_version);
+	if (bytes.size () < prefix)
+	{
+		return std::nullopt;
+	}
+	auto const count = bytes[0];
+	auto const version = static_cast<nano::vote_version> (bytes[1]);
+	if (version != nano::vote_version::v1)
+	{
+		return std::nullopt;
+	}
+	auto const size = body_size (count, version);
+	if (bytes.size () - prefix < size)
+	{
+		return std::nullopt;
+	}
+	return nano::vote_body_view{ version, bytes.subspan (prefix, size) };
+}
+
 std::deque<std::vector<nano::block_hash>> nano::vote::batch_hashes (std::deque<nano::block_hash> const & hashes)
 {
 	std::deque<std::vector<nano::block_hash>> result;

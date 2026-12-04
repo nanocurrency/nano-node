@@ -24,7 +24,7 @@ public:
 	// Whether messages of this type go through the filter: blocks and votes do, and none does once deduplication is turned off
 	bool deduplicates (nano::messages::message_type) const;
 
-	// Digest of a message's payload, read the way its header says
+	// Digest of a message's payload, read the way its header says; a vote's digest covers its body alone, whichever message carries it
 	nano::filter_digest hash (nano::messages::message_header const &, std::span<uint8_t const> payload) const;
 
 	// Digest of the publish that carries the block

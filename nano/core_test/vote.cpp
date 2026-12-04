@@ -17,6 +17,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
 #include <sstream>
 #include <thread>
 #include <vector>
@@ -704,4 +705,48 @@ TEST (vote, unknown_version)
 	nano::vote read;
 	nano::bufferstream stream (bytes.data () + 2, bytes.size () - 2);
 	ASSERT_TRUE (read.deserialize_body (stream, /* count */ 1, static_cast<nano::vote_version> (2)));
+}
+
+/*
+ * The body of a framed vote is found from its hash count and version alone: bytes past it are left out, and bytes cut short or naming a version this node cannot read give none
+ */
+TEST (vote, framed_body)
+{
+	// A vote over two hashes, framed and bare
+	nano::keypair key;
+	nano::vote const vote{ key.pub, key.prv, 0x1230, 0, std::vector<nano::block_hash>{ nano::block_hash{ 1 }, nano::block_hash{ 2 } } };
+	std::vector<uint8_t> framed;
+	{
+		nano::vectorstream stream (framed);
+		vote.serialize (stream);
+	}
+	std::vector<uint8_t> body;
+	{
+		nano::vectorstream stream (body);
+		vote.serialize_body (stream);
+	}
+
+	// The body follows the frame's two bytes, version 1
+	auto const found = nano::vote::framed_body (framed);
+	ASSERT_TRUE (found);
+	ASSERT_EQ (nano::vote_version::v1, found->version);
+	ASSERT_TRUE (std::ranges::equal (body, found->bytes));
+
+	// Bytes past the body are left out
+	auto longer = framed;
+	longer.push_back (0xab);
+	auto const found_longer = nano::vote::framed_body (longer);
+	ASSERT_TRUE (found_longer);
+	ASSERT_TRUE (std::ranges::equal (body, found_longer->bytes));
+
+	// Cut short anywhere, nothing is found
+	for (std::size_t length = 0; length < framed.size (); ++length)
+	{
+		ASSERT_FALSE (nano::vote::framed_body (std::span<uint8_t const> (framed).first (length))) << length;
+	}
+
+	// Nor in a version this node cannot read
+	auto unknown = framed;
+	unknown[1] = 2;
+	ASSERT_FALSE (nano::vote::framed_body (unknown));
 }

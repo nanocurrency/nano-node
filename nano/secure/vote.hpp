@@ -8,6 +8,8 @@
 #include <boost/property_tree/ptree_fwd.hpp>
 
 #include <deque>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -51,6 +53,13 @@ enum class vote_version : uint8_t
 	v1 = 1, // The block hashes
 };
 
+// The serialized body of a vote, with the version it reads in
+struct vote_body_view final
+{
+	nano::vote_version version;
+	std::span<uint8_t const> bytes;
+};
+
 /**
  * A representative's signed statement for a batch of block hashes.
  * The signature covers hash (): a fixed prefix, the hashes and the packed timestamp, so the same content signed by two representatives shares a hash () and differs only in full_hash ().
@@ -81,6 +90,8 @@ public:
 	std::size_t serialized_size () const;
 	// Bytes of a body holding count hashes in the given version
 	static std::size_t body_size (uint8_t count, nano::vote_version);
+	// Body of the framed vote at the start of the bytes, none if they are cut short or name a version this node cannot read
+	static std::optional<nano::vote_body_view> framed_body (std::span<uint8_t const>);
 
 	// Digest the signature covers, identical for the same hashes and timestamp regardless of the signer
 	nano::block_hash hash () const;

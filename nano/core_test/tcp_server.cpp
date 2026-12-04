@@ -1131,3 +1131,25 @@ TEST (tcp_server, vote_publish_dropped)
 	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
 }
+
+/*
+ * A vote that came in a confirm_ack is a duplicate when it comes again in a vote_publish, from its representative's node or rebroadcast
+ */
+TEST (tcp_server, vote_publish_duplicate_of_confirm_ack)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// One vote in a confirm_ack, then in both kinds of vote_publish
+	auto const vote = nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () });
+	ASSERT_TRUE (peer.send (nano::messages::confirm_ack{ nano::dev::network_params.network, vote }));
+	ASSERT_TRUE (peer.send (nano::messages::vote_publish{ nano::dev::network_params.network, vote }));
+	ASSERT_TRUE (peer.send (nano::messages::vote_publish::rebroadcast (nano::dev::network_params.network, vote)));
+
+	// The confirm_ack gets through, both copies after it are taken for duplicates
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message, nano::stat::detail::confirm_ack, nano::stat::dir::in));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::message, nano::stat::detail::vote_publish, nano::stat::dir::in));
+}
