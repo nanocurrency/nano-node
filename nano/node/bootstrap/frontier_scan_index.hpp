@@ -29,6 +29,7 @@ public:
 	frontier_scan_index (frontier_scan_config const &, nano::stats &);
 
 	nano::account next ();
+	// Feeds a reply to the request that started at 'start' to its head and returns true once the head advances; a reply to a cursor the head has since left is ignored
 	bool process (nano::account start, std::deque<std::pair<nano::account, nano::block_hash>> const & response);
 
 	void reset ();
