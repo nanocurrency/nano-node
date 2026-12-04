@@ -294,6 +294,16 @@ std::vector<sample> make_samples ()
 	add ("vote_publish", std::make_unique<nano::messages::vote_publish> (network, nano::test::make_vote (key, random_hashes (1))));
 	add ("vote_publish rebroadcast", std::make_unique<nano::messages::vote_publish> (nano::messages::vote_publish::rebroadcast (network, nano::test::make_final_vote (key, random_hashes (2)))));
 	add ("vote_publish max", std::make_unique<nano::messages::vote_publish> (network, nano::test::make_vote (key, random_hashes (nano::vote::max_hashes))));
+	{
+		// Votes of version 2 in the messages that carry votes, the largest version 2 vote among them
+		auto second_version = [&key] (std::size_t count) {
+			return std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_min, 0, random_qualified_hashes (count), nano::vote_version::v2);
+		};
+		add ("confirm_ack version 2", std::make_unique<nano::messages::confirm_ack> (network, second_version (3)));
+		add ("confirm_ack version 2 max", std::make_unique<nano::messages::confirm_ack> (network, second_version (nano::vote::max_hashes)));
+		add ("vote_publish version 2", std::make_unique<nano::messages::vote_publish> (network, second_version (2)));
+		add ("vote_relay_ack mixed versions", std::make_unique<nano::messages::vote_relay_ack> (network, 11, std::vector<std::shared_ptr<nano::vote>>{ nano::test::make_vote (key, random_hashes (1)), second_version (1) }));
+	}
 
 	return samples;
 }
@@ -1023,14 +1033,17 @@ TEST (deserialize_message_header, confirm_vote_version)
 		return status;
 	};
 
-	// Version 1 passes in both
-	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_ack, 1));
-	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, 1));
+	// The versions this node reads pass in both
+	for (auto const version : { nano::vote_version::v1, nano::vote_version::v2 })
+	{
+		ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_ack, static_cast<unsigned> (version)));
+		ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, static_cast<unsigned> (version)));
+	}
 
 	// Every other value of the four bits is refused in a confirm_ack and passes in a confirm_req
 	for (unsigned version = 0; version <= 0xf; ++version)
 	{
-		if (version != 1)
+		if (!nano::vote::readable (static_cast<nano::vote_version> (version)))
 		{
 			ASSERT_EQ (nano::deserialize_message_status::invalid_header, parse (nano::messages::message_type::confirm_ack, version)) << version;
 			ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, version)) << version;
