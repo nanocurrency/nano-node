@@ -58,6 +58,7 @@ void vote_relay_req::serialize (nano::stream & stream) const
 	serialize_header (stream, payload_size ());
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
+	nano::write (stream, vote_version);
 	nano::write (stream, nano::narrow_cast<uint8_t> (roots_hashes.size ()));
 	for (auto const & entry : roots_hashes)
 	{
@@ -78,9 +79,11 @@ bool vote_relay_req::deserialize (nano::stream & stream)
 	{
 		nano::read_big_endian (stream, id);
 		nano::read (stream, flags);
+		nano::read (stream, vote_version);
 		uint8_t count{ 0 };
 		nano::read (stream, count);
-		if (count == 0 || count > max_hashes)
+		// No vote version precedes the first
+		if (vote_version < nano::vote_version::v1 || count == 0 || count > max_hashes)
 		{
 			return true;
 		}
@@ -117,7 +120,7 @@ bool vote_relay_req::deserialize (nano::stream & stream)
 
 std::size_t vote_relay_req::payload_size () const
 {
-	return sizeof (id) + sizeof (flags) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
+	return sizeof (id) + sizeof (flags) + sizeof (vote_version) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
 }
 
 std::size_t vote_relay_req::size (message_header const & header)
@@ -132,6 +135,7 @@ void vote_relay_req::operator() (nano::object_stream & obs) const
 
 	obs.write ("id", id);
 	obs.write ("finality", finality ());
+	obs.write ("vote_version", static_cast<uint16_t> (vote_version));
 	obs.write ("count", roots_hashes.size ());
 	obs.write ("reps", reps.size ());
 }
