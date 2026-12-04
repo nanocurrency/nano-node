@@ -3,6 +3,7 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/timer.hpp>
 #include <nano/lib/uniquer.hpp>
+#include <nano/secure/common.hpp>
 #include <nano/secure/fwd.hpp>
 
 #include <boost/property_tree/ptree_fwd.hpp>
@@ -75,8 +76,8 @@ public:
 	vote (bool & error, nano::stream &);
 	// Deserialize a body of count hashes in the given version, sets error on failure; the rest of the stream stays unread
 	vote (bool & error, nano::stream &, uint8_t count, nano::vote_version);
-	// Sign the hashes with the representative's key; the timestamp is packed with the duration exponent and the hashes must fit max_hashes
-	vote (nano::account const &, nano::raw_key const &, nano::millis_t timestamp, uint8_t duration, std::vector<nano::block_hash> const & hashes);
+	// Sign the hashes with the representative's key, leaving their roots zero as version 1 signs none; the timestamp is packed with the duration exponent and the hashes must fit max_hashes
+	vote (nano::account const &, nano::raw_key const &, nano::millis_t timestamp, uint8_t duration, std::vector<nano::qualified_hash> const & hashes);
 
 	// Serialize framed: the hash count, the version, then the body
 	void serialize (nano::stream &) const;
@@ -129,13 +130,13 @@ public:
 	static std::size_t constexpr max_hashes = 255;
 
 	// Split hashes into the votes they fit, keeping their order
-	static std::deque<std::vector<nano::block_hash>> batch_hashes (std::deque<nano::block_hash> const &);
+	static std::deque<std::vector<nano::qualified_hash>> batch_hashes (std::deque<nano::qualified_hash> const &);
 
 	// Whether a packed timestamp is the final vote marker
 	static bool is_final_timestamp (uint64_t timestamp);
 
 public: // Payload
-	std::vector<nano::block_hash> hashes; // Block hashes the vote covers
+	std::vector<nano::qualified_hash> hashes; // Blocks the vote covers, each with the qualified root it sits at, which version 1 leaves zero
 	nano::account account{ 0 }; // Representative that cast the vote
 	nano::signature signature{ 0 }; // The account's signature over hash ()
 

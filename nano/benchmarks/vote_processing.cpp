@@ -128,10 +128,10 @@ public:
 			{
 				for (size_t first = 0; first + hashes <= blocks.size (); first += hashes)
 				{
-					std::vector<nano::block_hash> group;
+					std::vector<nano::qualified_hash> group;
 					for (size_t i = first; i < first + hashes; ++i)
 					{
-						group.push_back (blocks[i]->hash ());
+						group.push_back ({ blocks[i]->hash (), blocks[i]->qualified_root () });
 					}
 					votes.push_back (std::make_shared<nano::vote> (rep.pub, rep.prv, 1, 0, group));
 				}
@@ -170,10 +170,10 @@ private:
 		{
 			for (size_t group = 0; group < groups; ++group)
 			{
-				std::vector<nano::block_hash> hashes_l;
+				std::vector<nano::qualified_hash> hashes_l;
 				for (size_t i = 0; i < hashes; ++i)
 				{
-					hashes_l.push_back (hash_source (group * hashes + i));
+					hashes_l.push_back ({ hash_source (group * hashes + i) });
 				}
 				for (size_t voter = 0; voter < voters; ++voter)
 				{

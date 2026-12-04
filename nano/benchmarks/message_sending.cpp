@@ -125,10 +125,10 @@ public:
 		auto & vote = votes[hashes];
 		if (!vote)
 		{
-			std::vector<nano::block_hash> hashes_l;
+			std::vector<nano::qualified_hash> hashes_l;
 			for (size_t i = 0; i < hashes; ++i)
 			{
-				hashes_l.push_back (random_hash ());
+				hashes_l.push_back ({ random_hash () });
 			}
 			vote = std::make_shared<nano::vote> (rep.pub, rep.prv, 1, 0, hashes_l);
 		}

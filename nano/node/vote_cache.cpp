@@ -167,16 +167,16 @@ void nano::vote_cache::insert (std::shared_ptr<nano::vote> const & vote, nano::u
 
 	nano::lock_guard<nano::mutex> lock{ mutex };
 
-	for (auto const & hash : vote->hashes)
+	for (auto const & qual_hash : vote->hashes)
 	{
-		insert_impl (vote, hash, weight);
+		insert_impl (vote, qual_hash.hash, weight);
 	}
 }
 
 void nano::vote_cache::insert_impl (std::shared_ptr<nano::vote> const & vote, nano::block_hash const & hash, nano::uint128_t const & rep_weight)
 {
 	debug_assert (!mutex.try_lock ());
-	debug_assert (std::any_of (vote->hashes.begin (), vote->hashes.end (), [&hash] (auto const & vote_hash) { return vote_hash == hash; }));
+	debug_assert (std::any_of (vote->hashes.begin (), vote->hashes.end (), [&hash] (auto const & qual_hash) { return qual_hash.hash == hash; }));
 
 	if (auto existing = cache.find (hash); existing != cache.end ())
 	{
