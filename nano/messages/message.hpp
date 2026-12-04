@@ -21,10 +21,17 @@ public:
 	virtual void serialize (nano::stream &) const = 0;
 	virtual void visit (message_visitor &) const = 0;
 
+	// Bytes the message takes on the wire after its header
+	virtual std::size_t payload_size () const;
+
 	std::shared_ptr<std::vector<uint8_t>> to_bytes () const;
 	nano::shared_const_buffer to_shared_const_buffer () const;
 
 	message_type type () const;
+
+protected:
+	// Writes the header with its extensions holding the payload length, for messages that declare their length there
+	void serialize_header (nano::stream &, std::size_t payload_length) const;
 
 public:
 	message_header header;

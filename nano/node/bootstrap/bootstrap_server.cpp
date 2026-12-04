@@ -366,7 +366,6 @@ nano::messages::asc_pull_ack nano::bootstrap_server::prepare_response (secure::t
 	response_payload.blocks = blocks;
 	response.payload = response_payload;
 
-	response.update_header ();
 	return response;
 }
 
@@ -379,7 +378,6 @@ nano::messages::asc_pull_ack nano::bootstrap_server::prepare_empty_blocks_respon
 	nano::messages::asc_pull_ack::blocks_payload empty_payload{};
 	response.payload = empty_payload;
 
-	response.update_header ();
 	return response;
 }
 
@@ -448,7 +446,6 @@ nano::messages::asc_pull_ack nano::bootstrap_server::process (secure::transactio
 	// If account is missing the response payload will contain all 0 fields, except for the target
 
 	response.payload = response_payload;
-	response.update_header ();
 	return response;
 }
 
@@ -471,7 +468,6 @@ nano::messages::asc_pull_ack nano::bootstrap_server::process (secure::transactio
 	}
 
 	response.payload = response_payload;
-	response.update_header ();
 	return response;
 }
 
@@ -502,7 +498,6 @@ nano::messages::asc_pull_ack nano::bootstrap_server::process (secure::transactio
 	}
 
 	response.payload = response_payload;
-	response.update_header ();
 	return response;
 }
 
@@ -532,7 +527,6 @@ nano::messages::asc_pull_ack nano::bootstrap_server::process (secure::transactio
 	}
 
 	response.payload = response_payload;
-	response.update_header ();
 	return response;
 }
 

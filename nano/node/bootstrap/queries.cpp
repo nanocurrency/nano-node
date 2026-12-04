@@ -21,7 +21,6 @@ nano::messages::asc_pull_req build_message (query_descriptor const & query, nano
 			payload.count = query.count;
 			payload.start_type = query.type == query_type::blocks_by_hash ? nano::messages::asc_pull_req::hash_type::block : nano::messages::asc_pull_req::hash_type::account;
 			message.payload = payload;
-			message.update_header ();
 			return message;
 		}
 
@@ -35,7 +34,6 @@ nano::messages::asc_pull_req build_message (query_descriptor const & query, nano
 			payload.target = query.target;
 			payload.target_type = nano::messages::asc_pull_req::hash_type::block; // Query account info by block hash
 			message.payload = payload;
-			message.update_header ();
 			return message;
 		}
 
@@ -49,7 +47,6 @@ nano::messages::asc_pull_req build_message (query_descriptor const & query, nano
 			payload.start = query.start;
 			payload.count = query.count;
 			message.payload = payload;
-			message.update_header ();
 			return message;
 		}
 
@@ -63,7 +60,6 @@ nano::messages::asc_pull_req build_message (query_descriptor const & query, nano
 			payload.start = query.start;
 			payload.count = static_cast<uint16_t> (query.count);
 			message.payload = payload;
-			message.update_header ();
 			return message;
 		}
 
@@ -76,7 +72,6 @@ nano::messages::asc_pull_req build_message (query_descriptor const & query, nano
 			nano::messages::asc_pull_req::blocks_random_payload payload;
 			payload.hashes = query.hashes;
 			message.payload = payload;
-			message.update_header ();
 			return message;
 		}
 	};
