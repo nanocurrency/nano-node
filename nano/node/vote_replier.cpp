@@ -11,6 +11,8 @@
 #include <nano/secure/vote.hpp>
 #include <nano/secure/voting_policy.hpp>
 
+#include <algorithm>
+
 /*
  * vote_reply_handler
  */
@@ -118,10 +120,11 @@ bool nano::vote_replier::empty () const
 	return queue.empty ();
 }
 
-bool nano::vote_replier::request (request_type const & request, std::shared_ptr<nano::transport::channel> const & channel)
+bool nano::vote_replier::request (request_type const & request, std::shared_ptr<nano::transport::channel> const & channel, nano::vote_version version)
 {
 	release_assert (channel != nullptr);
 	debug_assert (!request.empty ());
+	debug_assert (version >= nano::vote_version::v1);
 
 	if (!enabled)
 	{
@@ -138,7 +141,7 @@ bool nano::vote_replier::request (request_type const & request, std::shared_ptr<
 	queue_type::push_evicting_result result;
 	{
 		nano::lock_guard<nano::mutex> guard{ mutex };
-		result = queue.push_evicting ({ request, channel }, { nano::no_value{}, channel });
+		result = queue.push_evicting ({ request, version, channel }, { nano::no_value{}, channel });
 	}
 	if (result.added)
 	{
@@ -155,7 +158,7 @@ bool nano::vote_replier::request (request_type const & request, std::shared_ptr<
 	if (result.evicted)
 	{
 		stats.inc (nano::stat::type::vote_replier, nano::stat::detail::overfill);
-		stats.add (nano::stat::type::vote_replier, nano::stat::detail::overfill_hashes, result.evicted->first.size ());
+		stats.add (nano::stat::type::vote_replier, nano::stat::detail::overfill_hashes, result.evicted->request.size ());
 	}
 
 	return result.added;
@@ -215,13 +218,11 @@ void nano::vote_replier::run_batch (queue_type::batch const & batch)
 
 	for (auto const & [value, origin] : batch)
 	{
-		auto const & [request, channel] = value;
-
 		transaction.refresh_if_needed ();
 
-		if (channel->alive ())
+		if (value.channel->alive ())
 		{
-			process (transaction, request, channel);
+			process (transaction, value);
 		}
 		else
 		{
@@ -230,8 +231,9 @@ void nano::vote_replier::run_batch (queue_type::batch const & batch)
 	}
 }
 
-void nano::vote_replier::process (nano::secure::transaction const & transaction, request_type const & request, std::shared_ptr<nano::transport::channel> const & channel)
+void nano::vote_replier::process (nano::secure::transaction const & transaction, entry const & value)
 {
+	auto const & [request, requested_version, channel] = value;
 	debug_assert (request.size () <= nano::messages::confirm_req::max_hashes);
 
 	std::vector<nano::vote_permit> permits;
@@ -268,7 +270,9 @@ void nano::vote_replier::process (nano::secure::transaction const & transaction,
 
 	stats.add (nano::stat::type::vote_replier, nano::stat::detail::reply_hashes, permits.size ());
 
-	auto votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, permits, wallets.signer ());
+	// The version the request asks for, unless it names one past the highest this node signs
+	auto const version = std::min (requested_version, nano::vote::version_max);
+	auto votes = policy.sign (nano::vote_type::final, version, permits, wallets.signer ());
 
 	for (auto const & vote : votes)
 	{

@@ -8,6 +8,7 @@
 #include <nano/node/fwd.hpp>
 #include <nano/node/transport/channel.hpp>
 #include <nano/node/transport/transport.hpp>
+#include <nano/secure/vote.hpp>
 #include <nano/secure/voting_policy.hpp>
 
 #include <atomic>
@@ -75,7 +76,8 @@ public:
 
 	using request_type = nano::vote_reply_handler::request_type;
 
-	bool request (request_type const & request, std::shared_ptr<nano::transport::channel> const &);
+	// Queues a request, which takes votes up to the given version; it is answered in that version or the highest this node signs, whichever is lower
+	bool request (request_type const & request, std::shared_ptr<nano::transport::channel> const &, nano::vote_version = nano::vote_version::v1);
 
 	std::size_t size () const;
 	bool empty () const;
@@ -83,15 +85,21 @@ public:
 	nano::container_info container_info () const;
 
 private:
-	using value_type = std::pair<request_type, std::shared_ptr<nano::transport::channel>>;
-	using queue_type = nano::fair_queue<value_type, nano::no_value, std::shared_ptr<nano::transport::channel>>;
+	// A request waiting for its reply: the blocks it names, the highest vote version it takes and where the reply goes
+	struct entry final
+	{
+		request_type request;
+		nano::vote_version version;
+		std::shared_ptr<nano::transport::channel> channel;
+	};
+	using queue_type = nano::fair_queue<entry, nano::no_value, std::shared_ptr<nano::transport::channel>>;
 
 	void run ();
 	// Pops the requests ready to be served, up to the batch size
 	queue_type::batch next_batch ();
 	// Serves the batch under one read transaction
 	void run_batch (queue_type::batch const &);
-	void process (nano::secure::transaction const &, request_type const &, std::shared_ptr<nano::transport::channel> const &);
+	void process (nano::secure::transaction const &, entry const &);
 
 private: // Dependencies
 	vote_replier_config const & config;

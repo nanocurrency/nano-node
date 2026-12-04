@@ -96,7 +96,7 @@ void dispatch_visitor::confirm_req (nano::messages::confirm_req const & message)
 		return;
 	}
 
-	if (!node.vote_replier.request (message.roots_hashes, channel))
+	if (!node.vote_replier.request (message.roots_hashes, channel, message.header.vote_version ()))
 	{
 		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::confirm_req, nano::stat::dir::in);
 	}
