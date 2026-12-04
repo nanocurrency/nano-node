@@ -127,6 +127,13 @@ void nano::vote_rebroadcaster::stop ()
 
 bool nano::vote_rebroadcaster::push (std::shared_ptr<nano::vote> const & vote, nano::rep_tier tier)
 {
+	// Rebroadcasts go out as confirm_ack to any peer, and a peer that predates version 2 cannot read a later vote
+	if (vote->version != nano::vote_version::v1)
+	{
+		stats.inc (nano::stat::type::vote_rebroadcaster, nano::stat::detail::newer_version);
+		return false;
+	}
+
 	bool added = false;
 	{
 		std::lock_guard guard{ mutex };
