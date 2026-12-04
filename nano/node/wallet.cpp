@@ -255,6 +255,8 @@ nano::public_key wallet_store::insert_adhoc (nano::store::write_transaction cons
 {
 	release_assert (cipher.issuer == this);
 	nano::public_key pub (nano::pub_key (prv));
+	auto const existing = fetch (transaction, cipher, pub);
+	warn_if_unusable (pub, existing);
 	entry_put_raw (transaction, pub, make_adhoc_entry (cipher, pub, prv));
 	return pub;
 }
@@ -303,8 +305,18 @@ auto wallet_store::entry_put_signing (nano::store::write_transaction const & tra
 	else
 	{
 		// A missing, watch-only or unusable entry is replaced
+		warn_if_unusable (pub, existing);
 		entry_put_raw (transaction, pub, entry);
 		return put_outcome::written;
+	}
+}
+
+void wallet_store::warn_if_unusable (nano::account const & pub, nano::result<nano::raw_key> const & existing) const
+{
+	// A missing or watch-only entry reads as not found, any other failure means stored key data that does not yield the account's key
+	if (!existing && existing.error () != nano::error_common::account_not_found_wallet)
+	{
+		logger.warn (nano::log::type::wallet, "Replacing unusable key data for account: {}", pub.to_account ());
 	}
 }
 

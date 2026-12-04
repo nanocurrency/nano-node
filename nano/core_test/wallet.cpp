@@ -2110,3 +2110,26 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 	ASSERT_EQ (prv[5], wallet.fetch (transaction, cipher, pub[5]).value ());
 	ASSERT_EQ (9, wallet.work_get (transaction, pub[5]).value ());
 }
+
+/*
+ * Adding a private key over stored key data that cannot sign replaces that data with the imported key
+ * The account then signs with the key it was given
+ */
+TEST (wallet_store, insert_adhoc_unusable_entry)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::default_logger (), nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+
+	// The account's entry holds encrypted data that does not decrypt to its key
+	nano::keypair key;
+	wallet.entry_put_raw (transaction, key.pub, nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 0));
+	ASSERT_EQ (wallet.fetch (transaction, cipher, key.pub).error (), nano::error_common::bad_private_key);
+
+	// Adding the account's key replaces the data and the account signs as an imported key
+	ASSERT_EQ (key.pub, wallet.insert_adhoc (transaction, cipher, key.prv));
+	ASSERT_EQ (key.prv, wallet.fetch (transaction, cipher, key.pub).value ());
+	ASSERT_EQ (nano::wallet::key_type::adhoc, wallet.key_type (wallet.entry_get_raw (transaction, key.pub)));
+}
