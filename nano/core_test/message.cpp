@@ -2247,11 +2247,11 @@ TEST (message, vote_ack_unreadable_vote)
 	std::vector<uint8_t> prefix (bytes->begin () + nano::messages::message_header::size, bytes->end () - vote->serialized_size ());
 	std::vector<uint8_t> const frame (bytes->end () - vote->serialized_size (), bytes->end ());
 
-	// Two votes: a frame cut to its count and version 2, then the valid frame
+	// Two votes: a frame cut to its count and version 3, which this node cannot read, then the valid frame
 	prefix.back () = 2;
 	std::vector<uint8_t> payload = prefix;
 	payload.push_back (frame[0]);
-	payload.push_back (2);
+	payload.push_back (3);
 	payload.insert (payload.end (), frame.begin (), frame.end ());
 
 	bool error = false;
@@ -2274,11 +2274,11 @@ TEST (message, vote_relay_ack_unreadable_vote)
 	std::vector<uint8_t> prefix (bytes->begin () + nano::messages::message_header::size, bytes->end () - vote->serialized_size ());
 	std::vector<uint8_t> const frame (bytes->end () - vote->serialized_size (), bytes->end ());
 
-	// Two votes: a frame cut to its count and version 2, then the valid frame
+	// Two votes: a frame cut to its count and version 3, which this node cannot read, then the valid frame
 	prefix.back () = 2;
 	std::vector<uint8_t> payload = prefix;
 	payload.push_back (frame[0]);
-	payload.push_back (2);
+	payload.push_back (3);
 	payload.insert (payload.end (), frame.begin (), frame.end ());
 
 	bool error = false;
@@ -2417,7 +2417,7 @@ TEST (message, confirm_ack_vote_version)
 		return error;
 	};
 
-	// Version 1 reads, every other value of the four bits does not
+	// A version 1 body reads under version 1 only: version 2 entries are longer, and the other values name no version this node reads
 	ASSERT_FALSE (fails (1));
 	for (unsigned version = 0; version <= 0xf; ++version)
 	{
@@ -2514,11 +2514,108 @@ TEST (message, vote_publish_invalid)
 
 	// A vote version this node cannot read fails, the byte after the flags and the hash count
 	auto unknown = payload;
-	unknown[2] = 2;
+	unknown[2] = 3;
 	ASSERT_TRUE (fails (unknown));
 
 	// Bytes past the vote are ignored
 	auto longer = payload;
 	longer.push_back (0xab);
 	ASSERT_FALSE (fails (longer));
+}
+
+/*
+ * A confirm_ack carrying a version 2 vote names version 2 in its header and holds each hash with its compact root: it reads back equal under its own header
+ */
+TEST (message, confirm_ack_version_2)
+{
+	nano::keypair key;
+	auto const vote = std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, std::vector<nano::qualified_hash>{ { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } } }, nano::vote_version::v2);
+	nano::messages::confirm_ack const ack{ nano::dev::network_params.network, vote };
+	ASSERT_EQ (nano::vote_version::v2, ack.header.vote_version ());
+
+	// The payload is the version 2 body, sized by the header
+	auto const bytes = ack.to_bytes ();
+	ASSERT_EQ (nano::messages::message_header::size + nano::vote::body_size (1, nano::vote_version::v2), bytes->size ());
+	bool error = false;
+	nano::bufferstream stream (bytes->data (), bytes->size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (bytes->size () - nano::messages::message_header::size, header.payload_length_bytes ());
+
+	nano::messages::confirm_ack const read (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_EQ (*vote, *read.vote);
+	ASSERT_FALSE (read.vote->validate ()); // validate returns false for a valid signature
+}
+
+/*
+ * The acks carry votes of both versions side by side, each in a frame naming its own version
+ */
+TEST (message, vote_acks_mixed_versions)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::keypair key;
+	auto const first = nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } });
+	auto const second = std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, std::vector<nano::qualified_hash>{ { nano::block_hash{ 2 }, nano::qualified_root{ nano::root{ 8 }, nano::block_hash{ 0 } } } }, nano::vote_version::v2);
+
+	// A relay ack
+	{
+		nano::messages::vote_relay_ack const ack{ network, 1, { first, second } };
+		auto const bytes = ack.to_bytes ();
+		bool error = false;
+		nano::bufferstream stream (bytes->data (), bytes->size ());
+		nano::messages::message_header header (error, stream);
+		ASSERT_FALSE (error);
+		nano::messages::vote_relay_ack const read (error, stream, header);
+		ASSERT_FALSE (error);
+		ASSERT_TRUE (nano::at_end (stream));
+		ASSERT_EQ (2, read.votes.size ());
+		ASSERT_EQ (*first, *read.votes[0]);
+		ASSERT_EQ (*second, *read.votes[1]);
+		ASSERT_EQ (nano::vote_version::v1, read.votes[0]->version);
+		ASSERT_EQ (nano::vote_version::v2, read.votes[1]->version);
+	}
+
+	// A vote ack
+	{
+		nano::messages::vote_ack const ack{ network, 1, { first, second } };
+		auto const bytes = ack.to_bytes ();
+		bool error = false;
+		nano::bufferstream stream (bytes->data (), bytes->size ());
+		nano::messages::message_header header (error, stream);
+		ASSERT_FALSE (error);
+		nano::messages::vote_ack const read (error, stream, header);
+		ASSERT_FALSE (error);
+		ASSERT_TRUE (nano::at_end (stream));
+		ASSERT_EQ (2, read.votes.size ());
+		ASSERT_EQ (*first, *read.votes[0]);
+		ASSERT_EQ (*second, *read.votes[1]);
+		ASSERT_EQ (nano::vote_version::v1, read.votes[0]->version);
+		ASSERT_EQ (nano::vote_version::v2, read.votes[1]->version);
+	}
+}
+
+/*
+ * A vote_publish carries a version 2 vote in a frame naming version 2, and it reads back equal
+ */
+TEST (message, vote_publish_version_2)
+{
+	nano::keypair key;
+	auto const vote = std::make_shared<nano::vote> (key.pub, key.prv, 0x1230, 2, std::vector<nano::qualified_hash>{ { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } } }, nano::vote_version::v2);
+	nano::messages::vote_publish const message{ nano::dev::network_params.network, vote };
+	auto const bytes = message.to_bytes ();
+
+	// The flags, then the frame naming one hash and version 2
+	ASSERT_EQ (1, bytes->at (nano::messages::message_header::size + 1));
+	ASSERT_EQ (2, bytes->at (nano::messages::message_header::size + 2));
+
+	bool error = false;
+	nano::bufferstream stream (bytes->data (), bytes->size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+	nano::messages::vote_publish const read (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_EQ (*vote, *read.vote);
 }

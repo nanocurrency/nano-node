@@ -8,29 +8,43 @@
 
 #include <boost/property_tree/json_parser.hpp>
 
+#include <array>
 #include <iterator>
+#include <vector>
 
-nano::vote::vote (bool & error_a, nano::stream & stream_a)
+nano::vote::vote (bool & error_a, nano::stream & stream_a) :
+	vote (error_a, stream_a, read_frame (stream_a))
 {
-	error_a = deserialize (stream_a);
 }
 
-nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a, nano::vote_version version_a)
+nano::vote::vote (bool & error_a, nano::stream & stream_a, std::optional<frame> const & frame_a) :
+	version{ frame_a.has_value () ? frame_a.value ().version : nano::vote_version::v1 }
 {
-	error_a = deserialize_body (stream_a, count_a, version_a);
+	error_a = !frame_a.has_value () || deserialize_body (stream_a, frame_a.value ().count);
 }
 
-nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::qualified_hash> const & hashes_a) :
+nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a, nano::vote_version version_a) :
+	version{ version_a }
+{
+	error_a = deserialize_body (stream_a, count_a);
+}
+
+nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::qualified_hash> const & hashes_a, nano::vote_version version_a) :
+	version{ version_a },
 	hashes{ hashes_a },
-	packed_timestamp{ pack_timestamp (timestamp_a, duration) },
-	account{ account_a }
+	account{ account_a },
+	packed_timestamp{ pack_timestamp (timestamp_a, duration) }
 {
 	debug_assert (hashes.size () <= max_hashes);
+	debug_assert (readable (version));
 
 	// Version 1 signs no roots, and a vote without them equals what reads back from the wire
-	for (auto & hash : hashes)
+	if (version == nano::vote_version::v1)
 	{
-		hash.root = nano::qualified_root{};
+		for (auto & hash : hashes)
+		{
+			hash.root = nano::qualified_root{};
+		}
 	}
 
 	signature = nano::sign_message (prv_a, account_a, hash ());
@@ -41,26 +55,23 @@ void nano::vote::serialize (nano::stream & stream_a) const
 	debug_assert (hashes.size () <= max_hashes);
 
 	write (stream_a, nano::narrow_cast<uint8_t> (hashes.size ()));
-	write (stream_a, nano::vote_version::v1);
+	write (stream_a, version);
 	serialize_body (stream_a);
 }
 
-bool nano::vote::deserialize (nano::stream & stream_a)
+std::optional<nano::vote::frame> nano::vote::read_frame (nano::stream & stream_a)
 {
-	auto error = false;
 	try
 	{
-		uint8_t count{ 0 };
-		nano::read (stream_a, count);
-		nano::vote_version version{};
-		nano::read (stream_a, version);
-		error = deserialize_body (stream_a, count, version);
+		frame result{};
+		nano::read (stream_a, result.count);
+		nano::read (stream_a, result.version);
+		return result;
 	}
 	catch (std::runtime_error const &)
 	{
-		error = true;
+		return std::nullopt;
 	}
-	return error;
 }
 
 void nano::vote::serialize_body (nano::stream & stream_a) const
@@ -72,14 +83,22 @@ void nano::vote::serialize_body (nano::stream & stream_a) const
 	write (stream_a, boost::endian::native_to_little (packed_timestamp));
 	for (auto const & hash : hashes)
 	{
-		write (stream_a, hash.hash);
+		switch (version)
+		{
+			case nano::vote_version::v1:
+				write (stream_a, hash.hash);
+				break;
+			case nano::vote_version::v2:
+				hash.serialize (stream_a);
+				break;
+		}
 	}
 }
 
-bool nano::vote::deserialize_body (nano::stream & stream_a, uint8_t count, nano::vote_version version)
+bool nano::vote::deserialize_body (nano::stream & stream_a, uint8_t count)
 {
 	// A version this node does not know has a body it cannot read
-	if (version != nano::vote_version::v1)
+	if (!readable (version))
 	{
 		return true;
 	}
@@ -90,11 +109,22 @@ bool nano::vote::deserialize_body (nano::stream & stream_a, uint8_t count, nano:
 		read_fixed_part (stream_a);
 
 		hashes.reserve (count);
-		for (uint8_t i = 0; i < count; ++i)
+		for (uint8_t i = 0; i < count && !error; ++i)
 		{
-			nano::block_hash block_hash;
-			nano::read (stream_a, block_hash);
-			hashes.push_back ({ block_hash });
+			nano::qualified_hash hash{}; // A version 1 hash keeps its root zero
+			switch (version)
+			{
+				case nano::vote_version::v1:
+					nano::read (stream_a, hash.hash);
+					break;
+				case nano::vote_version::v2:
+					error = hash.deserialize (stream_a);
+					break;
+			}
+			if (!error)
+			{
+				hashes.push_back (hash);
+			}
 		}
 	}
 	catch (std::runtime_error const &)
@@ -107,13 +137,21 @@ bool nano::vote::deserialize_body (nano::stream & stream_a, uint8_t count, nano:
 std::size_t nano::vote::serialized_size () const
 {
 	auto const count = nano::narrow_cast<uint8_t> (hashes.size ());
-	return sizeof (count) + sizeof (nano::vote_version) + body_size (count, nano::vote_version::v1);
+	return sizeof (count) + sizeof (nano::vote_version) + body_size (count, version);
 }
 
 std::size_t nano::vote::body_size (uint8_t count, nano::vote_version version)
 {
-	debug_assert (version == nano::vote_version::v1);
-	return partial_size + count * sizeof (nano::block_hash);
+	switch (version)
+	{
+		case nano::vote_version::v1:
+			return partial_size + count * sizeof (nano::block_hash);
+		case nano::vote_version::v2:
+			return partial_size + count * nano::qualified_hash::size;
+	}
+	// No default case, so the compiler flags a version missing above; values outside the enum end up here
+	debug_assert (false);
+	return 0;
 }
 
 std::optional<nano::vote_body_view> nano::vote::framed_body (std::span<uint8_t const> bytes)
@@ -126,7 +164,7 @@ std::optional<nano::vote_body_view> nano::vote::framed_body (std::span<uint8_t c
 	}
 	auto const count = bytes[0];
 	auto const version = static_cast<nano::vote_version> (bytes[1]);
-	if (version != nano::vote_version::v1)
+	if (!readable (version))
 	{
 		return std::nullopt;
 	}
@@ -155,10 +193,33 @@ std::string const nano::vote::hash_prefix = "vote ";
 nano::block_hash nano::vote::hash () const
 {
 	nano::blake2b<32> hasher;
-	hasher.update (hash_prefix);
-	for (auto const & entry : hashes)
+	switch (version)
 	{
-		hasher.update (entry.hash.bytes);
+		case nano::vote_version::v1:
+		{
+			hasher.update (hash_prefix);
+			for (auto const & entry : hashes)
+			{
+				hasher.update (entry.hash.bytes);
+			}
+		}
+		break;
+		case nano::vote_version::v2:
+		{
+			// The version stands where version 1 has the space after "vote", so no input of one version matches an input of another
+			std::array<uint8_t, 5> const prefix{ 'v', 'o', 't', 'e', static_cast<uint8_t> (version) };
+			hasher.update (prefix);
+
+			// Each hash with its root in compact form, the bytes they take on the wire
+			for (auto const & entry : hashes)
+			{
+				auto const [root, flag] = entry.root.compact ();
+				hasher.update (entry.hash.bytes);
+				hasher.update (root.bytes);
+				hasher.update (flag, std::endian::little);
+			}
+		}
+		break;
 	}
 
 	hasher.update (packed_timestamp, std::endian::little);
@@ -204,6 +265,11 @@ std::chrono::milliseconds nano::vote::duration () const
 bool nano::vote::is_final () const
 {
 	return is_final_timestamp (packed_timestamp);
+}
+
+bool nano::vote::readable (nano::vote_version version)
+{
+	return version >= nano::vote_version::v1 && version <= version_max;
 }
 
 bool nano::vote::satisfies (nano::vote_finality finality) const
@@ -261,7 +327,12 @@ void nano::vote::operator() (nano::object_stream & obs) const
 	obs.write ("account", account);
 	obs.write ("final", is_final_timestamp (packed_timestamp));
 	obs.write ("timestamp", packed_timestamp);
+	obs.write ("version", version);
 	obs.write_range ("hashes", hashes, [] (auto const & hash) { return hash.hash; });
+	if (version != nano::vote_version::v1)
+	{
+		obs.write_range ("roots", hashes, [] (auto const & hash) { return hash.root; });
+	}
 }
 
 std::string_view nano::to_string (nano::vote_finality finality)

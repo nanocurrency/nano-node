@@ -1,6 +1,8 @@
+#include <nano/lib/blake2b.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/keypair.hpp>
 #include <nano/lib/numbers_templ.hpp>
+#include <nano/lib/object_stream_adapters.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/messages/confirm.hpp>
 #include <nano/secure/network_params.hpp>
@@ -596,9 +598,9 @@ TEST (vote, deserialize_back_to_back)
 	ASSERT_EQ (first, read_first);
 	ASSERT_EQ (second.serialized_size (), static_cast<std::size_t> (stream.in_avail ()));
 
-	// Deserialize reads the second vote and consumes every byte, signature intact
-	nano::vote read_second;
-	ASSERT_FALSE (read_second.deserialize (stream));
+	// The next read takes the second vote and consumes every byte, signature intact
+	nano::vote const read_second{ error, stream };
+	ASSERT_FALSE (error);
 	ASSERT_EQ (second, read_second);
 	ASSERT_TRUE (nano::at_end (stream));
 	ASSERT_FALSE (read_second.validate ()); // validate returns false for a valid signature
@@ -620,9 +622,10 @@ TEST (vote, deserialize_body_truncated)
 
 	// Reads the first length bytes as a body of two hashes, returning true on error
 	auto fails = [&] (std::size_t length) {
-		nano::vote read;
+		bool error = false;
 		nano::bufferstream stream (bytes.data (), length);
-		return read.deserialize_body (stream, /* count */ 2, nano::vote_version::v1);
+		nano::vote const read{ error, stream, /* count */ 2, nano::vote_version::v1 };
+		return error;
 	};
 
 	// Cut inside the fixed part or inside the second hash, nothing reads
@@ -688,23 +691,25 @@ TEST (vote, unknown_version)
 	auto fails = [&] (uint8_t version) {
 		auto copy = bytes;
 		copy[1] = version;
-		nano::vote read;
+		bool error = false;
 		nano::bufferstream stream (copy.data (), copy.size ());
-		return read.deserialize (stream);
+		nano::vote const read{ error, stream };
+		return error;
 	};
 
-	// Version 1 reads, a zero byte and every version past 1 do not
+	// Version 1 reads, a zero byte and every version past the highest this node reads do not
 	ASSERT_FALSE (fails (1));
 	ASSERT_TRUE (fails (0));
-	for (unsigned version = 2; version <= 0xff; ++version)
+	for (unsigned version = static_cast<unsigned> (nano::vote::version_max) + 1; version <= 0xff; ++version)
 	{
 		ASSERT_TRUE (fails (static_cast<uint8_t> (version))) << version;
 	}
 
 	// A body read refuses an unknown version as well
-	nano::vote read;
+	bool error = false;
 	nano::bufferstream stream (bytes.data () + 2, bytes.size () - 2);
-	ASSERT_TRUE (read.deserialize_body (stream, /* count */ 1, static_cast<nano::vote_version> (2)));
+	nano::vote const read{ error, stream, /* count */ 1, static_cast<nano::vote_version> (3) };
+	ASSERT_TRUE (error);
 }
 
 /*
@@ -747,7 +752,7 @@ TEST (vote, framed_body)
 
 	// Nor in a version this node cannot read
 	auto unknown = framed;
-	unknown[1] = 2;
+	unknown[1] = 3;
 	ASSERT_FALSE (nano::vote::framed_body (unknown));
 }
 
@@ -804,4 +809,116 @@ TEST (vote, version_1_drops_roots)
 	nano::vote const read{ error, stream };
 	ASSERT_FALSE (error);
 	ASSERT_EQ (vote, read);
+}
+
+/*
+ * This node reads and signs versions 1 and 2, nothing before the first and nothing past the second
+ */
+TEST (vote, readable_versions)
+{
+	ASSERT_EQ (nano::vote_version::v2, nano::vote::version_max);
+	ASSERT_TRUE (nano::vote::readable (nano::vote_version::v1));
+	ASSERT_TRUE (nano::vote::readable (nano::vote_version::v2));
+	ASSERT_FALSE (nano::vote::readable (static_cast<nano::vote_version> (0)));
+	ASSERT_FALSE (nano::vote::readable (static_cast<nano::vote_version> (3)));
+}
+
+/*
+ * A version 2 vote keeps the qualified root of each hash: it frames itself as version 2 with 65 bytes per hash, validates and reads back equal, roots included
+ */
+TEST (vote, version_2_round_trip)
+{
+	// Hashes at roots of both shapes
+	nano::keypair key;
+	std::vector<nano::qualified_hash> const hashes{ { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } }, { nano::block_hash{ 2 }, nano::qualified_root{ nano::root{ 8 }, nano::block_hash{ 0 } } } };
+	nano::vote const vote{ key.pub, key.prv, 0x1230, 2, hashes, nano::vote_version::v2 };
+	ASSERT_EQ (nano::vote_version::v2, vote.version);
+	ASSERT_EQ (hashes, vote.hashes);
+	ASSERT_FALSE (vote.validate ()); // validate returns false for a valid signature
+
+	// The frame names two hashes and version 2, then account, signature, timestamp and 65 bytes per hash
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		vote.serialize (stream);
+	}
+	ASSERT_EQ (2, bytes[0]);
+	ASSERT_EQ (2, bytes[1]);
+	ASSERT_EQ (2 + 32 + 64 + 8 + 2 * 65, bytes.size ());
+	ASSERT_EQ (vote.serialized_size (), bytes.size ());
+
+	// It reads back equal, signature intact
+	bool error = false;
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::vote const read{ error, stream };
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_EQ (vote, read);
+	ASSERT_EQ (nano::vote_version::v2, read.version);
+	ASSERT_FALSE (read.validate ()); // validate returns false for a valid signature
+}
+
+/*
+ * A version 2 vote signs "vote", the version byte, each hash with its compact root as on the wire, then the packed timestamp: a digest no version 1 vote and no other root can share
+ */
+TEST (vote, version_2_digest)
+{
+	nano::keypair key;
+	std::vector<nano::qualified_hash> const hashes{ { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } }, { nano::block_hash{ 2 }, nano::qualified_root{ nano::root{ 8 }, nano::block_hash{ 0 } } } };
+	nano::vote const vote{ key.pub, key.prv, 0x1230, 2, hashes, nano::vote_version::v2 };
+
+	// The digest worked out from its parts, the timestamp packed with duration 2
+	std::vector<uint8_t> input{ 'v', 'o', 't', 'e', 2 };
+	{
+		nano::vectorstream stream (input);
+		for (auto const & hash : hashes)
+		{
+			hash.serialize (stream);
+		}
+		nano::write (stream, uint64_t{ 0x1232 });
+	}
+	nano::blake2b<32> hasher;
+	hasher.update (input);
+	nano::block_hash const expected{ hasher.final () };
+	ASSERT_EQ (expected, vote.hash ());
+
+	// Version 1 over the same hashes signs another digest
+	nano::vote const first_version{ key.pub, key.prv, 0x1230, 2, hashes, nano::vote_version::v1 };
+	ASSERT_NE (first_version.hash (), vote.hash ());
+
+	// So does the first hash at a root of the other shape
+	auto moved = hashes;
+	moved[0].root = nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 0 } };
+	ASSERT_NE ((nano::vote{ key.pub, key.prv, 0x1230, 2, moved, nano::vote_version::v2 }).hash (), vote.hash ());
+}
+
+/*
+ * The signature of a version 2 vote covers its roots: a copy naming another root for one of its hashes fails validation
+ */
+TEST (vote, version_2_signs_roots)
+{
+	nano::keypair key;
+	nano::vote const vote{ key.pub, key.prv, 0x1230, 2, { { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } } }, nano::vote_version::v2 };
+	ASSERT_FALSE (vote.validate ()); // validate returns false for a valid signature
+
+	nano::vote tampered{ vote };
+	tampered.hashes[0].root = nano::qualified_root{ nano::root{ 9 }, nano::block_hash{ 9 } };
+	ASSERT_TRUE (tampered.validate ());
+}
+
+/*
+ * A vote's log output names its version, and that of a version 2 vote lists the roots of its hashes too
+ */
+TEST (vote, log_output)
+{
+	nano::keypair key;
+	nano::vote const first{ key.pub, key.prv, 0x1230, 0, nano::test::unrooted ({ nano::block_hash{ 1 } }) };
+	nano::vote const second{ key.pub, key.prv, 0x1230, 0, { { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } } }, nano::vote_version::v2 };
+	auto const first_text = fmt::format ("{}", nano::streamed (first));
+	auto const second_text = fmt::format ("{}", nano::streamed (second));
+
+	ASSERT_NE (std::string::npos, first_text.find ("version"));
+	ASSERT_EQ (std::string::npos, first_text.find ("roots"));
+	ASSERT_NE (std::string::npos, second_text.find ("version"));
+	ASSERT_NE (std::string::npos, second_text.find ("roots"));
 }

@@ -357,11 +357,43 @@ TEST (message_filter, vote_digest)
 	auto const intact = payload_of (published);
 	std::vector<uint8_t> const cut (intact.begin (), intact.end () - 1);
 	auto unknown = intact;
-	unknown[2] = 2; // The version, after the flags and the hash count
+	unknown[2] = 3; // The version, after the flags and the hash count, one this node cannot read
 	std::vector<uint8_t> const empty;
 	for (auto const & payload : { cut, unknown, empty })
 	{
 		ASSERT_NE (digest, filter.hash (published.header, payload));
 	}
 	ASSERT_NE (filter.hash (published.header, cut), filter.hash (published.header, unknown));
+}
+
+/*
+ * A version 2 vote digests alike in both kinds of vote_publish and apart from the version 1 vote over the same hashes, in a vote_publish as in a confirm_ack
+ * A confirm_ack carrying it stays apart from the vote_publish, since it may answer a confirm_req
+ */
+TEST (message_filter, vote_digest_version_2)
+{
+	auto const & network = nano::dev::network_params.network;
+	auto const config = make_config (/* size */ 4);
+	nano::transport::message_filter filter{ config };
+
+	// The same hashes signed in both versions
+	nano::keypair key;
+	std::vector<nano::qualified_hash> const hashes{ { nano::test::random_hash (), nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } } };
+	auto const second = std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_min, 0, hashes, nano::vote_version::v2);
+	auto const first = std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_min, 0, hashes, nano::vote_version::v1);
+
+	// Both kinds of vote_publish digest alike, the version 1 vote apart
+	nano::messages::vote_publish const published{ network, second };
+	auto const rebroadcast = nano::messages::vote_publish::rebroadcast (network, second);
+	nano::messages::vote_publish const first_published{ network, first };
+	auto const digest = filter.hash (published.header, payload_of (published));
+	ASSERT_EQ (digest, filter.hash (rebroadcast.header, payload_of (rebroadcast)));
+	ASSERT_NE (digest, filter.hash (first_published.header, payload_of (first_published)));
+
+	// A confirm_ack carrying it digests apart from the vote_publish and from the confirm_ack carrying the version 1 vote
+	nano::messages::confirm_ack const confirm_ack{ network, second };
+	nano::messages::confirm_ack const first_confirm_ack{ network, first };
+	auto const confirm_ack_digest = filter.hash (confirm_ack.header, payload_of (confirm_ack));
+	ASSERT_NE (digest, confirm_ack_digest);
+	ASSERT_NE (confirm_ack_digest, filter.hash (first_confirm_ack.header, payload_of (first_confirm_ack)));
 }
