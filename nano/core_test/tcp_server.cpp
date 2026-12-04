@@ -1131,3 +1131,35 @@ TEST (tcp_server, vote_publish_dropped)
 	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
 }
+
+/*
+ * One vote gets through both in a confirm_ack and in a vote_publish, whichever comes first: a confirm_ack may answer a confirm_req, so a copy flooded in a vote_publish must not make it a duplicate
+ * A rebroadcast copy of a vote that came in a vote_publish is still a duplicate
+ */
+TEST (tcp_server, same_vote_passes_duplicate_filter)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// One vote in a confirm_ack and then in a vote_publish, another vote in the opposite order
+	auto const first = nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () });
+	auto const second = nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () });
+	ASSERT_TRUE (peer.send (nano::messages::confirm_ack{ network, first }));
+	ASSERT_TRUE (peer.send (nano::messages::vote_publish{ network, first }));
+	ASSERT_TRUE (peer.send (nano::messages::vote_publish{ network, second }));
+	ASSERT_TRUE (peer.send (nano::messages::confirm_ack{ network, second }));
+
+	// All four get through, none is taken for a duplicate
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message, nano::stat::detail::confirm_ack, nano::stat::dir::in));
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_confirm_ack_message));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
+
+	// A peer rebroadcasting the first vote sends a duplicate of its vote_publish
+	ASSERT_TRUE (peer.send (nano::messages::vote_publish::rebroadcast (network, first)));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::message, nano::stat::detail::vote_publish, nano::stat::dir::in));
+}
