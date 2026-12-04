@@ -295,6 +295,9 @@ std::vector<sample> make_samples ()
 		}
 		add ("vote_ack max", std::make_unique<nano::messages::vote_ack> (network, 11, votes));
 	}
+	add ("vote_publish", std::make_unique<nano::messages::vote_publish> (network, nano::test::make_vote (key, random_hashes (1))));
+	add ("vote_publish rebroadcast", std::make_unique<nano::messages::vote_publish> (nano::messages::vote_publish::rebroadcast (network, nano::test::make_final_vote (key, random_hashes (2)))));
+	add ("vote_publish max", std::make_unique<nano::messages::vote_publish> (network, nano::test::make_vote (key, random_hashes (nano::vote::max_hashes))));
 
 	return samples;
 }
@@ -481,7 +484,7 @@ TEST (deserialize_message_payload, truncated)
 TEST (deserialize_message_payload, trailing_byte)
 {
 	auto const & network = nano::dev::network_params.network;
-	std::set<nano::messages::message_type> const extensible{ nano::messages::message_type::telemetry_ack, nano::messages::message_type::asc_pull_req, nano::messages::message_type::asc_pull_ack, nano::messages::message_type::vote_relay_req, nano::messages::message_type::vote_relay_ack, nano::messages::message_type::vote_req, nano::messages::message_type::vote_ack };
+	std::set<nano::messages::message_type> const extensible{ nano::messages::message_type::telemetry_ack, nano::messages::message_type::asc_pull_req, nano::messages::message_type::asc_pull_ack, nano::messages::message_type::vote_relay_req, nano::messages::message_type::vote_relay_ack, nano::messages::message_type::vote_req, nano::messages::message_type::vote_ack, nano::messages::message_type::vote_publish };
 	for (auto const & sample : make_samples ())
 	{
 		auto bytes = *sample.message->to_bytes ();
@@ -546,6 +549,11 @@ TEST (deserialize_message_payload, digest)
 	auto [confirm_ack_filtered, confirm_ack_filtered_status] = nano::deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network, digest);
 	ASSERT_NE (confirm_ack_filtered, nullptr);
 	ASSERT_EQ (dynamic_cast<nano::messages::confirm_ack &> (*confirm_ack_filtered).digest, digest);
+	nano::messages::vote_publish const vote_publish{ network, nano::test::make_vote (nano::keypair{}, random_hashes (1)) };
+	auto const vote_publish_bytes = vote_publish.to_bytes ();
+	auto [vote_publish_filtered, vote_publish_filtered_status] = nano::deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network, digest);
+	ASSERT_NE (vote_publish_filtered, nullptr);
+	ASSERT_EQ (dynamic_cast<nano::messages::vote_publish &> (*vote_publish_filtered).digest, digest);
 
 	// Without a filter there is no digest to clear
 	auto [publish_unfiltered, publish_unfiltered_status] = nano::deserialize_message_payload (payload_of (*publish_bytes), publish.header, network);
@@ -554,6 +562,9 @@ TEST (deserialize_message_payload, digest)
 	auto [confirm_ack_unfiltered, confirm_ack_unfiltered_status] = nano::deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network);
 	ASSERT_NE (confirm_ack_unfiltered, nullptr);
 	ASSERT_EQ (dynamic_cast<nano::messages::confirm_ack &> (*confirm_ack_unfiltered).digest, 0);
+	auto [vote_publish_unfiltered, vote_publish_unfiltered_status] = nano::deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network);
+	ASSERT_NE (vote_publish_unfiltered, nullptr);
+	ASSERT_EQ (dynamic_cast<nano::messages::vote_publish &> (*vote_publish_unfiltered).digest, 0);
 }
 
 /*
@@ -615,6 +626,18 @@ TEST (deserialize_message_payload, uniquers)
 	auto const answer_unshared = parse_answer (nullptr);
 	ASSERT_NE (answer_unshared, nullptr);
 	ASSERT_NE (answer_unshared, vote);
+
+	// And the same vote flooded in a vote_publish
+	nano::messages::vote_publish const vote_publish{ network, confirm_ack.vote };
+	auto const vote_publish_bytes = vote_publish.to_bytes ();
+	auto parse_published = [&] (nano::vote_uniquer * uniquer) -> std::shared_ptr<nano::vote> {
+		auto [message, status] = nano::deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network, /* digest */ 0, nullptr, uniquer);
+		return message ? dynamic_cast<nano::messages::vote_publish &> (*message).vote : nullptr;
+	};
+	ASSERT_EQ (parse_published (&vote_uniquer), vote);
+	auto const published_unshared = parse_published (nullptr);
+	ASSERT_NE (published_unshared, nullptr);
+	ASSERT_NE (published_unshared, vote);
 }
 
 /*

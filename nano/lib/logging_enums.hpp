@@ -173,6 +173,7 @@ enum class detail
 	vote_relay_ack,
 	vote_req,
 	vote_ack,
+	vote_publish,
 	bulk_pull,
 	bulk_push,
 	frontier_req,

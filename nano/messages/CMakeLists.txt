@@ -32,6 +32,8 @@ add_library(
   telemetry.hpp
   telemetry.cpp
   uniquers.hpp
+  vote_publish.hpp
+  vote_publish.cpp
   vote_relay.hpp
   vote_relay.cpp
   vote_request.hpp

@@ -7,6 +7,7 @@
 #include <nano/messages/keepalive.hpp>
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/messages/publish.hpp>
+#include <nano/messages/vote_publish.hpp>
 #include <nano/messages/vote_relay.hpp>
 #include <nano/messages/vote_request.hpp>
 #include <nano/node/block_processor.hpp>
@@ -561,23 +562,27 @@ TEST (tcp_server, dropped_message_leaves_duplicate_filter)
 	nano::test::peer peer{ node };
 	ASSERT_TRUE (peer.handshake ());
 
-	// A block and a vote for it
+	// A block and a vote for it, in both messages that flood votes
 	auto const send = make_genesis_send (system);
 	nano::messages::publish const publish{ nano::dev::network_params.network, send };
 	nano::messages::confirm_ack const confirm_ack{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { send }) };
+	nano::messages::vote_publish const vote_publish{ nano::dev::network_params.network, nano::test::make_final_vote (nano::dev::genesis_key, { send }) };
 
 	// Two copies of each over one connection, read in order, so the second arrives after the first was dropped
 	for (int i = 0; i < 2; ++i)
 	{
 		ASSERT_TRUE (peer.send (publish));
 		ASSERT_TRUE (peer.send (confirm_ack));
+		ASSERT_TRUE (peer.send (vote_publish));
 	}
 
 	// Every copy passed the filter and reached the full queue, none was taken for a duplicate
 	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_processor_overfill, nano::stat::detail::publish));
 	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_processor_overfill, nano::stat::detail::confirm_ack));
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_processor_overfill, nano::stat::detail::vote_publish));
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_publish_message));
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_confirm_ack_message));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
 }
 
 /*
@@ -1099,4 +1104,30 @@ TEST (tcp_server, vote_request_messages_dropped)
 	// Both pass the realtime filter and reach the dispatcher, which counts them as dropped by type; an ignored message would never get there
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_req, nano::stat::dir::in));
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_ack, nano::stat::dir::in));
+}
+
+/*
+ * Realtime connections accept a vote_publish, and a node that does not process it yet drops it under its message type
+ * A copy of it is counted as a duplicate and the connection carries on, as it does for the other flooded messages
+ */
+TEST (tcp_server, vote_publish_dropped)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// A vote goes out over the realtime connection
+	nano::messages::vote_publish const message{ nano::dev::network_params.network, nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
+	ASSERT_TRUE (peer.send (message));
+
+	// It passes the realtime filter and reaches the dispatcher, which counts it as dropped by type; an ignored message would never get there
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+
+	// A copy is a duplicate, and a different vote after it still arrives over the same connection
+	ASSERT_TRUE (peer.send (message));
+	nano::messages::vote_publish const other{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
+	ASSERT_TRUE (peer.send (other));
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
 }

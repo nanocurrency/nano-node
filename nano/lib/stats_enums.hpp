@@ -294,6 +294,7 @@ enum class detail
 	vote_relay_ack,
 	vote_req,
 	vote_ack,
+	vote_publish,
 
 	// dropped messages
 	confirm_ack_zero_account,
@@ -385,6 +386,7 @@ enum class detail
 	invalid_vote_relay_ack_message,
 	invalid_vote_req_message,
 	invalid_vote_ack_message,
+	invalid_vote_publish_message,
 	outdated_version,
 
 	// network
@@ -503,6 +505,7 @@ enum class detail
 	// duplicate
 	duplicate_publish_message,
 	duplicate_confirm_ack_message,
+	duplicate_vote_publish_message,
 
 	// telemetry
 	invalid_signature,

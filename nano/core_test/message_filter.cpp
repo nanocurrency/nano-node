@@ -200,11 +200,11 @@ TEST (message_filter, deduplicates)
 	auto const config = make_config (/* size */ 4);
 	nano::transport::message_filter const filter{ config };
 
-	// Of all the message types only publish and confirm_ack are deduplicated
+	// Of all the message types only publish, confirm_ack and vote_publish are deduplicated
 	for (auto const type : nano::enum_values<nano::messages::message_type> ())
 	{
 		SCOPED_TRACE (nano::messages::to_string (type));
-		auto const expected = type == nano::messages::message_type::publish || type == nano::messages::message_type::confirm_ack;
+		auto const expected = type == nano::messages::message_type::publish || type == nano::messages::message_type::confirm_ack || type == nano::messages::message_type::vote_publish;
 		ASSERT_EQ (expected, filter.deduplicates (type));
 	}
 
@@ -214,6 +214,7 @@ TEST (message_filter, deduplicates)
 	nano::transport::message_filter const disabled{ disabled_config };
 	ASSERT_FALSE (disabled.deduplicates (nano::messages::message_type::publish));
 	ASSERT_FALSE (disabled.deduplicates (nano::messages::message_type::confirm_ack));
+	ASSERT_FALSE (disabled.deduplicates (nano::messages::message_type::vote_publish));
 }
 
 /*

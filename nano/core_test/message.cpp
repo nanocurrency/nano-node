@@ -15,6 +15,7 @@
 
 #include <boost/asio/ip/address_v6.hpp>
 
+#include <algorithm>
 #include <optional>
 
 namespace
@@ -2446,4 +2447,99 @@ TEST (message, confirm_ack_vote_version)
 			ASSERT_TRUE (fails (version)) << version;
 		}
 	}
+}
+
+/*
+ * A vote_publish carries its flags and one framed vote, with the payload length in the header extensions: a vote sent by its representative's node reads back equal with no flag set
+ */
+TEST (message, vote_publish_serialization)
+{
+	nano::keypair key;
+	auto const vote = nano::test::make_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 }, nano::block_hash{ 2 }, nano::block_hash{ 3 } });
+	nano::messages::vote_publish const message{ nano::dev::network_params.network, vote };
+	ASSERT_FALSE (message.rebroadcasted ());
+	auto const bytes = message.to_bytes ();
+
+	// The flags byte, then the vote exactly as it frames itself
+	std::vector<uint8_t> frame;
+	{
+		nano::vectorstream stream (frame);
+		vote->serialize (stream);
+	}
+	ASSERT_EQ (nano::messages::message_header::size + 1 + frame.size (), bytes->size ());
+	ASSERT_EQ (0, bytes->at (nano::messages::message_header::size));
+	ASSERT_TRUE (std::equal (frame.begin (), frame.end (), bytes->begin () + nano::messages::message_header::size + 1));
+
+	// The header declares the payload length and the message reads back with the same vote
+	bool error = false;
+	nano::bufferstream stream (bytes->data (), bytes->size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+	ASSERT_EQ (nano::messages::message_type::vote_publish, header.type);
+	ASSERT_EQ (1 + frame.size (), header.payload_length_bytes ());
+	nano::messages::vote_publish const read (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_FALSE (read.rebroadcasted ());
+	ASSERT_EQ (*vote, *read.vote);
+}
+
+/*
+ * A vote a peer passes on carries the rebroadcast flag, which survives the round trip
+ */
+TEST (message, vote_publish_rebroadcast)
+{
+	nano::keypair key;
+	auto const vote = nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } });
+	auto const message = nano::messages::vote_publish::rebroadcast (nano::dev::network_params.network, vote);
+	ASSERT_TRUE (message.rebroadcasted ());
+	ASSERT_EQ (nano::messages::vote_publish::flag_rebroadcasted, message.flags);
+	auto const bytes = message.to_bytes ();
+	ASSERT_EQ (nano::messages::vote_publish::flag_rebroadcasted, bytes->at (nano::messages::message_header::size));
+
+	bool error = false;
+	nano::bufferstream stream (bytes->data (), bytes->size ());
+	nano::messages::message_header header (error, stream);
+	ASSERT_FALSE (error);
+	nano::messages::vote_publish const read (error, stream, header);
+	ASSERT_FALSE (error);
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_TRUE (read.rebroadcasted ());
+	ASSERT_EQ (*vote, *read.vote);
+}
+
+/*
+ * A vote_publish cut short anywhere, or carrying a vote in a version this node cannot read, is malformed, while bytes past the vote are left for fields of newer versions
+ */
+TEST (message, vote_publish_invalid)
+{
+	nano::keypair key;
+	nano::messages::vote_publish const message{ nano::dev::network_params.network, nano::test::make_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } }) };
+	auto const bytes = message.to_bytes ();
+	std::vector<uint8_t> const payload (bytes->begin () + nano::messages::message_header::size, bytes->end ());
+
+	// Reads the payload under the message's header, returning true on error
+	auto fails = [&message] (std::vector<uint8_t> const & payload) {
+		bool error = false;
+		nano::bufferstream stream (payload.data (), payload.size ());
+		nano::messages::vote_publish const read (error, stream, message.header);
+		return error;
+	};
+	ASSERT_FALSE (fails (payload));
+
+	// Every length short of the whole payload fails
+	for (std::size_t length = 0; length < payload.size (); ++length)
+	{
+		ASSERT_TRUE (fails (std::vector<uint8_t> (payload.begin (), payload.begin () + length))) << length;
+	}
+
+	// A vote version this node cannot read fails, the byte after the flags and the hash count
+	auto unknown = payload;
+	unknown[2] = 2;
+	ASSERT_TRUE (fails (unknown));
+
+	// Bytes past the vote are ignored
+	auto longer = payload;
+	longer.push_back (0xab);
+	ASSERT_FALSE (fails (longer));
 }

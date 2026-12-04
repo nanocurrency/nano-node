@@ -16,6 +16,7 @@
 #include <nano/messages/publish.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/messages/uniquers.hpp>
+#include <nano/messages/vote_publish.hpp>
 #include <nano/messages/vote_relay.hpp>
 #include <nano/messages/vote_request.hpp>
 
@@ -268,6 +269,17 @@ nano::vote_uniquer * vote_uniquer)
 				return { std::move (message), deserialize_message_status::success };
 			}
 			return { nullptr, deserialize_message_status::invalid_vote_ack_message };
+		}
+		break;
+		case nano::messages::message_type::vote_publish:
+		{
+			bool error = false;
+			auto message = std::make_unique<nano::messages::vote_publish> (error, stream, header, digest, vote_uniquer);
+			if (!error) // Intentionally not checking at_end here for forward compatibility
+			{
+				return { std::move (message), deserialize_message_status::success };
+			}
+			return { nullptr, deserialize_message_status::invalid_vote_publish_message };
 		}
 		break;
 		case nano::messages::message_type::invalid:

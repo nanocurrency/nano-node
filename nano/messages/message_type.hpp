@@ -32,6 +32,7 @@ enum class message_type : uint8_t
 	asc_pull_ack = 0x0f,
 	vote_req = 0x10,
 	vote_ack = 0x11,
+	vote_publish = 0x12,
 	vote_relay_req = 0x13,
 	vote_relay_ack = 0x14,
 };
