@@ -210,7 +210,6 @@ void vote_relay_ack::serialize (nano::stream & stream) const
 	nano::write (stream, nano::narrow_cast<uint8_t> (votes.size ()));
 	for (auto const & vote : votes)
 	{
-		nano::write (stream, nano::narrow_cast<uint8_t> (vote->hashes.size ()));
 		vote->serialize (stream);
 	}
 }
@@ -232,9 +231,7 @@ bool vote_relay_ack::deserialize (nano::stream & stream, nano::vote_uniquer * un
 		votes.reserve (count);
 		for (uint8_t i = 0; i < count && !error; ++i)
 		{
-			uint8_t hash_count{ 0 };
-			nano::read (stream, hash_count);
-			auto vote = nano::make_shared<nano::vote> (error, stream, hash_count);
+			auto vote = nano::make_shared<nano::vote> (error, stream);
 			if (!error)
 			{
 				if (uniquer)
@@ -252,11 +249,6 @@ bool vote_relay_ack::deserialize (nano::stream & stream, nano::vote_uniquer * un
 	return error;
 }
 
-std::size_t vote_relay_ack::vote_size (std::shared_ptr<nano::vote> const & vote)
-{
-	return sizeof (uint8_t) + nano::vote::size (nano::narrow_cast<uint8_t> (vote->hashes.size ()));
-}
-
 std::deque<std::vector<std::shared_ptr<nano::vote>>> vote_relay_ack::batch_votes (std::deque<std::shared_ptr<nano::vote>> const & votes)
 {
 	std::deque<std::vector<std::shared_ptr<nano::vote>>> result;
@@ -264,7 +256,7 @@ std::deque<std::vector<std::shared_ptr<nano::vote>>> vote_relay_ack::batch_votes
 	std::size_t payload{ base_size };
 	for (auto const & vote : votes)
 	{
-		auto const bytes = vote_size (vote);
+		auto const bytes = vote->serialized_size ();
 		if (batch.size () >= max_votes || payload + bytes > max_payload)
 		{
 			result.push_back (std::move (batch));
@@ -286,7 +278,7 @@ std::size_t vote_relay_ack::payload_size () const
 	std::size_t result = base_size;
 	for (auto const & vote : votes)
 	{
-		result += vote_size (vote);
+		result += vote->serialized_size ();
 	}
 	return result;
 }

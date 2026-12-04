@@ -71,8 +71,8 @@ public: // Logging
 /*
  * Binary Format:
  * [message_header] Common message header
- * [variable] Vote
- * - Serialized/deserialized by the `nano::vote` class.
+ * [variable] Vote body, see nano::vote
+ * - Its hash count is determined by the header's count bits.
  *
  * Header extensions:
  * - [0xf000] Count (for V1 protocol)

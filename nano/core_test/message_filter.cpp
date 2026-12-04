@@ -93,7 +93,7 @@ TEST (message_filter, same_payload)
 	nano::messages::publish const publish{ network, make_receive () };
 	auto const payload = payload_of (publish);
 	ASSERT_EQ (payload.size (), nano::block::size (nano::block_type::change));
-	ASSERT_EQ (payload.size (), nano::vote::size (/* count */ 1));
+	ASSERT_EQ (payload.size (), nano::vote::body_size (/* count */ 1, nano::vote_version::v1));
 
 	// Headers under which the same payload is a change block and a vote
 	auto change_header = publish.header;

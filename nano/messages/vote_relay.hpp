@@ -85,8 +85,7 @@ public: // Logging
  * - [0x02] Last ack of the request, no more votes follow
  * [1 byte] Count of votes
  * - An ack without votes ends its request as well
- * [N x (1 byte (hash count) + vote)] Votes prefixed with their hash count
- * - Each vote is serialized/deserialized by the `nano::vote` class.
+ * [N x vote] Votes, each framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
  *
  * Header extensions:
  * - [0xffff] Payload length in bytes
@@ -114,9 +113,6 @@ public:
 
 	constexpr static std::size_t max_votes = 64;
 
-	// Size of a single vote on the wire, including the hash count prefix
-	static std::size_t vote_size (std::shared_ptr<nano::vote> const &);
-
 	// Maximum total payload size that fits the 16 bit length field
 	constexpr static std::size_t max_payload = std::numeric_limits<uint16_t>::max ();
 
@@ -125,15 +121,18 @@ public:
 
 	// Wire flag set on the terminator of a request the relay did not take, which tells it from an answer with no votes
 	static uint8_t constexpr flag_refused = 1 << 0;
+	// Wire flag set on the last ack of a request, no more votes follow it; an empty ack ends a request as well
+	static uint8_t constexpr flag_completed = 1 << 1;
+
 	// Whether the relay refused the request, read from the flags
 	bool refused () const;
+
 	// Terminator of a request the relay did not take
 	static vote_relay_ack refusal (nano::network_constants const &, id_t);
 
-	// Wire flag set on the last ack of a request, no more votes follow it; an empty ack ends a request as well
-	static uint8_t constexpr flag_completed = 1 << 1;
 	// Whether no more votes follow this ack, read from the flags
 	bool completed () const;
+
 	// Last ack of a request, carrying its final votes if any
 	static vote_relay_ack completion (nano::network_constants const &, id_t, std::vector<std::shared_ptr<nano::vote>> const &);
 

@@ -168,7 +168,7 @@ void confirm_req::operator() (nano::object_stream & obs) const
 
 confirm_ack::confirm_ack (bool & error_a, nano::stream & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
 	message (header_a),
-	vote{ nano::make_shared<nano::vote> (error_a, stream_a) },
+	vote{ nano::make_shared<nano::vote> (error_a, stream_a, hash_count (header_a), nano::vote_version::v1) },
 	digest{ digest_a }
 {
 	if (!error_a && uniquer_a)
@@ -201,7 +201,7 @@ confirm_ack::confirm_ack (nano::network_constants const & constants, std::shared
 void confirm_ack::serialize (nano::stream & stream_a) const
 {
 	header.serialize (stream_a);
-	vote->serialize (stream_a);
+	vote->serialize_body (stream_a);
 }
 
 bool confirm_ack::operator== (confirm_ack const & other_a) const
@@ -230,7 +230,7 @@ uint8_t confirm_ack::hash_count (const message_header & header)
 std::size_t confirm_ack::size (const message_header & header)
 {
 	auto const count = hash_count (header);
-	return nano::vote::size (count);
+	return nano::vote::body_size (count, nano::vote_version::v1);
 }
 
 bool confirm_ack::is_rebroadcasted () const

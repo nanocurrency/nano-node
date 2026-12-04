@@ -180,7 +180,6 @@ void vote_ack::serialize (nano::stream & stream) const
 	nano::write (stream, nano::narrow_cast<uint8_t> (votes.size ()));
 	for (auto const & vote : votes)
 	{
-		nano::write (stream, nano::narrow_cast<uint8_t> (vote->hashes.size ()));
 		vote->serialize (stream);
 	}
 }
@@ -199,9 +198,7 @@ bool vote_ack::deserialize (nano::stream & stream, nano::vote_uniquer * uniquer)
 		votes.reserve (votes_count);
 		for (uint8_t i = 0; i < votes_count && !error; ++i)
 		{
-			uint8_t hash_count{ 0 };
-			nano::read (stream, hash_count);
-			auto vote = nano::make_shared<nano::vote> (error, stream, hash_count);
+			auto vote = nano::make_shared<nano::vote> (error, stream);
 			if (!error)
 			{
 				if (uniquer)
@@ -222,17 +219,12 @@ bool vote_ack::deserialize (nano::stream & stream, nano::vote_uniquer * uniquer)
 	return error || refusal_with_votes;
 }
 
-std::size_t vote_ack::vote_size (std::shared_ptr<nano::vote> const & vote)
-{
-	return sizeof (uint8_t) + nano::vote::size (nano::narrow_cast<uint8_t> (vote->hashes.size ()));
-}
-
 std::size_t vote_ack::payload_size () const
 {
 	std::size_t result = base_size;
 	for (auto const & vote : votes)
 	{
-		result += vote_size (vote);
+		result += vote->serialized_size ();
 	}
 	return result;
 }
