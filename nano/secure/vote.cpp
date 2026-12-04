@@ -8,7 +8,6 @@
 
 #include <boost/property_tree/json_parser.hpp>
 
-#include <algorithm>
 #include <iterator>
 
 nano::vote::vote (bool & error_a, nano::stream & stream_a)
@@ -16,9 +15,9 @@ nano::vote::vote (bool & error_a, nano::stream & stream_a)
 	error_a = deserialize (stream_a);
 }
 
-nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a)
+nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a, nano::vote_version version_a)
 {
-	error_a = deserialize (stream_a, count_a);
+	error_a = deserialize_body (stream_a, count_a, version_a);
 }
 
 nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::block_hash> const & hashes) :
@@ -35,6 +34,33 @@ void nano::vote::serialize (nano::stream & stream_a) const
 {
 	debug_assert (hashes.size () <= max_hashes);
 
+	write (stream_a, nano::narrow_cast<uint8_t> (hashes.size ()));
+	write (stream_a, nano::vote_version::v1);
+	serialize_body (stream_a);
+}
+
+bool nano::vote::deserialize (nano::stream & stream_a)
+{
+	auto error = false;
+	try
+	{
+		uint8_t count{ 0 };
+		nano::read (stream_a, count);
+		nano::vote_version version{};
+		nano::read (stream_a, version);
+		error = deserialize_body (stream_a, count, version);
+	}
+	catch (std::runtime_error const &)
+	{
+		error = true;
+	}
+	return error;
+}
+
+void nano::vote::serialize_body (nano::stream & stream_a) const
+{
+	debug_assert (hashes.size () <= max_hashes);
+
 	write (stream_a, account);
 	write (stream_a, signature);
 	write (stream_a, boost::endian::native_to_little (timestamp_m));
@@ -44,35 +70,14 @@ void nano::vote::serialize (nano::stream & stream_a) const
 	}
 }
 
-bool nano::vote::deserialize (nano::stream & stream_a)
+bool nano::vote::deserialize_body (nano::stream & stream_a, uint8_t count, nano::vote_version version)
 {
-	auto error = false;
-	try
+	// A version this node does not know has a body it cannot read
+	if (version != nano::vote_version::v1)
 	{
-		read_fixed_part (stream_a);
-
-		// The rest of the stream is hashes, so the vector grows once instead of with every hash
-		if (auto const available = stream_a.in_avail (); available > 0)
-		{
-			hashes.reserve (std::min (static_cast<std::size_t> (available) / sizeof (nano::block_hash), max_hashes));
-		}
-
-		while (stream_a.in_avail () > 0 && hashes.size () < max_hashes)
-		{
-			nano::block_hash block_hash;
-			nano::read (stream_a, block_hash);
-			hashes.push_back (block_hash);
-		}
+		return true;
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
-}
 
-bool nano::vote::deserialize (nano::stream & stream_a, uint8_t count)
-{
 	auto error = false;
 	try
 	{
@@ -93,9 +98,15 @@ bool nano::vote::deserialize (nano::stream & stream_a, uint8_t count)
 	return error;
 }
 
-std::size_t nano::vote::size (uint8_t count)
+std::size_t nano::vote::serialized_size () const
 {
-	debug_assert (count <= max_hashes);
+	auto const count = nano::narrow_cast<uint8_t> (hashes.size ());
+	return sizeof (count) + sizeof (nano::vote_version) + body_size (count, nano::vote_version::v1);
+}
+
+std::size_t nano::vote::body_size (uint8_t count, nano::vote_version version)
+{
+	debug_assert (version == nano::vote_version::v1);
 	return partial_size + count * sizeof (nano::block_hash);
 }
 
