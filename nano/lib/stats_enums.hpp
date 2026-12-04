@@ -338,6 +338,7 @@ enum class detail
 	representatives_erase_stale,
 	already_rebroadcasted,
 	rebroadcast_unnecessary,
+	newer_version,
 	rebroadcast_hashes,
 
 	// election specific
