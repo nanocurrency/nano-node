@@ -153,7 +153,7 @@ nano::vote_results nano::vote_router::vote (nano::vote_context const & context, 
 	debug_assert (!vote->validate ()); // false => valid vote
 	// If present, filter should be set to one of the hashes in the vote
 	debug_assert (filter.is_zero () || std::any_of (vote->hashes.begin (), vote->hashes.end (), [&filter] (auto const & hash) {
-		return hash == filter;
+		return hash.hash == filter;
 	}));
 
 	auto const & hashes = vote->hashes;
@@ -172,7 +172,7 @@ nano::vote_results nano::vote_router::vote (nano::vote_context const & context, 
 
 	// Positions ordered by their hash, so inserting a position fails if its hash occurred before
 	auto const hash_less = [&hashes] (uint8_t lhs, uint8_t rhs) {
-		return hashes[lhs] < hashes[rhs];
+		return hashes[lhs].hash < hashes[rhs].hash;
 	};
 	boost::container::flat_set<uint8_t, decltype (hash_less), boost::container::static_vector<uint8_t, nano::vote::max_hashes>> seen{ hash_less };
 
@@ -189,7 +189,7 @@ nano::vote_results nano::vote_router::vote (nano::vote_context const & context, 
 		std::shared_lock lock{ mutex };
 		for (size_t position = 0; position < hashes.size (); ++position)
 		{
-			auto const & hash = hashes[position];
+			auto const & hash = hashes[position].hash;
 
 			// Ignore votes for other hashes if a filter is set
 			if (!filter.is_zero () && hash != filter)
@@ -224,7 +224,7 @@ nano::vote_results nano::vote_router::vote (nano::vote_context const & context, 
 
 	for (auto const & [position, election] : matches)
 	{
-		results.set (position, election->vote (vote->account, vote->timestamp (), hashes[position], context.source, context.tier));
+		results.set (position, election->vote (vote->account, vote->timestamp (), hashes[position].hash, context.source, context.tier));
 	}
 
 	// All distinct hashes should have their result set
@@ -263,7 +263,7 @@ nano::vote_results nano::vote_router::vote (nano::vote_context const & context, 
 		for (auto const & [position, election] : matches)
 		{
 			// Any other result means the election got the vote from the cache or is over already
-			if (election->vote (vote->account, vote->timestamp (), hashes[position], context.source, context.tier) == nano::vote_code::vote)
+			if (election->vote (vote->account, vote->timestamp (), hashes[position].hash, context.source, context.tier) == nano::vote_code::vote)
 			{
 				results.set (position, nano::vote_code::vote);
 			}

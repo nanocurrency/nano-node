@@ -145,7 +145,7 @@ TEST (vote_replier, single_hash_reply)
 
 	ASSERT_TRUE (ack.vote->is_final ());
 	ASSERT_EQ (1, ack.vote->hashes.size ());
-	ASSERT_EQ (blocks[0]->hash (), ack.vote->hashes[0]);
+	ASSERT_EQ (blocks[0]->hash (), ack.vote->hashes[0].hash);
 	ASSERT_EQ (nano::dev::genesis_key.pub, ack.vote->account);
 }
 
@@ -182,7 +182,7 @@ TEST (vote_replier, multiple_hashes_reply)
 	ASSERT_EQ (3, ack.vote->hashes.size ());
 	for (auto const & block : blocks)
 	{
-		ASSERT_TRUE (std::find (ack.vote->hashes.begin (), ack.vote->hashes.end (), block->hash ()) != ack.vote->hashes.end ());
+		ASSERT_TRUE (std::ranges::find (ack.vote->hashes, block->hash (), &nano::qualified_hash::hash) != ack.vote->hashes.end ());
 	}
 }
 
@@ -216,7 +216,7 @@ TEST (vote_replier, mixed_known_unknown)
 	auto ack = future.get ();
 
 	ASSERT_EQ (1, ack.vote->hashes.size ());
-	ASSERT_EQ (blocks[0]->hash (), ack.vote->hashes[0]);
+	ASSERT_EQ (blocks[0]->hash (), ack.vote->hashes[0].hash);
 }
 
 /*
@@ -330,7 +330,7 @@ TEST (vote_replier, integration_confirm_req)
 
 	ASSERT_TRUE (ack.vote->is_final ());
 	ASSERT_EQ (1, ack.vote->hashes.size ());
-	ASSERT_EQ (send->hash (), ack.vote->hashes[0]);
+	ASSERT_EQ (send->hash (), ack.vote->hashes[0].hash);
 	ASSERT_EQ (nano::dev::genesis_key.pub, ack.vote->account);
 }
 
@@ -381,7 +381,7 @@ TEST (vote_replier, forked_open)
 	auto ack = future.get ();
 
 	ASSERT_EQ (1, ack.vote->hashes.size ());
-	ASSERT_EQ (open0->hash (), ack.vote->hashes[0]); // Vote for the correct fork alternative
+	ASSERT_EQ (open0->hash (), ack.vote->hashes[0].hash); // Vote for the correct fork alternative
 	ASSERT_EQ (nano::dev::genesis_key.pub, ack.vote->account);
 }
 
@@ -469,7 +469,7 @@ TEST (vote_replier, epoch_conflict)
 	auto ack1 = future1.get ();
 
 	ASSERT_EQ (1, ack1.vote->hashes.size ());
-	ASSERT_EQ (change->hash (), ack1.vote->hashes[0]); // Vote for the correct alternative (change block)
+	ASSERT_EQ (change->hash (), ack1.vote->hashes[0].hash); // Vote for the correct alternative (change block)
 	ASSERT_EQ (nano::dev::genesis_key.pub, ack1.vote->account);
 
 	// Process the conflicting epoch block
@@ -488,7 +488,7 @@ TEST (vote_replier, epoch_conflict)
 	auto ack2 = future2.get ();
 
 	ASSERT_EQ (1, ack2.vote->hashes.size ());
-	ASSERT_EQ (epoch_open->hash (), ack2.vote->hashes[0]); // Vote for the epoch block
+	ASSERT_EQ (epoch_open->hash (), ack2.vote->hashes[0].hash); // Vote for the epoch block
 	ASSERT_EQ (nano::dev::genesis_key.pub, ack2.vote->account);
 }
 
@@ -521,7 +521,7 @@ TEST (vote_replier, cemented_no_spacing)
 
 	for (auto const & block : blocks)
 	{
-		ASSERT_TRUE (std::find (ack.vote->hashes.begin (), ack.vote->hashes.end (), block->hash ()) != ack.vote->hashes.end ());
+		ASSERT_TRUE (std::ranges::find (ack.vote->hashes, block->hash (), &nano::qualified_hash::hash) != ack.vote->hashes.end ());
 	}
 }
 
@@ -580,7 +580,7 @@ TEST (vote_replier, multiple_representatives)
 	{
 		ASSERT_TRUE (vote->is_final ());
 		ASSERT_EQ (1, vote->hashes.size ());
-		ASSERT_EQ (blocks[0]->hash (), vote->hashes[0]);
+		ASSERT_EQ (blocks[0]->hash (), vote->hashes[0].hash);
 		signers.insert (vote->account);
 	}
 
@@ -689,7 +689,10 @@ TEST (vote_replier, overfill_evicts_oldest)
 	channel->saturate (nano::transport::traffic_type::vote_reply);
 	channel->observe<nano::messages::confirm_ack> ([replied] (nano::messages::confirm_ack const & ack) {
 		nano::lock_guard<nano::mutex> guard{ replied->mutex };
-		replied->hashes.insert (replied->hashes.end (), ack.vote->hashes.begin (), ack.vote->hashes.end ());
+		for (auto const & hash : ack.vote->hashes)
+		{
+			replied->hashes.push_back (hash.hash);
+		}
 	});
 
 	// Three requests on a channel that may queue two, the first one makes room for the third and counts as overfill

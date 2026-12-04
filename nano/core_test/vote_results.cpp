@@ -21,7 +21,7 @@ TEST (vote_results_DeathTest, set_outside_vote)
 	// The last hash takes a result
 	results.set (1, nano::vote_code::vote);
 	ASSERT_EQ (1, results.size ());
-	ASSERT_EQ (nano::vote_code::vote, results.at (vote->hashes[1]));
+	ASSERT_EQ (nano::vote_code::vote, results.at (vote->hashes[1].hash));
 
 	// The position after it belongs to no hash
 	ASSERT_DEATH_IF_SUPPORTED (results.set (2, nano::vote_code::vote), "position < codes.size");

@@ -406,14 +406,14 @@ nano::vote_rebroadcaster_index::result nano::vote_rebroadcaster_index::check_and
 		}
 	};
 
-	bool should_rebroadcast = std::any_of (vote->hashes.begin (), vote->hashes.end (), check_hash);
+	bool should_rebroadcast = std::any_of (vote->hashes.begin (), vote->hashes.end (), [&check_hash] (auto const & hash) { return check_hash (hash.hash); });
 	if (!should_rebroadcast)
 	{
 		return result::rebroadcast_unnecessary;
 	}
 
 	// Update the history with the new vote info
-	for (auto const & hash : vote->hashes)
+	for (auto const & [hash, root] : vote->hashes)
 	{
 		if (auto existing = history.get<tag_block_hash> ().find (hash); existing != history.get<tag_block_hash> ().end ())
 		{

@@ -56,7 +56,7 @@ public:
 	{
 		return std::views::iota (size_t{ 0 }, codes.size ())
 		| std::views::filter ([this] (size_t position) { return routed.test (position); })
-		| std::views::transform ([this] (size_t position) { return entry{ position, vote->hashes[position], codes[position] }; });
+		| std::views::transform ([this] (size_t position) { return entry{ position, vote->hashes[position].hash, codes[position] }; });
 	}
 
 private:
