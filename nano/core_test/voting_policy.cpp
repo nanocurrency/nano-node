@@ -879,7 +879,7 @@ TEST (voting_policy, reply_final_eligible)
 	// Sign with the reply permit and verify the vote
 	nano::keypair rep;
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
-	auto votes = policy.sign (nano::vote_type::final, { *result }, signer);
+	auto votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, { *result }, signer);
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_TRUE (votes[0]->is_final ());
 	ASSERT_EQ (votes[0]->hashes.size (), 1);
@@ -962,7 +962,7 @@ TEST (voting_policy, reply_final_fork_returns_recorded_hash)
 
 	// Signing with this permit produces a vote for the originally committed block
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
-	auto votes = policy.sign (nano::vote_type::final, { *result }, signer);
+	auto votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, { *result }, signer);
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_TRUE (votes[0]->is_final ());
 	ASSERT_EQ (votes[0]->hashes[0].hash, send1a->hash ());
@@ -1034,7 +1034,7 @@ TEST (voting_policy_DeathTest, sign_type_mismatch)
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
 
 	// Passing normal permits with vote_type::final must crash
-	ASSERT_DEATH_IF_SUPPORTED (policy.sign (nano::vote_type::final, { *normal_permit }, signer), "");
+	ASSERT_DEATH_IF_SUPPORTED (policy.sign (nano::vote_type::final, nano::vote_version::v1, { *normal_permit }, signer), "");
 }
 
 // Empty permits returns empty votes — signer is not called
@@ -1051,7 +1051,7 @@ TEST (voting_policy, sign_empty)
 		callback (key.pub, key.prv);
 	};
 
-	auto votes = policy.sign (nano::vote_type::normal, {}, signer);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, {}, signer);
 	ASSERT_TRUE (votes.empty ());
 	ASSERT_FALSE (signer_called);
 }
@@ -1083,7 +1083,7 @@ TEST (voting_policy, sign_single_permit)
 
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
 	nano::millis_t ts = 99008; // 16-byte aligned for clean assertion
-	auto votes = policy.sign (nano::vote_type::normal, { *permit }, signer, ts);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *permit }, signer, ts);
 
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_EQ (votes[0]->hashes.size (), 1);
@@ -1135,7 +1135,7 @@ TEST (voting_policy, sign_multiple_permits)
 	ASSERT_TRUE (permit2);
 
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
-	auto votes = policy.sign (nano::vote_type::normal, { *permit1, *permit2 }, signer, 99008);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *permit1, *permit2 }, signer, 99008);
 
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_EQ (votes[0]->hashes.size (), 2);
@@ -1173,7 +1173,7 @@ TEST (voting_policy, sign_multiple_signers)
 		callback (rep1.pub, rep1.prv);
 		callback (rep2.pub, rep2.prv);
 	};
-	auto votes = policy.sign (nano::vote_type::normal, { *permit }, signer, 99008);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *permit }, signer, 99008);
 
 	ASSERT_EQ (votes.size (), 2);
 	ASSERT_EQ (votes[0]->account, rep1.pub);
@@ -1208,7 +1208,7 @@ TEST (voting_policy, sign_final_type)
 	ASSERT_TRUE (permit);
 
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
-	auto votes = policy.sign (nano::vote_type::final, { *permit }, signer);
+	auto votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, { *permit }, signer);
 
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_TRUE (votes[0]->is_final ());
@@ -1245,7 +1245,7 @@ TEST (voting_policy, sign_normal_custom_timestamp)
 
 	// Test with a non-aligned timestamp to verify masking behavior
 	nano::millis_t ts = 12345;
-	auto votes = policy.sign (nano::vote_type::normal, { *permit }, signer, ts);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *permit }, signer, ts);
 
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_EQ (votes[0]->timestamp (), ts & nano::vote::timestamp_mask);
@@ -1278,7 +1278,7 @@ TEST (voting_policy, sign_no_signers)
 	ASSERT_TRUE (permit);
 
 	nano::voting_policy::vote_signer_t empty_signer = [] (auto const &) {};
-	auto votes = policy.sign (nano::vote_type::normal, { *permit }, empty_signer, 99008);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *permit }, empty_signer, 99008);
 
 	ASSERT_TRUE (votes.empty ());
 }
@@ -1308,7 +1308,7 @@ TEST (voting_policy, sign_split_votes)
 		callback (rep2.pub, rep2.prv);
 	};
 	nano::millis_t const timestamp = 99008; // 16-byte aligned for clean assertion
-	auto votes = policy.sign (nano::vote_type::normal, permits, signer, timestamp);
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, permits, signer, timestamp);
 
 	// Three votes per representative, the first representative's ahead of the second's, all validly signed with the same normal timestamp and duration
 	ASSERT_EQ (6, votes.size ());
@@ -1338,7 +1338,7 @@ TEST (voting_policy, sign_split_votes)
 	}
 
 	// A final signing splits the same way, and every one of its votes is a validly signed final vote
-	auto final_votes = policy.sign (nano::vote_type::final, final_permits, signer);
+	auto final_votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, final_permits, signer);
 	ASSERT_EQ (6, final_votes.size ());
 	for (auto const & vote : final_votes)
 	{
@@ -1474,13 +1474,13 @@ TEST (voting_policy, full_send_receive_sign)
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
 
 	// Sign normal vote
-	auto normal_votes = policy.sign (nano::vote_type::normal, { *normal_permit }, signer, 99008);
+	auto normal_votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *normal_permit }, signer, 99008);
 	ASSERT_EQ (normal_votes.size (), 1);
 	ASSERT_FALSE (normal_votes[0]->is_final ());
 	ASSERT_FALSE (normal_votes[0]->validate ());
 
 	// Sign final vote
-	auto final_votes = policy.sign (nano::vote_type::final, { *final_permit }, signer);
+	auto final_votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, { *final_permit }, signer);
 	ASSERT_EQ (final_votes.size (), 1);
 	ASSERT_TRUE (final_votes[0]->is_final ());
 	ASSERT_FALSE (final_votes[0]->validate ());
@@ -1581,7 +1581,7 @@ TEST (voting_policy, final_vote_fork_safety)
 
 	// Sign the final vote successfully
 	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
-	auto votes_a = policy.sign (nano::vote_type::final, { *permit_a }, signer);
+	auto votes_a = policy.sign (nano::vote_type::final, nano::vote_version::v1, { *permit_a }, signer);
 	ASSERT_EQ (votes_a.size (), 1);
 	ASSERT_TRUE (votes_a[0]->is_final ());
 
@@ -1609,4 +1609,47 @@ TEST (voting_policy, final_vote_fork_safety)
 	ASSERT_FALSE (ledger.rollback (txn, send1b->hash ()));
 	ASSERT_TRUE (policy.reply_final (txn, *send1a));
 	ASSERT_TRUE (policy.vote_final (txn, *send1a));
+}
+
+/*
+ * Signing in version 2 names each permit's qualified root in the votes, which validate, while version 1 leaves the roots zero
+ */
+TEST (voting_policy, sign_version_2)
+{
+	auto ctx = nano::test::ledger_empty ();
+	auto & ledger = ctx.ledger ();
+	auto & pool = ctx.pool ();
+	nano::voting_policy policy{ ledger };
+	nano::keypair key1, rep;
+	nano::block_builder builder;
+
+	auto send1 = builder.state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 100)
+				 .link (key1.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	ASSERT_EQ (nano::block_status::progress, ledger.process (ledger.tx_begin_write (), send1));
+
+	auto txn = ledger.tx_begin_read ();
+	auto permit = policy.vote (txn, *send1);
+	ASSERT_TRUE (permit);
+	nano::voting_policy::vote_signer_t signer = [&rep] (auto const & callback) { callback (rep.pub, rep.prv); };
+
+	// Version 2 carries the block's root
+	auto second = policy.sign (nano::vote_type::normal, nano::vote_version::v2, { *permit }, signer, 99008);
+	ASSERT_EQ (1, second.size ());
+	ASSERT_EQ (nano::vote_version::v2, second[0]->version);
+	ASSERT_EQ ((std::vector<nano::qualified_hash>{ { send1->hash (), send1->qualified_root () } }), second[0]->hashes);
+	ASSERT_FALSE (second[0]->validate ()); // validate() returns false when signature is valid
+
+	// Version 1 leaves it zero
+	auto first = policy.sign (nano::vote_type::normal, nano::vote_version::v1, { *permit }, signer, 99008);
+	ASSERT_EQ (1, first.size ());
+	ASSERT_EQ (nano::vote_version::v1, first[0]->version);
+	ASSERT_EQ (nano::test::unrooted ({ send1->hash () }), first[0]->hashes);
+	ASSERT_FALSE (first[0]->validate ()); // validate() returns false when signature is valid
 }

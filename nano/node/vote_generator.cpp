@@ -168,7 +168,7 @@ void nano::vote_generator::broadcast_normal (std::vector<nano::vote_permit> perm
 {
 	debug_assert (permits.size () <= nano::vote::max_hashes);
 
-	auto votes = policy.sign (nano::vote_type::normal, permits, wallets.signer ());
+	auto votes = policy.sign (nano::vote_type::normal, nano::vote_version::v1, permits, wallets.signer ());
 	for (auto const & vote : votes)
 	{
 		stats.inc (nano::stat::type::vote_generator, nano::stat::detail::broadcast);
@@ -182,7 +182,7 @@ void nano::vote_generator::broadcast_final (std::vector<nano::vote_permit> permi
 {
 	debug_assert (permits.size () <= nano::vote::max_hashes);
 
-	auto votes = policy.sign (nano::vote_type::final, permits, wallets.signer ());
+	auto votes = policy.sign (nano::vote_type::final, nano::vote_version::v1, permits, wallets.signer ());
 	for (auto const & vote : votes)
 	{
 		stats.inc (nano::stat::type::vote_generator_final, nano::stat::detail::broadcast);
