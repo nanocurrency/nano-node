@@ -883,7 +883,7 @@ TEST (voting_policy, reply_final_eligible)
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_TRUE (votes[0]->is_final ());
 	ASSERT_EQ (votes[0]->hashes.size (), 1);
-	ASSERT_EQ (votes[0]->hashes[0], send1->hash ());
+	ASSERT_EQ (votes[0]->hashes[0].hash, send1->hash ());
 	ASSERT_EQ (votes[0]->account, rep.pub);
 	ASSERT_FALSE (votes[0]->validate ());
 }
@@ -965,7 +965,7 @@ TEST (voting_policy, reply_final_fork_returns_recorded_hash)
 	auto votes = policy.sign (nano::vote_type::final, { *result }, signer);
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_TRUE (votes[0]->is_final ());
-	ASSERT_EQ (votes[0]->hashes[0], send1a->hash ());
+	ASSERT_EQ (votes[0]->hashes[0].hash, send1a->hash ());
 	ASSERT_FALSE (votes[0]->validate ());
 }
 
@@ -1087,7 +1087,7 @@ TEST (voting_policy, sign_single_permit)
 
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_EQ (votes[0]->hashes.size (), 1);
-	ASSERT_EQ (votes[0]->hashes[0], send1->hash ());
+	ASSERT_EQ (votes[0]->hashes[0].hash, send1->hash ());
 	ASSERT_EQ (votes[0]->account, rep.pub);
 	ASSERT_EQ (votes[0]->timestamp (), ts & nano::vote::timestamp_mask);
 	ASSERT_EQ (votes[0]->duration_bits (), 0x9);
@@ -1139,8 +1139,8 @@ TEST (voting_policy, sign_multiple_permits)
 
 	ASSERT_EQ (votes.size (), 1);
 	ASSERT_EQ (votes[0]->hashes.size (), 2);
-	ASSERT_EQ (votes[0]->hashes[0], send1->hash ());
-	ASSERT_EQ (votes[0]->hashes[1], send2->hash ());
+	ASSERT_EQ (votes[0]->hashes[0].hash, send1->hash ());
+	ASSERT_EQ (votes[0]->hashes[1].hash, send2->hash ());
 	ASSERT_FALSE (votes[0]->validate ());
 }
 
@@ -1331,7 +1331,8 @@ TEST (voting_policy, sign_split_votes)
 		std::vector<nano::block_hash> joined;
 		for (std::size_t i = first; i < first + 3; ++i)
 		{
-			joined.insert (joined.end (), votes[i]->hashes.begin (), votes[i]->hashes.end ());
+			auto const voted = nano::test::hashes_of (*votes[i]);
+			joined.insert (joined.end (), voted.begin (), voted.end ());
 		}
 		ASSERT_EQ (hashes, joined);
 	}

@@ -216,7 +216,7 @@ TEST (message_dispatcher, confirm_ack_zero_account)
 	std::shared_ptr<nano::vote> forged;
 	for (uint64_t step = 1; step <= 64 && forged == nullptr; ++step)
 	{
-		auto candidate = std::make_shared<nano::vote> (nano::account{ 0 }, nano::keypair{}.prv, step * nano::vote::timestamp_min, /* duration */ 0, hashes);
+		auto candidate = std::make_shared<nano::vote> (nano::account{ 0 }, nano::keypair{}.prv, step * nano::vote::timestamp_min, /* duration */ 0, nano::test::unrooted (hashes));
 		candidate->signature = keyless; // In place of the one the constructor made with a throwaway key
 		if (!candidate->validate ())
 		{
@@ -270,7 +270,7 @@ TEST (message_dispatcher, vote_publish_zero_account)
 	std::shared_ptr<nano::vote> forged;
 	for (uint64_t step = 1; step <= 64 && forged == nullptr; ++step)
 	{
-		auto candidate = std::make_shared<nano::vote> (nano::account{ 0 }, nano::keypair{}.prv, step * nano::vote::timestamp_min, /* duration */ 0, hashes);
+		auto candidate = std::make_shared<nano::vote> (nano::account{ 0 }, nano::keypair{}.prv, step * nano::vote::timestamp_min, /* duration */ 0, nano::test::unrooted (hashes));
 		candidate->signature = keyless; // In place of the one the constructor made with a throwaway key
 		if (!candidate->validate ())
 		{

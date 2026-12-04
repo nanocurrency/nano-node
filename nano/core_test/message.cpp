@@ -241,7 +241,7 @@ TEST (message, confirm_ack_hash_serialization)
 	nano::messages::confirm_ack con2 (error, stream2, header);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (con1, con2);
-	ASSERT_EQ (hashes, con2.vote->hashes);
+	ASSERT_EQ (hashes, nano::test::hashes_of (*con2.vote));
 	ASSERT_FALSE (header.confirm_is_v2 ());
 	ASSERT_EQ (header.count_get (), hashes.size ());
 	ASSERT_FALSE (con2.is_rebroadcasted ());
@@ -283,7 +283,7 @@ TEST (message, confirm_ack_hash_serialization_v2)
 	nano::messages::confirm_ack con2 (error, stream2, header);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (con1, con2);
-	ASSERT_EQ (hashes, con2.vote->hashes);
+	ASSERT_EQ (hashes, nano::test::hashes_of (*con2.vote));
 	ASSERT_TRUE (header.confirm_is_v2 ());
 	ASSERT_EQ (header.count_v2_get (), hashes.size ());
 	ASSERT_FALSE (con2.is_rebroadcasted ());
@@ -454,7 +454,7 @@ TEST (message, confirm_req_hash_batch_serialization_v2)
 TEST (confirm_ack, empty_vote_hashes)
 {
 	nano::keypair key;
-	auto vote = std::make_shared<nano::vote> (key.pub, key.prv, 0, 0, std::vector<nano::block_hash>{} /* empty */);
+	auto vote = std::make_shared<nano::vote> (key.pub, key.prv, 0, 0, std::vector<nano::qualified_hash>{} /* empty */);
 	nano::messages::confirm_ack message{ nano::dev::network_params.network, vote };
 }
 
@@ -1417,7 +1417,7 @@ TEST (message, vote_relay_ack_serialization)
 		{
 			hashes.emplace_back (i * 10 + j);
 		}
-		votes.push_back (std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, hashes));
+		votes.push_back (std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, nano::test::unrooted (hashes)));
 	}
 	nano::messages::vote_relay_ack ack{ nano::dev::network_params.network, 98765, votes };
 
@@ -1517,7 +1517,7 @@ TEST (message, vote_relay_ack_serialization_max_votes)
 	for (uint64_t i = 0; i < nano::messages::vote_relay_ack::max_votes; ++i)
 	{
 		nano::keypair key;
-		votes.push_back (std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, std::vector<nano::block_hash>{ nano::block_hash{ i + 1 } }));
+		votes.push_back (std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, nano::test::unrooted ({ nano::block_hash{ i + 1 } })));
 	}
 	nano::messages::vote_relay_ack ack{ nano::dev::network_params.network, 98765, votes };
 
@@ -1556,7 +1556,7 @@ TEST (message, vote_relay_ack_serialization_max_size)
 		{
 			hashes.emplace_back (i * 1000 + j + 1);
 		}
-		votes.push_back (std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, hashes));
+		votes.push_back (std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, nano::test::unrooted (hashes)));
 	}
 	nano::messages::vote_relay_ack ack{ nano::dev::network_params.network, 98765, votes };
 

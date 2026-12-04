@@ -20,12 +20,18 @@ nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a, nano
 	error_a = deserialize_body (stream_a, count_a, version_a);
 }
 
-nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::block_hash> const & hashes) :
-	hashes{ hashes },
+nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::qualified_hash> const & hashes_a) :
+	hashes{ hashes_a },
 	packed_timestamp{ pack_timestamp (timestamp_a, duration) },
 	account{ account_a }
 {
 	debug_assert (hashes.size () <= max_hashes);
+
+	// Version 1 signs no roots, and a vote without them equals what reads back from the wire
+	for (auto & hash : hashes)
+	{
+		hash.root = nano::qualified_root{};
+	}
 
 	signature = nano::sign_message (prv_a, account_a, hash ());
 }
@@ -70,7 +76,7 @@ void nano::vote::serialize_body (nano::stream & stream) const
 	write (stream, boost::endian::native_to_little (packed_timestamp));
 	for (auto const & hash : hashes)
 	{
-		write (stream, hash);
+		write (stream, hash.hash);
 	}
 }
 
@@ -93,7 +99,7 @@ bool nano::vote::deserialize_body (nano::stream & stream, uint8_t count, nano::v
 		{
 			nano::block_hash block_hash;
 			nano::read (stream, block_hash);
-			hashes.push_back (block_hash);
+			hashes.push_back ({ block_hash });
 		}
 	}
 	catch (std::runtime_error const &)
@@ -144,9 +150,9 @@ std::optional<nano::vote_body_view> nano::vote::framed_body (std::span<uint8_t c
 	return nano::vote_body_view{ version, bytes.subspan (prefix, size) };
 }
 
-std::deque<std::vector<nano::block_hash>> nano::vote::batch_hashes (std::deque<nano::block_hash> const & hashes)
+std::deque<std::vector<nano::qualified_hash>> nano::vote::batch_hashes (std::deque<nano::qualified_hash> const & hashes)
 {
-	std::deque<std::vector<nano::block_hash>> result;
+	std::deque<std::vector<nano::qualified_hash>> result;
 	for (auto begin = hashes.begin (); begin != hashes.end ();)
 	{
 		auto const end = std::ranges::next (begin, max_hashes, hashes.end ());
@@ -162,9 +168,9 @@ nano::block_hash nano::vote::hash () const
 {
 	nano::blake2b<32> hasher;
 	hasher.update (hash_prefix);
-	for (auto const & block_hash : hashes)
+	for (auto const & entry : hashes)
 	{
-		hasher.update (block_hash.bytes);
+		hasher.update (entry.hash.bytes);
 	}
 
 	hasher.update (packed_timestamp, std::endian::little);
@@ -228,7 +234,7 @@ void nano::vote::serialize_json (boost::property_tree::ptree & tree) const
 	for (auto const & hash : hashes)
 	{
 		boost::property_tree::ptree entry;
-		entry.put ("", hash.to_string ());
+		entry.put ("", hash.hash.to_string ());
 		blocks_tree.push_back (std::make_pair ("", entry));
 	}
 	tree.add_child ("blocks", blocks_tree);
@@ -267,7 +273,7 @@ void nano::vote::operator() (nano::object_stream & obs) const
 	obs.write ("account", account);
 	obs.write ("final", is_final_timestamp (packed_timestamp));
 	obs.write ("timestamp", packed_timestamp);
-	obs.write_range ("hashes", hashes);
+	obs.write_range ("hashes", hashes, [] (auto const & hash) { return hash.hash; });
 }
 
 std::string_view nano::to_string (nano::vote_finality finality)
