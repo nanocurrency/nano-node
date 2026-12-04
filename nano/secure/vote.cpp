@@ -8,7 +8,6 @@
 
 #include <boost/property_tree/json_parser.hpp>
 
-#include <algorithm>
 #include <iterator>
 
 nano::vote::vote (bool & error_a, nano::stream & stream_a)
@@ -16,9 +15,9 @@ nano::vote::vote (bool & error_a, nano::stream & stream_a)
 	error_a = deserialize (stream_a);
 }
 
-nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a)
+nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a, nano::vote_version version_a)
 {
-	error_a = deserialize (stream_a, count_a);
+	error_a = deserialize_body (stream_a, count_a, version_a);
 }
 
 nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::block_hash> const & hashes) :
@@ -31,38 +30,28 @@ nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, 
 	signature = nano::sign_message (prv_a, account_a, hash ());
 }
 
-void nano::vote::serialize (nano::stream & stream_a) const
+void nano::vote::serialize (nano::stream & stream) const
 {
 	debug_assert (hashes.size () <= max_hashes);
 
-	write (stream_a, account);
-	write (stream_a, signature);
-	write (stream_a, boost::endian::native_to_little (timestamp_m));
-	for (auto const & hash : hashes)
-	{
-		write (stream_a, hash);
-	}
+	// A frame of the hash count and the version, which tell a reader how long the body is and how to read it
+	write (stream, nano::narrow_cast<uint8_t> (hashes.size ()));
+	write (stream, nano::vote_version::v1); // Every vote is version 1 so far
+	serialize_body (stream);
 }
 
-bool nano::vote::deserialize (nano::stream & stream_a)
+bool nano::vote::deserialize (nano::stream & stream)
 {
 	auto error = false;
 	try
 	{
-		read_fixed_part (stream_a);
+		// The frame says how many hashes the body holds and which version it reads in
+		uint8_t count{ 0 };
+		nano::read (stream, count);
+		nano::vote_version version{};
+		nano::read (stream, version);
 
-		// The rest of the stream is hashes, so the vector grows once instead of with every hash
-		if (auto const available = stream_a.in_avail (); available > 0)
-		{
-			hashes.reserve (std::min (static_cast<std::size_t> (available) / sizeof (nano::block_hash), max_hashes));
-		}
-
-		while (stream_a.in_avail () > 0 && hashes.size () < max_hashes)
-		{
-			nano::block_hash block_hash;
-			nano::read (stream_a, block_hash);
-			hashes.push_back (block_hash);
-		}
+		error = deserialize_body (stream, count, version);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -71,18 +60,39 @@ bool nano::vote::deserialize (nano::stream & stream_a)
 	return error;
 }
 
-bool nano::vote::deserialize (nano::stream & stream_a, uint8_t count)
+void nano::vote::serialize_body (nano::stream & stream) const
 {
+	debug_assert (hashes.size () <= max_hashes);
+
+	// Account, signature and timestamp, then the hashes; their count travels in the frame or the confirm_ack header
+	write (stream, account);
+	write (stream, signature);
+	write (stream, boost::endian::native_to_little (timestamp_m));
+	for (auto const & hash : hashes)
+	{
+		write (stream, hash);
+	}
+}
+
+bool nano::vote::deserialize_body (nano::stream & stream, uint8_t count, nano::vote_version version)
+{
+	// A version this node does not know has a body it cannot read
+	if (version != nano::vote_version::v1)
+	{
+		return true;
+	}
+
 	auto error = false;
 	try
 	{
-		read_fixed_part (stream_a);
+		// Account, signature and timestamp, then exactly count hashes; bytes after them stay in the stream
+		read_fixed_part (stream);
 
 		hashes.reserve (count);
 		for (uint8_t i = 0; i < count; ++i)
 		{
 			nano::block_hash block_hash;
-			nano::read (stream_a, block_hash);
+			nano::read (stream, block_hash);
 			hashes.push_back (block_hash);
 		}
 	}
@@ -93,9 +103,17 @@ bool nano::vote::deserialize (nano::stream & stream_a, uint8_t count)
 	return error;
 }
 
-std::size_t nano::vote::size (uint8_t count)
+std::size_t nano::vote::serialized_size () const
 {
-	debug_assert (count <= max_hashes);
+	// The frame's hash count and version, then the body
+	auto const count = nano::narrow_cast<uint8_t> (hashes.size ());
+	return sizeof (count) + sizeof (nano::vote_version) + body_size (count, nano::vote_version::v1);
+}
+
+std::size_t nano::vote::body_size (uint8_t count, nano::vote_version version)
+{
+	// Only version 1 exists so far: account, signature and timestamp, then the hashes
+	debug_assert (version == nano::vote_version::v1);
 	return partial_size + count * sizeof (nano::block_hash);
 }
 
@@ -205,11 +223,11 @@ uint64_t nano::vote::packed_timestamp (uint64_t timestamp, uint8_t duration)
 	return (timestamp & timestamp_mask) | duration;
 }
 
-void nano::vote::read_fixed_part (nano::stream & stream_a)
+void nano::vote::read_fixed_part (nano::stream & stream)
 {
-	nano::read (stream_a, account.bytes);
-	nano::read (stream_a, signature.bytes);
-	nano::read (stream_a, timestamp_m);
+	nano::read (stream, account.bytes);
+	nano::read (stream, signature.bytes);
+	nano::read (stream, timestamp_m);
 }
 
 bool nano::vote::is_final_timestamp (uint64_t timestamp)

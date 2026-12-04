@@ -1721,7 +1721,7 @@ TEST (message, vote_relay_ack_batch_votes_size)
 		ASSERT_LE (payload, nano::messages::vote_relay_ack::max_payload);
 		if (i + 1 < batches.size ())
 		{
-			ASSERT_GT (payload + nano::messages::vote_relay_ack::vote_size (batches[i + 1].front ()), nano::messages::vote_relay_ack::max_payload);
+			ASSERT_GT (payload + batches[i + 1].front ()->serialized_size (), nano::messages::vote_relay_ack::max_payload);
 		}
 
 		// The ack reads back at the length it declares, carrying the next votes of the input
@@ -1742,41 +1742,42 @@ TEST (message, vote_relay_ack_batch_votes_size)
 }
 
 /*
- * Votes that fill the payload to the last byte stay in one ack, only the vote after them opens the next
+ * Votes that fill the payload as far as it goes stay in one ack, only the vote after them opens the next
+ * Every framed vote adds an even number of bytes to the even number ahead of the votes, so the fullest ack ends one byte short of the odd limit
  */
-TEST (message, vote_relay_ack_batch_votes_exact_fit)
+TEST (message, vote_relay_ack_batch_votes_full)
 {
-	// 13 votes holding 2005 hashes fill the payload exactly: 10 bytes of id, flags and count, 105 per vote for its hash count, account, signature and timestamp, 32 per hash
+	// 18 votes holding 1988 hashes fill the payload to one byte short of the limit: 10 bytes of id, flags and count, 106 per vote for its hash count, version, account, signature and timestamp, 32 per hash
 	nano::keypair key;
 	std::deque<std::shared_ptr<nano::vote>> votes;
 	uint64_t next_hash{ 1 };
-	for (std::size_t i = 0; i < 13; ++i)
+	for (std::size_t i = 0; i < 18; ++i)
 	{
 		std::vector<nano::block_hash> hashes;
-		for (std::size_t j = 0; j < (i < 10 ? 154 : 155); ++j)
+		for (std::size_t j = 0; j < (i < 8 ? 111 : 110); ++j)
 		{
 			hashes.emplace_back (next_hash++);
 		}
 		votes.push_back (nano::test::make_final_vote (key, hashes));
 	}
 
-	// The 13 votes alone serialize to exactly max_payload
+	// The 18 votes alone serialize to one byte short of max_payload
 	nano::messages::vote_relay_ack full{ nano::dev::network_params.network, 1, std::vector<std::shared_ptr<nano::vote>> (votes.begin (), votes.end ()) };
 	std::vector<uint8_t> bytes;
 	{
 		nano::vectorstream stream (bytes);
 		full.serialize (stream);
 	}
-	ASSERT_EQ (nano::messages::vote_relay_ack::max_payload, bytes.size () - nano::messages::message_header::size);
+	ASSERT_EQ (nano::messages::vote_relay_ack::max_payload - 1, bytes.size () - nano::messages::message_header::size);
 
 	// One more vote, as small as a vote gets
 	votes.push_back (nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ next_hash } }));
 
 	auto const batches = nano::messages::vote_relay_ack::batch_votes (votes);
 
-	// The full ack keeps all 13 votes, the extra one goes alone into the next
+	// The full ack keeps all 18 votes, the extra one goes alone into the next
 	ASSERT_EQ (2, batches.size ());
-	ASSERT_EQ (13, batches[0].size ());
+	ASSERT_EQ (18, batches[0].size ());
 	ASSERT_EQ (1, batches[1].size ());
 	ASSERT_EQ (votes.back (), batches[1].front ());
 }
@@ -2052,14 +2053,14 @@ TEST (message, vote_ack_serialization)
 		ack.serialize (stream);
 	}
 
-	// Id, flags, vote count, the votes with their hash counts
+	// Id, flags, vote count, the votes in their frames
 	bool error = false;
 	nano::bufferstream stream2 (bytes.data (), bytes.size ());
 	nano::messages::message_header header (error, stream2);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::messages::message_type::vote_ack, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
-	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + nano::messages::vote_ack::vote_size (votes[0]) + nano::messages::vote_ack::vote_size (votes[1]), header.payload_length_bytes ());
+	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + votes[0]->serialized_size () + votes[1]->serialized_size (), header.payload_length_bytes ());
 
 	nano::messages::vote_ack const ack2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -2226,7 +2227,7 @@ TEST (message, vote_ack_serialization_max_size)
 	ASSERT_FALSE (error);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	ASSERT_LE (header.payload_length_bytes (), nano::messages::vote_ack::max_payload);
-	ASSERT_GT (header.payload_length_bytes () + nano::messages::vote_ack::vote_size (votes.front ()), nano::messages::vote_ack::max_payload);
+	ASSERT_GT (header.payload_length_bytes () + votes.front ()->serialized_size (), nano::messages::vote_ack::max_payload);
 
 	nano::messages::vote_ack const ack2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -2247,4 +2248,58 @@ TEST (message, vote_ack_serialization_max_size)
 	ASSERT_EQ (nano::messages::vote_ack::max_votes, counted.votes.size ());
 	ASSERT_EQ (many[nano::messages::vote_ack::max_votes - 1], counted.votes.back ());
 	ASSERT_LT (counted.payload_size (), nano::messages::vote_ack::max_payload);
+}
+
+/*
+ * An ack stops reading votes at the first one it cannot read: a vote framed in a version this node does not know makes the ack malformed, even when the bytes after that frame would read as a valid vote
+ */
+TEST (message, vote_ack_unreadable_vote)
+{
+	nano::keypair key;
+	auto const vote = nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } });
+	nano::messages::vote_ack const ack{ nano::dev::network_params.network, 1, { vote } };
+	auto const bytes = ack.to_bytes ();
+
+	// The payload up to its vote count, then the vote's frame
+	std::vector<uint8_t> prefix (bytes->begin () + nano::messages::message_header::size, bytes->end () - vote->serialized_size ());
+	std::vector<uint8_t> const frame (bytes->end () - vote->serialized_size (), bytes->end ());
+
+	// Two votes: a frame cut to its count and version 2, then the valid frame
+	prefix.back () = 2;
+	std::vector<uint8_t> payload = prefix;
+	payload.push_back (frame[0]);
+	payload.push_back (2);
+	payload.insert (payload.end (), frame.begin (), frame.end ());
+
+	bool error = false;
+	nano::bufferstream stream (payload.data (), payload.size ());
+	nano::messages::vote_ack const read (error, stream, ack.header);
+	ASSERT_TRUE (error);
+}
+
+/*
+ * A relay ack stops reading votes at the first one it cannot read: a vote framed in a version this node does not know makes the ack malformed, even when the bytes after that frame would read as a valid vote
+ */
+TEST (message, vote_relay_ack_unreadable_vote)
+{
+	nano::keypair key;
+	auto const vote = nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } });
+	nano::messages::vote_relay_ack const ack{ nano::dev::network_params.network, 1, { vote } };
+	auto const bytes = ack.to_bytes ();
+
+	// The payload up to its vote count, then the vote's frame
+	std::vector<uint8_t> prefix (bytes->begin () + nano::messages::message_header::size, bytes->end () - vote->serialized_size ());
+	std::vector<uint8_t> const frame (bytes->end () - vote->serialized_size (), bytes->end ());
+
+	// Two votes: a frame cut to its count and version 2, then the valid frame
+	prefix.back () = 2;
+	std::vector<uint8_t> payload = prefix;
+	payload.push_back (frame[0]);
+	payload.push_back (2);
+	payload.insert (payload.end (), frame.begin (), frame.end ());
+
+	bool error = false;
+	nano::bufferstream stream (payload.data (), payload.size ());
+	nano::messages::vote_relay_ack const read (error, stream, ack.header);
+	ASSERT_TRUE (error);
 }

@@ -73,8 +73,7 @@ public: // Logging
  * [1 byte] Flags
  * - [0x01] The request was refused, no votes follow
  * [1 byte] Count of votes, none when refused
- * [N x (1 byte (hash count) + vote)] Votes prefixed with their hash count
- * - Each vote is serialized/deserialized by the `nano::vote` class.
+ * [N x vote] Votes, each framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
  *
  * Header extensions:
  * - [0xffff] Payload length in bytes
@@ -113,9 +112,6 @@ public:
 
 	static std::size_t size (message_header const &);
 	std::size_t payload_size () const override;
-
-	// Size of a single vote on the wire, including the hash count prefix
-	static std::size_t vote_size (std::shared_ptr<nano::vote> const &);
 
 private:
 	// Payload bytes besides the votes: id, flags and the vote count

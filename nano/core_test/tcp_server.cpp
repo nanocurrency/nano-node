@@ -717,7 +717,7 @@ TEST (tcp_server, same_payload_passes_duplicate_filter)
 	// The same bytes read as a vote with one hash
 	bool error = false;
 	nano::bufferstream stream{ block_bytes.data (), block_bytes.size () };
-	auto const vote = std::make_shared<nano::vote> (error, stream);
+	auto const vote = std::make_shared<nano::vote> (error, stream, /* count */ 1, nano::vote_version::v1);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (1, vote->hashes.size ());
 

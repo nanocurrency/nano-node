@@ -45,32 +45,42 @@ enum class vote_source : uint8_t
 nano::stat::detail to_stat_detail (vote_source);
 std::string_view to_string (vote_source);
 
+// Version of a vote, which decides what its signature covers and how its body reads on the wire
+enum class vote_version : uint8_t
+{
+	v1 = 1, // Signs and carries plain block hashes
+};
+
 /**
  * A representative's signed statement for a batch of block hashes.
  * The signature covers hash (): a fixed prefix, the hashes and the packed timestamp, so the same content signed by two representatives shares a hash () and differs only in full_hash ().
  * The timestamp packs milliseconds since epoch into the upper 60 bits and the duration exponent into the low 4 bits; the all-ones value is reserved for final votes.
- * The serialized form carries no hash count: the confirm_ack header holds it and sizes the stream handed to deserialize (), which reads hashes until it ends.
- * A message carrying several votes in one stream puts each vote's hash count in front of it and reads the vote with the counted deserialize ().
+ * On the wire a vote is a body of account, signature, packed timestamp and hashes, which says neither how many hashes it holds nor which version it is.
+ * A message carrying several votes frames each body with its hash count and version through serialize (); confirm_ack keeps both in its header and carries the bare body.
  */
 class vote final
 {
 public:
 	vote () = default;
-	// Deserialize from stream, sets error on failure
+	// Deserialize a framed vote, sets error on failure
 	vote (bool & error, nano::stream &);
-	// Deserialize a vote of count hashes, sets error on failure; the rest of the stream stays unread
-	vote (bool & error, nano::stream &, uint8_t count);
+	// Deserialize a body of count hashes in the given version, sets error on failure; the rest of the stream stays unread
+	vote (bool & error, nano::stream &, uint8_t count, nano::vote_version);
 	// Sign the hashes with the representative's key; the timestamp is packed with the duration exponent and the hashes must fit max_hashes
 	vote (nano::account const &, nano::raw_key const &, nano::millis_t timestamp, uint8_t duration, std::vector<nano::block_hash> const & hashes);
 
-	// Serialize to stream: account, signature, packed timestamp, then the hashes with no count in front
+	// Serialize framed: the hash count, the version, then the body
 	void serialize (nano::stream &) const;
-	// Deserialize from stream, returns true on error; reads hashes until the stream ends, at most max_hashes
+	// Deserialize a framed vote, returns true on error, which includes a version this node cannot read; the rest of the stream stays unread
 	bool deserialize (nano::stream &);
-	// Deserialize a vote of count hashes, returns true on error; the rest of the stream stays unread
-	bool deserialize (nano::stream &, uint8_t count);
-	// Serialized size of a vote carrying the given number of hashes
-	static std::size_t size (uint8_t count);
+	// Serialize the body alone: account, signature, packed timestamp, then the hashes
+	void serialize_body (nano::stream &) const;
+	// Deserialize a body of count hashes in the given version, returns true on error, which includes a version this node cannot read; the rest of the stream stays unread
+	bool deserialize_body (nano::stream &, uint8_t count, nano::vote_version);
+	// Bytes serialize () writes
+	std::size_t serialized_size () const;
+	// Bytes of a body holding count hashes in the given version
+	static std::size_t body_size (uint8_t count, nano::vote_version);
 
 	// Digest the signature covers, identical for the same hashes and timestamp regardless of the signer
 	nano::block_hash hash () const;
@@ -122,7 +132,7 @@ private: // Payload
 	uint64_t timestamp_m{ 0 }; // Timestamp packed with the duration exponent, read through timestamp () and duration_bits ()
 
 private:
-	static std::size_t constexpr partial_size = sizeof (account) + sizeof (signature) + sizeof (timestamp_m); // Serialized size without the hashes
+	static std::size_t constexpr partial_size = sizeof (account) + sizeof (signature) + sizeof (timestamp_m); // Body size without the hashes
 	static std::string const hash_prefix; // Domain separator at the front of hash (), so a vote digest never collides with other signed material
 
 	// Combine a timestamp and a duration exponent into the packed form; rejects an exponent over duration_max and timestamp_max without it
