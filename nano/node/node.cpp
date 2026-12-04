@@ -215,7 +215,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	vote_generator{ *vote_generator_impl },
 	scheduler_impl{ std::make_unique<nano::scheduler::component> (config, *this, ledger, ledger_notifications, bucketing, active, online_reps, vote_cache, cementing_set, stats, logger) },
 	scheduler{ *scheduler_impl },
-	vote_replier_impl{ std::make_unique<nano::vote_replier> (config.vote_replier, voting_policy, ledger, wallets, network_params.network, stats, logger, config.enable_voting) },
+	vote_replier_impl{ std::make_unique<nano::vote_replier> (config.vote_replier, voting_policy, ledger, wallets, network_params.network, stats, logger, config.enable_voting, [this] (nano::qualified_root const & root) { return active.voting_for (root); }) },
 	vote_replier{ *vote_replier_impl },
 	vote_solicitor_impl{ std::make_unique<nano::vote_solicitor> (rep_crawler, network_params, stats, logger) },
 	vote_solicitor{ *vote_solicitor_impl },
@@ -870,6 +870,11 @@ bool nano::node::online () const
 bool nano::node::is_voting () const
 {
 	return config.enable_voting && wallets.have_voting_reps ();
+}
+
+bool nano::node::is_principal () const
+{
+	return config.enable_voting && wallets.have_principal_reps ();
 }
 
 bool nano::node::warmed_up () const

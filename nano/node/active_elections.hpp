@@ -95,6 +95,9 @@ public:
 
 	std::shared_ptr<nano::election> election (nano::qualified_root const &) const;
 
+	// The vote this node casts in the election running at the root, none without such an election or when it casts no vote
+	std::optional<nano::vote_intent> voting_for (nano::qualified_root const &) const;
+
 	/// Returns a list of elections sorted by difficulty
 	std::vector<std::shared_ptr<nano::election>> list_active (std::size_t max_count = std::numeric_limits<std::size_t>::max ());
 

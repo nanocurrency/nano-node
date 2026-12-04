@@ -43,7 +43,14 @@ public:
 		channels_t channels; // Empty when no rep needs the block
 	};
 
-	using vote_requests_t = boost::unordered_flat_map<std::shared_ptr<nano::transport::channel>, roots_hashes_t>;
+	// Vote requests planned to one channel, kept apart by the votes they ask for since one confirm_req asks for one kind
+	struct channel_requests
+	{
+		roots_hashes_t final_votes; // Elections that want final votes only
+		roots_hashes_t any_votes; // Elections that want normal votes too
+	};
+
+	using vote_requests_t = boost::unordered_flat_map<std::shared_ptr<nano::transport::channel>, channel_requests>;
 	using block_broadcasts_t = std::deque<block_broadcast>;
 
 	// What a round decided against while planning, the solicitor counts it once the round is sent
@@ -59,7 +66,7 @@ public:
 	// The seed draws the random broadcast targets, a node draws a fresh one for every round
 	vote_solicitor_round (std::deque<nano::representative> const & reps, nano::solicitation_constants const &, uint64_t seed = 0);
 
-	// Plan vote requests for an election, heaviest first, up to one cap among fork voters and another among the reps without a vote; a channel without budget left is skipped
+	// Plan vote requests for an election, asking for the votes its snapshot wants, heaviest first, up to one cap among fork voters and another among the reps without a vote; a channel without budget left is skipped
 	// @return true if any request was planned
 	bool request_votes (nano::election_snapshot const &);
 	// Plan a directed winner broadcast for an election: random fork voters' channels up to the fork cap and random channels without a vote up to the other cap; a channel without budget left is skipped

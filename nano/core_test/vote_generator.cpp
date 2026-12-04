@@ -1031,3 +1031,32 @@ TEST (vote_generator, final_broadcast_waits_for_capacity)
 	ASSERT_TIMELY (5s, received.is_set ());
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_generator_final, nano::stat::detail::broadcast));
 }
+
+/*
+ * An intent takes the path its type names: a normal intent becomes a normal vote, a final intent a final vote with its final vote record
+ */
+TEST (vote_generator, vote_intent)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.backlog_scan->enable = false; // Keep setup from starting elections and recording final votes
+	auto & node = *system.add_node (config);
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+
+	// Two blocks, one for each kind of intent
+	auto blocks = nano::test::setup_chain (system, node, 2);
+	auto const & normal_block = blocks[0];
+	auto const & final_block = blocks[1];
+
+	node.vote_generator.vote ({ normal_block->qualified_root (), normal_block->hash (), nano::vote_type::normal }, /* bucket */ 0);
+	node.vote_generator.vote ({ final_block->qualified_root (), final_block->hash (), nano::vote_type::final }, /* bucket */ 0);
+
+	// Each intent went out on its own path
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote_generator, nano::stat::detail::broadcast));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote_generator_final, nano::stat::detail::broadcast));
+
+	// Only the final intent recorded a final vote
+	auto transaction = node.ledger.tx_begin_read ();
+	ASSERT_EQ (final_block->hash (), node.ledger.store.final_vote.get (transaction, final_block->qualified_root ()));
+	ASSERT_FALSE (node.ledger.store.final_vote.get (transaction, normal_block->qualified_root ()));
+}

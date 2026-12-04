@@ -2,7 +2,9 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/messages/confirm.hpp>
+#include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
+#include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/optimistic.hpp>
@@ -13,12 +15,54 @@
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
 #include <gtest/gtest.h>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+// A voting node whose representative holds a hundredth of the supply while quorum is measured against all of it, so its own votes never decide an election
+struct minor_voting_node
+{
+	nano::node & node;
+	nano::keypair rep;
+};
+
+minor_voting_node add_minor_voting_node (nano::test::system & system)
+{
+	nano::node_config config = system.default_config ();
+	config.online_weight_minimum = nano::dev::constants.genesis_amount;
+	config.backlog_scan->enable = false;
+	config.hinted_scheduler->enable = false;
+	config.optimistic_scheduler->enable = false;
+	auto & node = *system.add_node (config);
+	auto const rep = nano::test::setup_rep (system, node, nano::dev::constants.genesis_amount / 100);
+	system.wallet (0)->insert_adhoc (rep.prv);
+	node.wallets.refresh_reps ();
+	return { node, rep };
+}
+
+// A send from genesis put straight into the ledger, unconfirmed and without an election
+std::shared_ptr<nano::block> process_genesis_send (nano::test::system & system, nano::node & node)
+{
+	auto const previous = node.latest (nano::dev::genesis_key.pub);
+	auto send = nano::state_block_builder ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (previous)
+				.representative (nano::dev::genesis_key.pub)
+				.balance (node.balance (nano::dev::genesis_key.pub) - nano::nano_ratio)
+				.link (nano::keypair{}.pub)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (previous))
+				.build ();
+	EXPECT_EQ (nano::block_status::progress, node.process (send));
+	return send;
+}
+}
 
 /*
  * Requests should be rejected when voting is disabled
@@ -700,4 +744,108 @@ TEST (vote_replier, overfill_evicts_oldest)
 	ASSERT_EQ (std::ranges::count (hashes (), blocks[0]->hash ()), 0);
 	ASSERT_EQ (std::ranges::count (hashes (), blocks[1]->hash ()), 1);
 	ASSERT_EQ (std::ranges::count (hashes (), blocks[2]->hash ()), 1);
+}
+
+/*
+ * A confirm_req for a block whose election is short of quorum goes unanswered while it asks for final votes only,
+ * and is answered with the election's normal vote once it asks for any vote
+ */
+TEST (vote_replier, normal_reply_from_election)
+{
+	nano::test::system system;
+	auto [node, rep] = add_minor_voting_node (system);
+
+	// An unconfirmed send with an election that votes normal for it
+	auto send = process_genesis_send (system, node);
+	auto election = nano::test::start_election (system, node, send->hash ());
+	ASSERT_NE (nullptr, election);
+	ASSERT_EQ (nano::vote_type::normal, election->voting_for ().value ().type);
+
+	// Every vote that comes back on the channel is collected
+	nano::test::shared_locked<std::vector<std::shared_ptr<nano::vote>>> votes;
+	auto channel = nano::test::test_channel (node);
+	channel->observe<nano::messages::confirm_ack> ([votes] (nano::messages::confirm_ack const & ack) {
+		votes->push_back (ack.vote);
+	});
+
+	// A request for final votes only is served without a reply
+	nano::messages::confirm_req const final_request{ nano::dev::network_params.network, { { send->hash (), send->root () } } };
+	node.inbound (final_request, channel);
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_skip));
+	ASSERT_TRUE (votes->empty ());
+
+	// A request for any vote gets the election's normal vote back on the same channel
+	nano::messages::confirm_req const any_request{ nano::dev::network_params.network, { { send->hash (), send->root () } }, nano::vote_finality::any };
+	node.inbound (any_request, channel);
+	ASSERT_TIMELY_EQ (5s, 1, votes->size ());
+	auto const vote = votes->front ();
+	ASSERT_FALSE (vote->is_final ());
+	ASSERT_EQ (std::vector<nano::block_hash>{ send->hash () }, vote->hashes);
+	ASSERT_EQ (rep.pub, vote->account);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_normal));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::request_non_final));
+}
+
+/*
+ * A request for any vote, for an unconfirmed block that no election is deciding, goes unanswered: normal votes come only from running elections
+ */
+TEST (vote_replier, normal_reply_needs_election)
+{
+	nano::test::system system;
+	auto [node, rep] = add_minor_voting_node (system);
+
+	// An unconfirmed send that no election is deciding
+	auto send = process_genesis_send (system, node);
+	ASSERT_FALSE (node.active.active (*send));
+
+	nano::test::shared_locked<std::vector<std::shared_ptr<nano::vote>>> votes;
+	auto channel = nano::test::test_channel (node);
+	channel->observe<nano::messages::confirm_ack> ([votes] (nano::messages::confirm_ack const & ack) {
+		votes->push_back (ack.vote);
+	});
+
+	nano::messages::confirm_req const request{ nano::dev::network_params.network, { { send->hash (), send->root () } }, nano::vote_finality::any };
+	node.inbound (request, channel);
+
+	// Served without a vote
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_skip));
+	ASSERT_TRUE (votes->empty ());
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_normal));
+}
+
+/*
+ * One request for any vote, covering a cemented block and a block still being decided, gets a final vote for the first and a normal vote for the second, signed apart since a vote has one timestamp for all its hashes
+ */
+TEST (vote_replier, normal_reply_beside_final)
+{
+	nano::test::system system;
+	auto [node, rep] = add_minor_voting_node (system);
+
+	// A cemented send, and a second send on top of it with an election voting normal
+	auto cemented = process_genesis_send (system, node);
+	nano::test::confirm (node.ledger, cemented);
+	auto undecided = process_genesis_send (system, node);
+	auto election = nano::test::start_election (system, node, undecided->hash ());
+	ASSERT_NE (nullptr, election);
+	ASSERT_EQ (nano::vote_type::normal, election->voting_for ().value ().type);
+
+	nano::test::shared_locked<std::vector<std::shared_ptr<nano::vote>>> votes;
+	auto channel = nano::test::test_channel (node);
+	channel->observe<nano::messages::confirm_ack> ([votes] (nano::messages::confirm_ack const & ack) {
+		votes->push_back (ack.vote);
+	});
+
+	nano::messages::confirm_req const request{ nano::dev::network_params.network, { { cemented->hash (), cemented->root () }, { undecided->hash (), undecided->root () } }, nano::vote_finality::any };
+	node.inbound (request, channel);
+
+	// Two votes come back, the final one first
+	ASSERT_TIMELY_EQ (5s, 2, votes->size ());
+	auto locked = votes.lock ();
+	ASSERT_TRUE (locked->at (0)->is_final ());
+	ASSERT_EQ (std::vector<nano::block_hash>{ cemented->hash () }, locked->at (0)->hashes);
+	ASSERT_FALSE (locked->at (1)->is_final ());
+	ASSERT_EQ (std::vector<nano::block_hash>{ undecided->hash () }, locked->at (1)->hashes);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_final));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_normal));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_hashes));
 }

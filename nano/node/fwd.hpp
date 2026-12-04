@@ -56,6 +56,7 @@ class node_message_dispatcher;
 class node_rpc_config;
 class node_observers;
 class online_reps;
+struct online_stake;
 class peer_blocklist;
 class peer_blocklist_config;
 class peer_history;

@@ -82,6 +82,8 @@ public:
 
 	// Whether this node generates its own votes: voting enabled in config and wallets hold a voting-capable representative
 	bool is_voting () const;
+	// Whether this node votes as a principal representative: voting enabled in config and wallets hold a principal representative
+	bool is_principal () const;
 
 	nano::bootstrap_weights get_bootstrap_weights () const;
 

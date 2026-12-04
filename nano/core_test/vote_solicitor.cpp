@@ -114,7 +114,7 @@ TEST (vote_solicitor_round, request_basic)
 	ASSERT_TRUE (round.request_votes (make_snapshot (winner)));
 
 	ASSERT_EQ (1, round.vote_requests ().size ());
-	auto const & queued = round.vote_requests ().begin ()->second;
+	auto const & queued = round.vote_requests ().begin ()->second.final_votes;
 	ASSERT_EQ (1, queued.size ());
 	ASSERT_EQ (winner->hash (), queued[0].first);
 	ASSERT_EQ (winner->root (), queued[0].second);
@@ -209,7 +209,7 @@ TEST (vote_solicitor_round, channel_full)
 	channel_full->unsaturate (nano::transport::traffic_type::confirmation_requests);
 	ASSERT_TRUE (round.request_votes (make_snapshot (make_winner (200))));
 	ASSERT_FALSE (round.vote_requests ().contains (channel_full));
-	ASSERT_EQ (2, round.vote_requests ().at (channel_ok).size ());
+	ASSERT_EQ (2, round.vote_requests ().at (channel_ok).final_votes.size ());
 	ASSERT_EQ (1, round.counts ().full_channels);
 }
 
@@ -622,8 +622,8 @@ TEST (vote_solicitor_round, shared_channel)
 	ASSERT_TRUE (round.request_votes (make_snapshot (winner)));
 	ASSERT_TRUE (round.broadcast_block (make_snapshot (winner)));
 
-	ASSERT_EQ (1, round.vote_requests ().at (shared).size ());
-	ASSERT_EQ (1, round.vote_requests ().at (other).size ());
+	ASSERT_EQ (1, round.vote_requests ().at (shared).final_votes.size ());
+	ASSERT_EQ (1, round.vote_requests ().at (other).final_votes.size ());
 	auto const & targets = round.block_broadcasts ()[0].channels;
 	ASSERT_EQ (2, targets.size ());
 	ASSERT_EQ (1, std::count (targets.begin (), targets.end (), shared));
@@ -632,7 +632,7 @@ TEST (vote_solicitor_round, shared_channel)
 	// A rep that still needs the block brings in the shared channel even when its neighbour already voted
 	nano::vote_solicitor_round round2{ reps, {} };
 	ASSERT_TRUE (round2.request_votes (make_snapshot (winner, { { nano::account{ 1 }, vote_for (winner->hash ()) } })));
-	ASSERT_EQ (1, round2.vote_requests ().at (shared).size ());
+	ASSERT_EQ (1, round2.vote_requests ().at (shared).final_votes.size ());
 }
 
 /*
@@ -778,12 +778,12 @@ TEST (vote_solicitor_round, request_budget)
 	{
 		ASSERT_TRUE (round.request_votes (make_snapshot (make_winner (100 + i))));
 	}
-	ASSERT_EQ (nano::messages::confirm_req::max_hashes, round.vote_requests ().at (reps[0].channel).size ());
+	ASSERT_EQ (nano::messages::confirm_req::max_hashes, round.vote_requests ().at (reps[0].channel).final_votes.size ());
 	ASSERT_EQ (0, round.counts ().exhausted);
 
 	// The next election would start a second message, which the budget does not cover
 	ASSERT_FALSE (round.request_votes (make_snapshot (make_winner (1000))));
-	ASSERT_EQ (nano::messages::confirm_req::max_hashes, round.vote_requests ().at (reps[0].channel).size ());
+	ASSERT_EQ (nano::messages::confirm_req::max_hashes, round.vote_requests ().at (reps[0].channel).final_votes.size ());
 	ASSERT_EQ (1, round.counts ().exhausted);
 }
 
@@ -929,8 +929,8 @@ TEST (vote_solicitor_round, shared_channel_fork_voter)
 
 		// The single cap slot goes to the next ordinary channel, the shared one rides on its fork voter
 		ASSERT_EQ (2, round.vote_requests ().size ());
-		ASSERT_EQ (1, round.vote_requests ().at (shared).size ());
-		ASSERT_EQ (1, round.vote_requests ().at (other).size ());
+		ASSERT_EQ (1, round.vote_requests ().at (shared).final_votes.size ());
+		ASSERT_EQ (1, round.vote_requests ().at (other).final_votes.size ());
 		ASSERT_FALSE (round.vote_requests ().contains (last));
 		// The broadcast slot goes to one of the two ordinary channels at random
 		auto const & targets = round.block_broadcasts ()[0].channels;
@@ -1245,4 +1245,98 @@ TEST (vote_solicitor, election_round_flood_refused)
 	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::vote_solicitor, nano::stat::detail::loop) >= 10);
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::election, nano::stat::detail::broadcast_block_initial));
 	ASSERT_EQ (0, publishes.value ());
+}
+
+/*
+ * An election that wants any vote has its requests planned apart from those asking for final votes only, since one confirm_req asks for one kind
+ */
+TEST (vote_solicitor_round, request_any_votes)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	auto reps = make_reps (node, 1);
+	nano::vote_solicitor_round round{ reps, {} };
+
+	// One election that wants final votes only and one that wants any vote
+	auto final_winner = make_winner (100);
+	auto any_winner = make_winner (200);
+	auto any_snapshot = make_snapshot (any_winner);
+	any_snapshot.finality = nano::vote_finality::any;
+	ASSERT_TRUE (round.request_votes (make_snapshot (final_winner)));
+	ASSERT_TRUE (round.request_votes (any_snapshot));
+
+	// Both go to the one channel, each under its own kind
+	auto const & requests = round.vote_requests ().at (reps[0].channel);
+	ASSERT_EQ ((nano::vote_solicitor_round::roots_hashes_t{ { final_winner->hash (), final_winner->root () } }), requests.final_votes);
+	ASSERT_EQ ((nano::vote_solicitor_round::roots_hashes_t{ { any_winner->hash (), any_winner->root () } }), requests.any_votes);
+}
+
+/*
+ * Each kind of request fills messages of its own, so on a channel with room for one message a request of the other kind does not fit beside the first
+ */
+TEST (vote_solicitor_round, request_budget_per_kind)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	auto reps = make_reps (node, 1);
+	nano::vote_solicitor_round round{ reps, { .channel_messages = 1 } };
+
+	// A request for final votes takes the only message
+	ASSERT_TRUE (round.request_votes (make_snapshot (make_winner (100))));
+
+	// A request for any vote would open a second message
+	auto any_snapshot = make_snapshot (make_winner (200));
+	any_snapshot.finality = nano::vote_finality::any;
+	ASSERT_FALSE (round.request_votes (any_snapshot));
+	ASSERT_EQ (1, round.counts ().exhausted);
+	ASSERT_TRUE (round.vote_requests ().at (reps[0].channel).any_votes.empty ());
+
+	// Another request for final votes still fits in the first message
+	ASSERT_TRUE (round.request_votes (make_snapshot (make_winner (300))));
+	ASSERT_EQ (2, round.vote_requests ().at (reps[0].channel).final_votes.size ());
+}
+
+/*
+ * Requests for final votes and requests for any vote to one channel go out as separate confirm_req, each carrying its own finality
+ */
+TEST (vote_solicitor, flush_any_votes)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true;
+	flags.disable_request_loop = true;
+	auto & node = *system.add_node (flags);
+
+	auto channel = nano::test::test_channel (node);
+	node.rep_crawler.force_add_rep (nano::dev::genesis_key.pub, channel);
+
+	// The finality and the pairs of every confirm_req sent
+	using roots_hashes = std::vector<std::pair<nano::block_hash, nano::root>>;
+	std::deque<std::pair<nano::vote_finality, roots_hashes>> sent;
+	channel->observe<nano::messages::confirm_req> ([&sent] (nano::messages::confirm_req const & message) {
+		sent.emplace_back (message.finality (), message.roots_hashes);
+	});
+
+	// One election that wants final votes only and one that wants any vote
+	auto round = node.vote_solicitor.prepare ();
+	auto final_winner = make_winner (100);
+	auto any_winner = make_winner (200);
+	auto any_snapshot = make_snapshot (any_winner);
+	any_snapshot.finality = nano::vote_finality::any;
+	ASSERT_TRUE (round.request_votes (make_snapshot (final_winner)));
+	ASSERT_TRUE (round.request_votes (any_snapshot));
+
+	auto const result = node.vote_solicitor.flush (round);
+
+	// Two messages, the final one first, each carrying the election that wants its kind
+	ASSERT_EQ (2, sent.size ());
+	ASSERT_EQ (nano::vote_finality::final, sent[0].first);
+	ASSERT_EQ ((roots_hashes{ { final_winner->hash (), final_winner->root () } }), sent[0].second);
+	ASSERT_EQ (nano::vote_finality::any, sent[1].first);
+	ASSERT_EQ ((roots_hashes{ { any_winner->hash (), any_winner->root () } }), sent[1].second);
+
+	// Both elections count as requested, and the message asking for any vote is counted on its own
+	ASSERT_EQ ((boost::unordered_flat_set<nano::block_hash>{ final_winner->hash (), any_winner->hash () }), result.vote_requests);
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::vote_solicitor, nano::stat::detail::request, nano::stat::dir::out));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_solicitor, nano::stat::detail::request_non_final, nano::stat::dir::out));
 }
