@@ -140,14 +140,14 @@ public: // Payload
 	nano::signature signature{ 0 }; // The account's signature over hash ()
 
 private: // Payload
-	uint64_t timestamp_m{ 0 }; // Timestamp packed with the duration exponent, read through timestamp () and duration_bits ()
+	uint64_t packed_timestamp{ 0 }; // Timestamp packed with the duration exponent, read through timestamp () and duration_bits ()
 
 private:
-	static std::size_t constexpr partial_size = sizeof (account) + sizeof (signature) + sizeof (timestamp_m); // Body size without the hashes
+	static std::size_t constexpr partial_size = sizeof (account) + sizeof (signature) + sizeof (packed_timestamp); // Body size without the hashes
 	static std::string const hash_prefix; // Domain separator at the front of hash (), so a vote digest never collides with other signed material
 
 	// Combine a timestamp and a duration exponent into the packed form; rejects an exponent over duration_max and timestamp_max without it
-	static uint64_t packed_timestamp (uint64_t timestamp, uint8_t duration);
+	static uint64_t pack_timestamp (uint64_t timestamp, uint8_t duration);
 
 	// Read the account, signature and timestamp ahead of the hashes, throws on a short stream
 	void read_fixed_part (nano::stream &);

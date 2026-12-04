@@ -22,7 +22,7 @@ nano::vote::vote (bool & error_a, nano::stream & stream_a, uint8_t count_a, nano
 
 nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::block_hash> const & hashes) :
 	hashes{ hashes },
-	timestamp_m{ packed_timestamp (timestamp_a, duration) },
+	packed_timestamp{ pack_timestamp (timestamp_a, duration) },
 	account{ account_a }
 {
 	debug_assert (hashes.size () <= max_hashes);
@@ -67,7 +67,7 @@ void nano::vote::serialize_body (nano::stream & stream) const
 	// Account, signature and timestamp, then the hashes; their count travels in the frame or the confirm_ack header
 	write (stream, account);
 	write (stream, signature);
-	write (stream, boost::endian::native_to_little (timestamp_m));
+	write (stream, boost::endian::native_to_little (packed_timestamp));
 	for (auto const & hash : hashes)
 	{
 		write (stream, hash);
@@ -167,7 +167,7 @@ nano::block_hash nano::vote::hash () const
 		hasher.update (block_hash.bytes);
 	}
 
-	hasher.update (timestamp_m, std::endian::little);
+	hasher.update (packed_timestamp, std::endian::little);
 	return nano::block_hash{ hasher.final () };
 }
 
@@ -187,9 +187,9 @@ bool nano::vote::validate () const
 
 uint64_t nano::vote::timestamp () const
 {
-	return (timestamp_m == nano::vote::timestamp_final)
-	? timestamp_m // final vote
-	: (timestamp_m & timestamp_mask);
+	return (packed_timestamp == nano::vote::timestamp_final)
+	? packed_timestamp // final vote
+	: (packed_timestamp & timestamp_mask);
 }
 
 uint8_t nano::vote::duration_bits () const
@@ -197,7 +197,7 @@ uint8_t nano::vote::duration_bits () const
 	// Duration field is specified in the 4 low-order bits of the timestamp.
 	// This makes the timestamp have a minimum granularity of 16ms
 	// The duration is specified as 2^(duration + 4) giving it a range of 16-524,288ms in power of two increments
-	auto result = timestamp_m & ~timestamp_mask;
+	auto result = packed_timestamp & ~timestamp_mask;
 	debug_assert (result < 16);
 	return static_cast<uint8_t> (result);
 }
@@ -209,7 +209,7 @@ std::chrono::milliseconds nano::vote::duration () const
 
 bool nano::vote::is_final () const
 {
-	return is_final_timestamp (timestamp_m);
+	return is_final_timestamp (packed_timestamp);
 }
 
 bool nano::vote::satisfies (nano::vote_finality finality) const
@@ -243,7 +243,7 @@ std::string nano::vote::to_json () const
 	return stream.str ();
 }
 
-uint64_t nano::vote::packed_timestamp (uint64_t timestamp, uint8_t duration)
+uint64_t nano::vote::pack_timestamp (uint64_t timestamp, uint8_t duration)
 {
 	release_assert (duration <= duration_max, "duration exponent does not fit in the four duration bits", std::to_string (duration));
 	release_assert (((timestamp & timestamp_mask) != timestamp_max) || (duration == duration_max), "maximum timestamp is reserved for final votes, which need duration_max", std::to_string (duration));
@@ -254,7 +254,7 @@ void nano::vote::read_fixed_part (nano::stream & stream)
 {
 	nano::read (stream, account.bytes);
 	nano::read (stream, signature.bytes);
-	nano::read (stream, timestamp_m);
+	nano::read (stream, packed_timestamp);
 }
 
 bool nano::vote::is_final_timestamp (uint64_t timestamp)
@@ -265,8 +265,8 @@ bool nano::vote::is_final_timestamp (uint64_t timestamp)
 void nano::vote::operator() (nano::object_stream & obs) const
 {
 	obs.write ("account", account);
-	obs.write ("final", is_final_timestamp (timestamp_m));
-	obs.write ("timestamp", timestamp_m);
+	obs.write ("final", is_final_timestamp (packed_timestamp));
+	obs.write ("timestamp", packed_timestamp);
 	obs.write_range ("hashes", hashes);
 }
 
