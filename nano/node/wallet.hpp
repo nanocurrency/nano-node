@@ -26,7 +26,6 @@ namespace nano::wallet
 {
 enum class key_type
 {
-	not_a_type,
 	unknown,
 	adhoc,
 	deterministic
@@ -266,7 +265,6 @@ public:
 	bool live ();
 
 public:
-	std::unordered_set<nano::account> free_accounts;
 	std::function<void (bool, bool)> lock_observer;
 	nano::wallet::wallet_store store;
 	nano::wallet::wallets & wallets;
@@ -288,8 +286,6 @@ private: // Internal implementation methods (accept transactions for batching sc
 	void work_update_impl (nano::store::write_transaction const &, nano::account const & account, nano::root const & root, uint64_t work);
 	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
 	bool search_receivable_impl (nano::store::transaction const &);
-	// Rebuilds the set of accounts available for spending from the wallet store
-	void init_free_accounts_impl (nano::store::transaction const &);
 	// Scans accounts from index, returns the highest index with ledger activity, if any
 	std::optional<uint32_t> deterministic_check_impl (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	// Inserts accounts until every index up to and including last exists, returns the last account inserted
