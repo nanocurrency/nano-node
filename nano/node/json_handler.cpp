@@ -788,14 +788,15 @@ void nano::json_handler::account_move ()
 					}
 					if (!rpc_l->ec)
 					{
-						auto result = wallet->move_accounts (*source_wallet, accounts);
-						if (result)
+						auto const error = wallet->move_accounts (*source_wallet, accounts);
+						if (error == nano::error_common::wallet_locked)
 						{
-							rpc_l->response_l.put ("moved", result.value () ? "0" : "1");
+							rpc_l->ec = error;
 						}
 						else
 						{
-							rpc_l->ec = result.error ();
+							// An account the source cannot sign for refuses the move without failing the request
+							rpc_l->response_l.put ("moved", error ? "0" : "1");
 						}
 					}
 				}
