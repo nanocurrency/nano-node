@@ -18,6 +18,7 @@ enum class account_feedback
 {
 	none,
 	progressed, // The account made progress, so more of it is worth pulling
+	landed, // A live block made progress: the waits it settles end, but its account is not worth pulling for it
 	blocked, // The account cannot progress until a missing source block arrives
 	behind, // The network is ahead of the ledger on this account, so it is worth pulling
 };

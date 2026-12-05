@@ -27,8 +27,8 @@ account_feedback classify_feedback (nano::block_status result, nano::block_sourc
 		{
 			if (from == block_origin::live)
 			{
-				// Progress blocks from live traffic don't need further bootstrapping
-				return account_feedback::none;
+				// Progress blocks from live traffic don't need further bootstrapping, but still end the waits they settle
+				return account_feedback::landed;
 			}
 			else
 			{

@@ -568,29 +568,35 @@ void bootstrap_context::inspect (secure::transaction const & tx, nano::block_sta
 		return strategy::invalid;
 	}();
 
-	// Whatever its source, a block that lands ends the waits it settles, which puts each unblocked account back into the priority set
-	if (result == nano::block_status::progress)
-	{
-		// The block the account waited to insert either landed too or is now a fork
-		accounts.unblock (block.account ());
-
-		// The receive the destination waits on may no longer be in the unchecked cache to be replayed
-		if (block.is_send ())
-		{
-			accounts.unblock (block.destination (), hash);
-		}
-	}
-
 	auto const feedback = classify_feedback (result, source);
 	switch (feedback)
 	{
 		case account_feedback::progressed:
 		{
-			accounts.priority_up (block.account ());
+			const auto account = block.account ();
 
+			// If we've inserted any block in to an account, unmark it as blocked
+			accounts.unblock (account);
+			accounts.priority_up (account);
+
+			// The destination may be blocked waiting for this send, and has a new receivable worth pulling either way
 			if (block.is_send ())
 			{
-				accounts.priority_set (block.destination ());
+				auto destination = block.destination ();
+				accounts.unblock (destination, hash); // Unblocking automatically inserts account into priority set
+				accounts.priority_set (destination);
+			}
+		}
+		break;
+		case account_feedback::landed:
+		{
+			// The block the account waited to insert either landed too or is now a fork
+			accounts.unblock (block.account ());
+
+			// The destination may be blocked waiting for this send
+			if (block.is_send ())
+			{
+				accounts.unblock (block.destination (), hash);
 			}
 		}
 		break;
