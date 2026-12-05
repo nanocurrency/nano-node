@@ -1,4 +1,4 @@
-#include <nano/crypto/blake2/blake2.h>
+#include <nano/lib/blake2b.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/memory.hpp>
 #include <nano/lib/stream.hpp>
@@ -12,22 +12,18 @@
 
 #include <boost/format.hpp>
 
-uint64_t nano::ip_address_hash_raw (boost::asio::ip::address const & ip_a, uint16_t port)
+uint64_t nano::ip_address_hash_raw (boost::asio::ip::address const & ip, uint16_t port)
 {
-	debug_assert (ip_a.is_v6 ());
-	uint64_t result;
-	nano::uint128_union address;
-	address.bytes = ip_a.to_v6 ().to_bytes ();
-	blake2b_state state;
-	blake2b_init (&state, sizeof (result));
-	blake2b_update (&state, nano::hardened_constants::get ().random_128.bytes.data (), nano::hardened_constants::get ().random_128.bytes.size ());
+	debug_assert (ip.is_v6 ());
+	nano::blake2b<8> hasher;
+	hasher.update (nano::hardened_constants::get ().random_128.bytes);
 	if (port != 0)
 	{
-		blake2b_update (&state, &port, sizeof (port));
+		hasher.update (port, std::endian::little);
 	}
-	blake2b_update (&state, address.bytes.data (), address.bytes.size ());
-	blake2b_final (&state, &result, sizeof (result));
-	return result;
+
+	hasher.update (ip.to_v6 ().to_bytes ());
+	return hasher.final<uint64_t> (std::endian::little);
 }
 
 uint64_t nano::endpoint_hash_raw (nano::endpoint const & endpoint_a)
