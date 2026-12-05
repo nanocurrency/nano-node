@@ -71,6 +71,36 @@ nano::deserialize_message_result parse_asc_pull_req_payload (std::vector<uint8_t
 	return nano::deserialize_message_payload (nano::buffer_view{ payload }, header, nano::dev::network_params.network);
 }
 
+// Serialized asc_pull_ack of type blocks carrying the given blocks, header included
+std::vector<uint8_t> serialize_blocks_response (std::deque<std::shared_ptr<nano::block>> const & blocks)
+{
+	nano::messages::asc_pull_ack response{ nano::dev::network_params.network };
+	response.id = 7;
+	response.type = nano::messages::asc_pull_type::blocks;
+	response.payload = nano::messages::asc_pull_ack::blocks_payload{ .blocks = blocks };
+	response.update_header ();
+	return *response.to_bytes ();
+}
+
+// Parses `payload` as the body of an asc_pull_ack whose header announces exactly that length
+nano::deserialize_message_result parse_asc_pull_ack_payload (std::vector<uint8_t> const & payload)
+{
+	nano::messages::message_header header{ nano::dev::network_params.network, nano::messages::message_type::asc_pull_ack };
+	header.extensions = std::bitset<16> (payload.size ());
+	return nano::deserialize_message_payload (nano::buffer_view{ payload }, header, nano::dev::network_params.network);
+}
+
+// A block as a block list writes it, its type byte followed by its body
+std::vector<uint8_t> block_bytes (nano::block const & block)
+{
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream{ bytes };
+		nano::serialize_block (stream, block);
+	}
+	return bytes;
+}
+
 // State block with enough work to pass the work check
 std::shared_ptr<nano::block> make_block (nano::work_pool & pool)
 {
@@ -423,18 +453,8 @@ TEST (deserialize_message_payload, truncated)
 		}
 		SCOPED_TRACE (sample.name);
 
+		// Losing the last byte leaves every message short of a field or of the terminator that ends its list
 		auto [message, status] = nano::deserialize_message_payload (payload.first (payload.size () - 1), sample.message->header, network);
-
-		// A block list in an ascending bootstrap response ends wherever the payload stops parsing as a block, so losing its terminator loses no block
-		auto const * asc_pull_ack = dynamic_cast<nano::messages::asc_pull_ack const *> (sample.message.get ());
-		if (asc_pull_ack != nullptr && std::holds_alternative<nano::messages::asc_pull_ack::blocks_payload> (asc_pull_ack->payload))
-		{
-			ASSERT_EQ (status, nano::deserialize_message_status::success);
-			ASSERT_NE (message, nullptr);
-			auto const & blocks = std::get<nano::messages::asc_pull_ack::blocks_payload> (dynamic_cast<nano::messages::asc_pull_ack const &> (*message).payload).blocks;
-			ASSERT_EQ (blocks.size (), std::get<nano::messages::asc_pull_ack::blocks_payload> (asc_pull_ack->payload).blocks.size ());
-			continue;
-		}
 		ASSERT_EQ (message, nullptr);
 		ASSERT_EQ (nano::to_string (status), invalid_status (sample.message->type ()));
 	}
@@ -753,7 +773,8 @@ TEST (deserialize_message_payload, node_id_handshake_empty)
 }
 
 /*
- * A block list cut inside a block keeps the blocks before the cut, since the list ends wherever the payload stops parsing as a block
+ * A block list cut inside a block is rejected, since only the terminator ends the list.
+ * The second of two blocks keeps its type byte and half of its body; the whole response fails rather than keeping the first block.
  */
 TEST (deserialize_message_payload, asc_pull_ack_blocks_cut)
 {
@@ -769,12 +790,11 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_cut)
 	// Each block is written as its type byte and its body, the cut leaves the second block its type byte and half of its body
 	auto const block_size = 1 + nano::block::size (first->type ());
 	auto const cut = nano::messages::asc_pull_ack::partial_size + block_size + block_size / 2;
+
+	// The half block fails to parse, which fails the response instead of ending its list
 	auto [message, status] = nano::deserialize_message_payload (payload_of (*bytes).first (cut), response.header, network);
-	ASSERT_EQ (status, nano::deserialize_message_status::success);
-	ASSERT_NE (message, nullptr);
-	auto const & blocks = std::get<nano::messages::asc_pull_ack::blocks_payload> (dynamic_cast<nano::messages::asc_pull_ack const &> (*message).payload).blocks;
-	ASSERT_EQ (blocks.size (), 1);
-	ASSERT_EQ (blocks.front ()->hash (), first->hash ());
+	ASSERT_EQ (message, nullptr);
+	ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
 }
 
 /*
@@ -944,4 +964,115 @@ TEST (deserialize_message_payload, asc_pull_blocks_random_embedded_terminator)
 	auto const & parsed = std::get<nano::messages::asc_pull_req::blocks_random_payload> (request.payload);
 	ASSERT_EQ (parsed.hashes.size (), 1);
 	ASSERT_EQ (parsed.hashes.front (), hashes.front ());
+}
+
+/*
+ * A block response carrying more blocks than the limit parses with the first max_blocks of them and the rest left unread.
+ * A full response gets two more blocks spliced in before its terminator; the parsed response holds exactly max_blocks blocks, the first ones in wire order.
+ */
+TEST (deserialize_message_payload, asc_pull_ack_blocks_over_limit)
+{
+	auto const limit = nano::messages::asc_pull_ack::blocks_payload::max_blocks;
+	std::deque<std::shared_ptr<nano::block>> blocks;
+	while (blocks.size () < limit)
+	{
+		blocks.push_back (nano::test::random_block ());
+	}
+	auto const bytes = serialize_blocks_response (blocks);
+	std::vector<uint8_t> payload (bytes.begin () + nano::messages::message_header::size, bytes.end ());
+
+	// Two more blocks go in front of the terminator, which is the last byte on the wire
+	for (int n = 0; n < 2; ++n)
+	{
+		auto const extra = block_bytes (*nano::test::random_block ());
+		payload.insert (payload.end () - 1, extra.begin (), extra.end ());
+	}
+
+	auto [message, status] = parse_asc_pull_ack_payload (payload);
+	ASSERT_EQ (status, nano::deserialize_message_status::success);
+	ASSERT_NE (message, nullptr);
+
+	// Exactly the limit is kept, and it is the blocks that came first
+	auto const & response = dynamic_cast<nano::messages::asc_pull_ack const &> (*message);
+	auto const & parsed = std::get<nano::messages::asc_pull_ack::blocks_payload> (response.payload).blocks;
+	ASSERT_EQ (parsed.size (), limit);
+	for (std::size_t n = 0; n < limit; ++n)
+	{
+		ASSERT_EQ (parsed[n]->hash (), blocks[n]->hash ());
+	}
+}
+
+/*
+ * A block response with exactly max_blocks blocks parses whole with its terminator and is rejected without it.
+ * The parser reads one type byte past the last accepted block to find the terminator, so a response cut right after the limit ends in a short read.
+ */
+TEST (deserialize_message_payload, asc_pull_ack_blocks_missing_terminator)
+{
+	auto const limit = nano::messages::asc_pull_ack::blocks_payload::max_blocks;
+	std::deque<std::shared_ptr<nano::block>> blocks;
+	while (blocks.size () < limit)
+	{
+		blocks.push_back (nano::test::random_block ());
+	}
+	auto const bytes = serialize_blocks_response (blocks);
+
+	// With its terminator the full response keeps every block
+	std::vector<uint8_t> const full (bytes.begin () + nano::messages::message_header::size, bytes.end ());
+	auto [full_message, full_status] = parse_asc_pull_ack_payload (full);
+	ASSERT_EQ (full_status, nano::deserialize_message_status::success);
+	ASSERT_NE (full_message, nullptr);
+	ASSERT_EQ (std::get<nano::messages::asc_pull_ack::blocks_payload> (dynamic_cast<nano::messages::asc_pull_ack const &> (*full_message).payload).blocks.size (), limit);
+
+	// Drop the terminator, the last byte on the wire
+	std::vector<uint8_t> const payload (full.begin (), full.end () - 1);
+
+	auto [message, status] = parse_asc_pull_ack_payload (payload);
+	ASSERT_EQ (message, nullptr);
+	ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+}
+
+/*
+ * A terminator inside a block response ends the list, as it does wherever it appears.
+ * One is spliced in between two blocks; the parsed response holds only the first block, and what follows counts as trailing data.
+ */
+TEST (deserialize_message_payload, asc_pull_ack_blocks_embedded_terminator)
+{
+	auto const first = nano::test::random_block ();
+	auto const bytes = serialize_blocks_response ({ first, nano::test::random_block () });
+	std::vector<uint8_t> payload (bytes.begin () + nano::messages::message_header::size, bytes.end ());
+
+	// The terminator goes right after the first block, which follows the response type and id
+	auto const first_end = nano::messages::asc_pull_ack::partial_size + block_bytes (*first).size ();
+	payload.insert (payload.begin () + first_end, static_cast<uint8_t> (nano::block_type::not_a_block));
+
+	auto [message, status] = parse_asc_pull_ack_payload (payload);
+	ASSERT_EQ (status, nano::deserialize_message_status::success);
+	ASSERT_NE (message, nullptr);
+
+	// Only the block before the terminator survives
+	auto const & response = dynamic_cast<nano::messages::asc_pull_ack const &> (*message);
+	auto const & parsed = std::get<nano::messages::asc_pull_ack::blocks_payload> (response.payload).blocks;
+	ASSERT_EQ (parsed.size (), 1);
+	ASSERT_EQ (parsed.front ()->hash (), first->hash ());
+}
+
+/*
+ * A type byte that names neither a block nor the terminator rejects a block list instead of ending it.
+ * The terminator after two blocks is replaced by the enum's invalid placeholder and by a value outside the enum; both responses fail.
+ */
+TEST (deserialize_message_payload, asc_pull_ack_blocks_unknown_type)
+{
+	auto const bytes = serialize_blocks_response ({ nano::test::random_block (), nano::test::random_block () });
+	for (auto const type : { static_cast<uint8_t> (nano::block_type::invalid), uint8_t{ 0x0f } })
+	{
+		SCOPED_TRACE (static_cast<int> (type));
+
+		// The terminator is the last byte on the wire
+		std::vector<uint8_t> payload (bytes.begin () + nano::messages::message_header::size, bytes.end ());
+		payload.back () = type;
+
+		auto [message, status] = parse_asc_pull_ack_payload (payload);
+		ASSERT_EQ (message, nullptr);
+		ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+	}
 }
