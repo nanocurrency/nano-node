@@ -480,68 +480,41 @@ std::map<nano::log::logger_id, nano::log::level> nano::log_config::default_level
  * config loading
  */
 
+std::vector<nano::env_override> nano::log_config::env_overrides ()
+{
+	// Default log level, e.g. "NANO_LOG=debug"
+	auto result = nano::read_env_overrides ({
+	{ "NANO_LOG", "log.default_level" },
+	});
+
+	// Per logger levels, e.g. "NANO_LOG_LEVELS=ledger=debug,node=trace"
+	if (auto levels = nano::env::get ("NANO_LOG_LEVELS"))
+	{
+		for (auto const & entry : nano::util::split (*levels, ","))
+		{
+			auto parts = nano::util::split (entry, "=");
+			bool const valid = parts.size () == 2 && parts[0].find ('.') == std::string::npos;
+			if (valid)
+			{
+				result.push_back ({ "NANO_LOG_LEVELS", "log.levels." + parts[0], parts[1] });
+			}
+			else
+			{
+				std::cerr << "Invalid entry in NANO_LOG_LEVELS environment variable: " << entry << std::endl;
+			}
+		}
+	}
+	return result;
+}
+
 // Using std::cerr here, since logging may not be initialized yet
 nano::log_config nano::load_log_config (nano::log_config fallback, const std::filesystem::path & data_path, const std::vector<std::string> & config_overrides)
 {
 	try
 	{
-		auto config = nano::load_config_file<nano::log_config> (fallback, log_config_filename, data_path, config_overrides);
+		auto config = nano::load_config_file<nano::log_config> (fallback, log_config_filename, data_path, config_overrides, nano::log_config::env_overrides ());
 
-		// Parse default log level from environment variable, e.g. "NANO_LOG=debug"
-		auto env_level = nano::env::get ("NANO_LOG");
-		if (env_level)
-		{
-			try
-			{
-				auto level = nano::log::parse_level (*env_level);
-				config.default_level = level;
-
-				std::cerr << "Using default log level from NANO_LOG environment variable: " << to_string (level) << std::endl;
-			}
-			catch (std::invalid_argument const & ex)
-			{
-				std::cerr << "Invalid log level from NANO_LOG environment variable: " << ex.what () << std::endl;
-			}
-		}
-
-		// Parse per logger levels from environment variable, e.g. "NANO_LOG_LEVELS=ledger=debug,node=trace"
-		if (auto env_levels = nano::env::get ("NANO_LOG_LEVELS"))
-		{
-			std::map<nano::log::logger_id, nano::log::level> levels;
-			for (auto const & env_level_str : nano::util::split (*env_levels, ","))
-			{
-				try
-				{
-					// Split 'logger_name=level' into a pair of 'logger_name' and 'level'
-					auto arr = nano::util::split (env_level_str, "=");
-					if (arr.size () != 2)
-					{
-						throw std::invalid_argument ("Invalid entry: " + env_level_str);
-					}
-
-					auto name_str = arr[0];
-					auto level_str = arr[1];
-
-					auto logger_id = nano::log::parse_logger_id (name_str);
-					auto logger_level = nano::log::parse_level (level_str);
-
-					levels[logger_id] = logger_level;
-
-					std::cerr << "Using logger log level from NANO_LOG_LEVELS environment variable: " << to_string (logger_id) << "=" << to_string (logger_level) << std::endl;
-				}
-				catch (std::invalid_argument const & ex)
-				{
-					std::cerr << "Invalid log level from NANO_LOG_LEVELS environment variable: " << ex.what () << std::endl;
-				}
-			}
-
-			// Merge with existing levels
-			for (auto const & [logger_id, level] : levels)
-			{
-				config.levels[logger_id] = level;
-			}
-		}
-
+		// The trace format has no config file key, so the environment variable is its only setting
 		if (auto env_tracing_format = nano::env::get ("NANO_TRACE_FORMAT"))
 		{
 			try
