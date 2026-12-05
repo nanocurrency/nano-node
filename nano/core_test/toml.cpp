@@ -871,6 +871,49 @@ TEST (toml_config, daemon_config_deserialize_errors)
 
 		ASSERT_EQ (toml.get_error ().get_message (), "duplicate_filter_cutoff must be less than or equal to 65535");
 	}
+	{
+		std::stringstream ss;
+		ss << R"toml(
+		[node.rocksdb]
+		read_cache = 0
+		)toml";
+
+		nano::tomlconfig toml;
+		toml.read (ss);
+		nano::daemon_config conf;
+		conf.deserialize_toml (toml);
+
+		ASSERT_EQ (toml.get_error ().get_message (), "read_cache must be between 1 and 16384 MB");
+	}
+	{
+		std::stringstream ss;
+		ss << R"toml(
+		[node.rocksdb]
+		read_cache = 16385
+		)toml";
+
+		nano::tomlconfig toml;
+		toml.read (ss);
+		nano::daemon_config conf;
+		conf.deserialize_toml (toml);
+
+		ASSERT_EQ (toml.get_error ().get_message (), "read_cache must be between 1 and 16384 MB");
+	}
+	{
+		std::stringstream ss;
+		ss << R"toml(
+		[node.rocksdb]
+		read_cache = 16384
+		)toml";
+
+		nano::tomlconfig toml;
+		toml.read (ss);
+		nano::daemon_config conf;
+		conf.deserialize_toml (toml);
+
+		ASSERT_FALSE (toml.get_error ()) << toml.get_error ().get_message ();
+		ASSERT_EQ (conf.node.rocksdb_config->read_cache, 16384);
+	}
 }
 
 TEST (toml_config, daemon_read_config)
