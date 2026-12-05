@@ -32,8 +32,6 @@ vote_relay_req::vote_relay_req (nano::network_constants const & constants, id_t 
 	{
 		flags |= flag_include_non_final;
 	}
-
-	update_header ();
 }
 
 nano::vote_finality vote_relay_req::finality () const
@@ -57,7 +55,7 @@ void vote_relay_req::serialize (nano::stream & stream) const
 	debug_assert (roots_hashes.size () <= max_hashes);
 	debug_assert (reps.size () <= max_reps);
 
-	header.serialize (stream);
+	serialize_header (stream, payload_size ());
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, nano::narrow_cast<uint8_t> (roots_hashes.size ()));
@@ -122,13 +120,6 @@ std::size_t vote_relay_req::payload_size () const
 	return sizeof (id) + sizeof (flags) + sizeof (uint8_t) + roots_hashes.size () * (sizeof (nano::block_hash) + sizeof (nano::root)) + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
 }
 
-void vote_relay_req::update_header ()
-{
-	auto const size = payload_size ();
-	debug_assert (size <= std::numeric_limits<uint16_t>::max ()); // Max uint16 for storing size
-	header.extensions = std::bitset<16> (size);
-}
-
 std::size_t vote_relay_req::size (message_header const & header)
 {
 	// Payload length is stored in the header extensions
@@ -161,8 +152,6 @@ vote_relay_ack::vote_relay_ack (nano::network_constants const & constants, id_t 
 {
 	// An empty ack is valid, it signals that no more votes will be sent for the request
 	debug_assert (votes.size () <= max_votes);
-
-	update_header ();
 }
 
 vote_relay_ack::vote_relay_ack (bool & error, nano::stream & stream, message_header const & header_a, nano::vote_uniquer * uniquer) :
@@ -204,7 +193,9 @@ void vote_relay_ack::serialize (nano::stream & stream) const
 {
 	debug_assert (votes.size () <= max_votes);
 
-	header.serialize (stream);
+	auto const payload_length = payload_size ();
+	debug_assert (payload_length <= max_payload);
+	serialize_header (stream, payload_length);
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, nano::narrow_cast<uint8_t> (votes.size ()));
@@ -289,13 +280,6 @@ std::size_t vote_relay_ack::payload_size () const
 		result += vote_size (vote);
 	}
 	return result;
-}
-
-void vote_relay_ack::update_header ()
-{
-	auto const size = payload_size ();
-	debug_assert (size <= max_payload); // Max uint16 for storing size
-	header.extensions = std::bitset<16> (size);
 }
 
 std::size_t vote_relay_ack::size (message_header const & header)

@@ -482,7 +482,6 @@ TEST (message, asc_pull_req_serialization_blocks)
 	original_payload.count = 111;
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	// Serialize
 	std::vector<uint8_t> bytes;
@@ -522,7 +521,6 @@ TEST (message, asc_pull_req_serialization_account_info)
 	original_payload.target = nano::test::random_hash ();
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	// Serialize
 	std::vector<uint8_t> bytes;
@@ -562,7 +560,6 @@ TEST (message, asc_pull_req_serialization_frontiers)
 	original_payload.count = 123;
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	// Serialize
 	std::vector<uint8_t> bytes;
@@ -605,7 +602,6 @@ TEST (message, asc_pull_ack_serialization_blocks)
 	}
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	// Serialize
 	std::vector<uint8_t> bytes;
@@ -654,7 +650,6 @@ TEST (message, asc_pull_ack_serialization_account_info)
 	original_payload.account_conf_height = 847312;
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	// Serialize
 	std::vector<uint8_t> bytes;
@@ -702,7 +697,6 @@ TEST (message, asc_pull_ack_serialization_frontiers)
 	}
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	// Serialize
 	std::vector<uint8_t> bytes;
@@ -745,7 +739,6 @@ TEST (message, asc_pull_req_serialization_blocks_random)
 	}
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	std::vector<uint8_t> bytes;
 	{
@@ -782,7 +775,6 @@ TEST (message, asc_pull_req_serialization_topo_index)
 	original_payload.count = 777;
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	std::vector<uint8_t> bytes;
 	{
@@ -822,7 +814,6 @@ TEST (message, asc_pull_ack_serialization_topo_index)
 	}
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	std::vector<uint8_t> bytes;
 	{
@@ -860,7 +851,6 @@ TEST (message, asc_pull_ack_serialization_topo_index_empty)
 	// Empty entries
 
 	original.payload = original_payload;
-	original.update_header ();
 
 	std::vector<uint8_t> bytes;
 	{
@@ -1331,7 +1321,6 @@ TEST (message, vote_relay_req_invalid)
 	{
 		nano::messages::vote_relay_req req{ nano::dev::network_params.network };
 		req.id = 1;
-		req.update_header ();
 
 		std::vector<uint8_t> bytes;
 		{
@@ -1373,24 +1362,16 @@ TEST (message, vote_relay_ack_oversize)
 	// A vote count exceeding max_votes is a deserialization error
 	nano::messages::vote_relay_ack ack{ nano::dev::network_params.network };
 	ack.id = 1;
-	ack.update_header ();
+	auto bytes = *ack.to_bytes ();
 
-	std::vector<uint8_t> bytes;
-	{
-		nano::vectorstream stream (bytes);
-		ack.header.serialize (stream);
-		nano::write_big_endian (stream, uint64_t{ 1 });
-		nano::write (stream, uint8_t{ 0 });
-		nano::write (stream, nano::narrow_cast<uint8_t> (nano::messages::vote_relay_ack::max_votes + 1));
-	}
+	// The vote count follows the header, the id and the flags, and ends an ack without votes
+	auto const count_offset = nano::messages::message_header::size + sizeof (nano::messages::vote_relay_ack::id_t) + sizeof (uint8_t);
+	ASSERT_EQ (bytes.size (), count_offset + 1);
+	bytes[count_offset] = nano::narrow_cast<uint8_t> (nano::messages::vote_relay_ack::max_votes + 1);
 
-	bool error = false;
-	nano::bufferstream stream2 (bytes.data (), bytes.size ());
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
-
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_TRUE (error);
+	auto [message, status] = nano::deserialize_message (bytes, nano::dev::network_params.network);
+	ASSERT_EQ (message, nullptr);
+	ASSERT_EQ (status, nano::deserialize_message_status::invalid_vote_relay_ack_message);
 }
 
 TEST (message, vote_relay_ack_serialization)

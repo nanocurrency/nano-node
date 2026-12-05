@@ -634,7 +634,6 @@ TEST (bootstrap, response_type_mismatch)
 			forged.type = nano::messages::asc_pull_type::account_info;
 			forged.payload = nano::messages::asc_pull_ack::account_info_payload{};
 		}
-		forged.update_header ();
 		node_client.bootstrap.process (forged, nano::test::fake_channel (node_client));
 	});
 
@@ -658,7 +657,6 @@ TEST (bootstrap, response_unknown_id)
 	response.id = 12345;
 	response.type = nano::messages::asc_pull_type::blocks;
 	response.payload = nano::messages::asc_pull_ack::blocks_payload{};
-	response.update_header ();
 
 	ASSERT_FALSE (node.bootstrap.process (response, nano::test::fake_channel (node)));
 
@@ -741,7 +739,6 @@ TEST (bootstrap, pulled_block_insufficient_work)
 		message.id = response.id;
 		message.type = nano::messages::asc_pull_type::blocks;
 		message.payload = payload;
-		message.update_header ();
 		node_client.bootstrap.process (message, nano::test::fake_channel (node_client));
 	});
 

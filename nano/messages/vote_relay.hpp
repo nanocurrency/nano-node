@@ -47,10 +47,7 @@ public:
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
-
-	// Update payload size stored in header
-	// IMPORTANT: Must be called after any update to the payload
-	void update_header ();
+	std::size_t payload_size () const override;
 
 	constexpr static std::size_t max_hashes = 255;
 	constexpr static std::size_t max_reps = 255;
@@ -59,9 +56,6 @@ public:
 	static uint8_t constexpr flag_include_non_final = 1 << 0;
 	// Which votes are wanted, read from the flags
 	nano::vote_finality finality () const;
-
-private:
-	std::size_t payload_size () const;
 
 public: // Payload
 	id_t id{ 0 };
@@ -106,10 +100,7 @@ public:
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
-
-	// Update payload size stored in header
-	// IMPORTANT: Must be called after any update to the payload
-	void update_header ();
+	std::size_t payload_size () const override;
 
 	constexpr static std::size_t max_votes = 64;
 
@@ -139,8 +130,6 @@ public:
 private:
 	// Payload bytes ahead of the votes: id, flags and vote count
 	constexpr static std::size_t base_size = sizeof (id_t) + sizeof (uint8_t) + sizeof (uint8_t);
-
-	std::size_t payload_size () const;
 
 public: // Payload
 	id_t id{ 0 };

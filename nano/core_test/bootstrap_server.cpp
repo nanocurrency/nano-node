@@ -104,7 +104,6 @@ TEST (bootstrap_server, serve_account_blocks)
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -149,7 +148,6 @@ TEST (bootstrap_server, serve_hash)
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::block;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -194,7 +192,6 @@ TEST (bootstrap_server, serve_hash_one)
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::block;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -233,7 +230,6 @@ TEST (bootstrap_server, serve_end_of_chain)
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::block;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -272,7 +268,6 @@ TEST (bootstrap_server, serve_missing)
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::block;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -315,7 +310,6 @@ TEST (bootstrap_server, serve_multiple)
 			request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 
 			request.payload = request_payload;
-			request.update_header ();
 
 			node.inbound (request, nano::test::fake_channel (node));
 		}
@@ -371,7 +365,6 @@ TEST (bootstrap_server, serve_account_info)
 	request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -417,7 +410,6 @@ TEST (bootstrap_server, serve_account_info_missing)
 	request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -462,7 +454,6 @@ TEST (bootstrap_server, serve_frontiers)
 	request_payload.start = 0;
 
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -515,7 +506,6 @@ TEST (bootstrap_server, serve_frontiers_invalid_count)
 		request_payload.start = 0;
 
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -533,7 +523,6 @@ TEST (bootstrap_server, serve_frontiers_invalid_count)
 		request_payload.start = 0;
 
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -551,7 +540,6 @@ TEST (bootstrap_server, serve_frontiers_invalid_count)
 		request_payload.start = 0;
 
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -588,7 +576,6 @@ TEST (bootstrap_server, serve_blocks_random)
 	nano::messages::asc_pull_req::blocks_random_payload payload{};
 	payload.hashes = requested;
 	request.payload = payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -632,7 +619,6 @@ TEST (bootstrap_server, serve_blocks_random_empty)
 	nano::messages::asc_pull_req::blocks_random_payload payload{};
 	payload.hashes = requested;
 	request.payload = payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -658,7 +644,6 @@ TEST (bootstrap_server, serve_blocks_random_invalid)
 
 		nano::messages::asc_pull_req::blocks_random_payload payload{}; // empty
 		request.payload = payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -692,7 +677,6 @@ TEST (bootstrap_server, serve_topo_index)
 	payload.start = nano::topo_key{};
 	payload.count = 1000;
 	request.payload = payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -724,7 +708,6 @@ TEST (bootstrap_server, serve_topo_index)
 	payload2.start = last;
 	payload2.count = 1000;
 	request2.payload = payload2;
-	request2.update_header ();
 
 	node.inbound (request2, nano::test::fake_channel (node));
 
@@ -759,7 +742,6 @@ TEST (bootstrap_server, serve_topo_index_empty)
 	payload.start = nano::topo_key{ std::numeric_limits<uint64_t>::max () - 1, nano::block_hash{} };
 	payload.count = 100;
 	request.payload = payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -788,7 +770,6 @@ TEST (bootstrap_server, serve_topo_index_invalid_count)
 		nano::messages::asc_pull_req::topo_index_payload payload{};
 		payload.count = 0;
 		request.payload = payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -804,7 +785,6 @@ TEST (bootstrap_server, serve_topo_index_invalid_count)
 		nano::messages::asc_pull_req::topo_index_payload payload{};
 		payload.count = nano::bootstrap_server::max_topo_entries + 1;
 		request.payload = payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -850,7 +830,6 @@ TEST (bootstrap_server, serve_blocks_random_limit)
 	nano::messages::asc_pull_req::blocks_random_payload payload{};
 	payload.hashes = requested;
 	request.payload = payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -891,7 +870,6 @@ TEST (bootstrap_server, serve_blocks_invalid_count)
 		request_payload.count = 0;
 		request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -909,7 +887,6 @@ TEST (bootstrap_server, serve_blocks_invalid_count)
 		request_payload.count = nano::bootstrap_server::max_blocks + 1;
 		request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -941,7 +918,6 @@ TEST (bootstrap_server, serve_account_info_invalid)
 		nano::messages::asc_pull_req::account_info_payload request_payload{};
 		request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -957,7 +933,6 @@ TEST (bootstrap_server, serve_account_info_invalid)
 		nano::messages::asc_pull_req::account_info_payload request_payload{};
 		request_payload.target_type = nano::messages::asc_pull_req::hash_type::block;
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, nano::test::fake_channel (node));
 	}
@@ -1002,7 +977,6 @@ TEST (bootstrap_server, serve_frontiers_limit)
 	request_payload.start = 0;
 	request_payload.count = count;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1056,7 +1030,6 @@ TEST (bootstrap_server, serve_topo_index_limit)
 	request_payload.start = nano::topo_key{};
 	request_payload.count = count;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1095,7 +1068,6 @@ TEST (bootstrap_server, serve_missing_account)
 	request_payload.count = nano::bootstrap_server::max_blocks;
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1133,7 +1105,6 @@ TEST (bootstrap_server, serve_account_info_by_hash)
 	request_payload.target = blocks[2]->hash ();
 	request_payload.target_type = nano::messages::asc_pull_req::hash_type::block;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1179,7 +1150,6 @@ TEST (bootstrap_server, serve_disabled)
 	request_payload.count = nano::bootstrap_server::max_blocks;
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1220,7 +1190,6 @@ TEST (bootstrap_server, serve_overfill)
 		request_payload.count = nano::bootstrap_server::max_blocks;
 		request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 
 		node.inbound (request, channel);
 	}
@@ -1285,7 +1254,6 @@ TEST (bootstrap_server, serve_account_info_missing_hash)
 	request_payload.target = nano::test::random_hash ();
 	request_payload.target_type = nano::messages::asc_pull_req::hash_type::block;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1327,7 +1295,6 @@ TEST (bootstrap_server, serve_frontiers_end)
 	request_payload.start = nano::account{ std::numeric_limits<nano::uint256_t>::max () };
 	request_payload.count = nano::bootstrap_server::max_frontiers;
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1367,7 +1334,6 @@ TEST (bootstrap_server, serve_blocks_unknown_start_type)
 	request_payload.count = nano::bootstrap_server::max_blocks;
 	request_payload.start_type = static_cast<nano::messages::asc_pull_req::hash_type> (2);
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1400,7 +1366,6 @@ TEST (bootstrap_server, serve_account_info_unknown_target_type)
 	request_payload.target = account;
 	request_payload.target_type = static_cast<nano::messages::asc_pull_req::hash_type> (2);
 	request.payload = request_payload;
-	request.update_header ();
 
 	node.inbound (request, nano::test::fake_channel (node));
 
@@ -1433,7 +1398,6 @@ TEST (bootstrap_server, serve_channel_full_deferred)
 		request_payload.count = nano::bootstrap_server::max_blocks;
 		request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 		return request;
 	};
 
@@ -1479,7 +1443,6 @@ TEST (bootstrap_server, serve_channel_dead_discarded)
 	request_payload.count = nano::bootstrap_server::max_blocks;
 	request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 	request.payload = request_payload;
-	request.update_header ();
 
 	// The request waits on a channel with no room for responses
 	auto channel = nano::test::test_channel (node);
@@ -1521,7 +1484,6 @@ TEST (bootstrap_server, serve_overfill_evicts_oldest)
 		request_payload.count = nano::bootstrap_server::max_blocks;
 		request_payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 		return request;
 	};
 
@@ -1570,7 +1532,6 @@ TEST (bootstrap_server, serve_batch_not_starved)
 		request_payload.target = nano::dev::genesis_key.pub;
 		request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = request_payload;
-		request.update_header ();
 		return request;
 	};
 

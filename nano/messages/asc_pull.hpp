@@ -41,12 +41,7 @@ public:
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
-
-	/**
-	 * Update payload size stored in header
-	 * IMPORTANT: Must be called after any update to the payload
-	 */
-	void update_header ();
+	std::size_t payload_size () const override;
 
 	void serialize_payload (nano::stream &) const;
 	void deserialize_payload (nano::stream &);
@@ -68,6 +63,7 @@ public: // Payload definitions
 	{
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		nano::hash_or_account start{ 0 };
@@ -82,6 +78,7 @@ public: // Payload definitions
 	{
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		nano::hash_or_account target{ 0 };
@@ -95,6 +92,7 @@ public: // Payload definitions
 	{
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		nano::account start{ 0 };
@@ -110,6 +108,7 @@ public: // Payload definitions
 
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		std::deque<nano::block_hash> hashes;
@@ -122,6 +121,7 @@ public: // Payload definitions
 	{
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		nano::topo_key start{};
@@ -164,12 +164,7 @@ public:
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
-
-	/**
-	 * Update payload size stored in header
-	 * IMPORTANT: Must be called after any update to the payload
-	 */
-	void update_header ();
+	std::size_t payload_size () const override;
 
 	void serialize_payload (nano::stream &) const;
 	void deserialize_payload (nano::stream &);
@@ -188,6 +183,7 @@ public: // Payload definitions
 
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		std::deque<std::shared_ptr<nano::block>> blocks;
@@ -200,6 +196,7 @@ public: // Payload definitions
 	{
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		nano::account account{ 0 };
@@ -222,6 +219,7 @@ public: // Payload definitions
 
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 		static void serialize_frontier (nano::stream &, frontier const &);
 		static frontier deserialize_frontier (nano::stream &);
@@ -240,6 +238,7 @@ public: // Payload definitions
 
 		void serialize (nano::stream &) const;
 		void deserialize (nano::stream &);
+		std::size_t serialized_size () const;
 
 	public: // Payload
 		std::deque<nano::topo_key> entries;

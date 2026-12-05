@@ -57,7 +57,6 @@ TEST (message_dispatcher, asc_pull_req_refused)
 		payload.count = count;
 		payload.start_type = nano::messages::asc_pull_req::hash_type::account;
 		request.payload = payload;
-		request.update_header ();
 		return request;
 	};
 
@@ -129,7 +128,6 @@ TEST (message_dispatcher, asc_pull_ack_unanswered)
 	response.id = 12345;
 	response.type = nano::messages::asc_pull_type::blocks;
 	response.payload = nano::messages::asc_pull_ack::blocks_payload{};
-	response.update_header ();
 
 	node.inbound (response, nano::test::fake_channel (node));
 
