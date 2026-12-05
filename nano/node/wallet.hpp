@@ -26,10 +26,10 @@ namespace nano::wallet
 {
 enum class key_type
 {
-	not_a_type,
-	unknown,
-	adhoc,
-	deterministic
+	unknown, // Stored data of no known form
+	watch, // No key, also what an account missing from the wallet reads as
+	adhoc, // Encrypted private key
+	deterministic // Seed index
 };
 
 class wallet_store;
@@ -126,8 +126,10 @@ public:
 	nano::raw_key derive_key (nano::store::transaction const &, std::string const & password) const;
 	void serialize_json (nano::store::transaction const &, std::string & json) const;
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
-	nano::result<bool> move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
-	nano::result<bool> import (nano::store::write_transaction const &, wallet_store & source);
+	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
+	std::error_code move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
+	// Takes over every entry of source it can read, returns the reason one could not be read
+	std::error_code import (nano::store::write_transaction const &, wallet_store & source);
 	std::optional<uint64_t> work_get (nano::store::transaction const &, nano::public_key const &) const;
 	void work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
 	unsigned version (nano::store::transaction const &) const;
@@ -159,9 +161,6 @@ private:
 	nano::wallet::wallets_backend & backend;
 
 public:
-	static unsigned const version_1 = 1;
-	static unsigned const version_2 = 2;
-	static unsigned const version_3 = 3;
 	static unsigned const version_4 = 4;
 	static unsigned constexpr version_current = version_4;
 	static nano::account const version_special;
@@ -211,7 +210,8 @@ public:
 	void remove_account (nano::account const & account);
 	std::vector<nano::account> accounts () const;
 	bool exists (nano::public_key const & pub);
-	nano::result<bool> move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
+	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
+	std::error_code move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
 	nano::wallet::key_type key_type (nano::account const & account) const;
 
 	// Seed management
@@ -266,7 +266,6 @@ public:
 	bool live ();
 
 public:
-	std::unordered_set<nano::account> free_accounts;
 	std::function<void (bool, bool)> lock_observer;
 	nano::wallet::wallet_store store;
 	nano::wallet::wallets & wallets;
@@ -288,8 +287,6 @@ private: // Internal implementation methods (accept transactions for batching sc
 	void work_update_impl (nano::store::write_transaction const &, nano::account const & account, nano::root const & root, uint64_t work);
 	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
 	bool search_receivable_impl (nano::store::transaction const &);
-	// Rebuilds the set of accounts available for spending from the wallet store
-	void init_free_accounts_impl (nano::store::transaction const &);
 	// Scans accounts from index, returns the highest index with ledger activity, if any
 	std::optional<uint32_t> deterministic_check_impl (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	// Inserts accounts until every index up to and including last exists, returns the last account inserted
