@@ -112,7 +112,7 @@ TEST (backlog, election_activation)
 }
 
 /*
- * The duty limit covers what the scan's observers do with a batch: at 10% an observer that takes 150ms overdraws the 100ms the limit starts with, so the next batch waits at least half a second for that to be earned back
+ * The duty limit covers what the scan's observers do with a batch: at 10% an observer that takes 150ms overdraws the 100ms the limit starts with, so the next batch starts at least half a second after it, the time it takes to earn that back
  */
 TEST (backlog, duty_limit)
 {

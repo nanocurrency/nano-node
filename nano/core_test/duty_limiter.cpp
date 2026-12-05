@@ -28,7 +28,7 @@ TEST (duty_limiter, unlimited)
 }
 
 /*
- * A stretch of work longer than the allowance is followed by its rest right away: at 10% the allowance is 100ms, so 500ms of work leaves 400ms owed, which takes 4s to earn back
+ * A stretch of work longer than the allowance is followed by its rest right away: at 10% the allowance is 100ms and 500ms of work earn another 50ms while they run, which leaves 350ms owed and takes 3.5s to earn back
  */
 TEST (duty_limiter, rest_follows_work)
 {
@@ -43,15 +43,15 @@ TEST (duty_limiter, rest_follows_work)
 	auto const end = start + 500ms;
 	limiter.charge (500ms, end);
 
-	// The next stretch has to wait until the 400ms owed and a little more are earned back
+	// The next stretch has to wait until the 350ms owed and a little more are earned back
 	auto const result = limiter.ready (end);
 	ASSERT_FALSE (result);
-	ASSERT_EQ (result.retry_after, 4001ms);
+	ASSERT_EQ (result.retry_after, 3501ms);
 	ASSERT_EQ (limiter.available (end), 0ms);
 
-	// Nothing is owed after 4s, but the balance is not positive yet
-	ASSERT_FALSE (limiter.ready (end + 4000ms));
-	ASSERT_TRUE (limiter.ready (end + 4001ms));
+	// Nothing is owed after 3.5s, but the balance is not positive yet
+	ASSERT_FALSE (limiter.ready (end + 3500ms));
+	ASSERT_TRUE (limiter.ready (end + 3501ms));
 }
 
 /*
@@ -67,7 +67,7 @@ TEST (duty_limiter, steady_share)
 	limiter.charge (500ms, now);
 	auto const first = limiter.ready (now);
 	ASSERT_FALSE (first);
-	ASSERT_EQ (first.retry_after, 4001ms);
+	ASSERT_EQ (first.retry_after, 3501ms);
 	now += first.retry_after;
 
 	// From then on nothing is banked and each stretch rests nine times as long as it worked
@@ -93,21 +93,21 @@ TEST (duty_limiter, allowance_after_idle)
 	auto now = test_clock::now ();
 	nano::duty_limiter limiter{ nano::duty_limit{ .percent = 10 }, now };
 
-	// Each stretch earns 3ms while it runs, so three of them leave 16ms of the allowance
+	// Each stretch earns 3ms while it runs, so three of them leave 19ms of the allowance
 	for (int stretch = 0; stretch < 3; ++stretch)
 	{
 		now += 30ms;
 		limiter.charge (30ms, now);
 		ASSERT_TRUE (limiter.ready (now));
 	}
-	ASSERT_EQ (limiter.available (now), 16ms);
+	ASSERT_EQ (limiter.available (now), 19ms);
 
-	// The fourth overdraws by 11ms, which takes 110ms to earn back
+	// The fourth overdraws by 8ms, which takes 80ms to earn back
 	now += 30ms;
 	limiter.charge (30ms, now);
 	auto const result = limiter.ready (now);
 	ASSERT_FALSE (result);
-	ASSERT_EQ (result.retry_after, 111ms);
+	ASSERT_EQ (result.retry_after, 81ms);
 }
 
 /*
@@ -118,31 +118,32 @@ TEST (duty_limiter, charge_while_owing)
 	auto const start = test_clock::now ();
 	nano::duty_limiter limiter{ nano::duty_limit{ .percent = 10 }, start };
 
-	// 500ms of work leaves 400ms owed
+	// 500ms of work leaves 350ms owed
 	limiter.charge (500ms, start + 500ms);
 	ASSERT_FALSE (limiter.ready (start + 500ms));
 
-	// Another 200ms of work right after earns 20ms back and adds 200ms, leaving 580ms owed
+	// Another 200ms of work right after earns 20ms back and adds 200ms, leaving 530ms owed
 	limiter.charge (200ms, start + 700ms);
 	auto const result = limiter.ready (start + 700ms);
 	ASSERT_FALSE (result);
-	ASSERT_EQ (result.retry_after, 5801ms);
+	ASSERT_EQ (result.retry_after, 5301ms);
 }
 
 /*
- * At 100% a task that works without pause never has to rest, as long as a single stretch fits the one second the limiter can bank
+ * At 100% a task that works without pause never has to rest, however long a single stretch is
  */
 TEST (duty_limiter, full_share)
 {
 	auto now = test_clock::now ();
 	nano::duty_limiter limiter{ nano::duty_limit{ .percent = 100 }, now };
 
-	// Every stretch earns back while it runs exactly what it is charged
-	for (int stretch = 0; stretch < 10; ++stretch)
+	// Every stretch earns back while it runs exactly what it is charged, also one far longer than the second the limiter can bank
+	for (std::chrono::milliseconds const stretch : { 500ms, 2000ms, 30'000ms, 500ms })
 	{
-		now += 500ms;
-		limiter.charge (500ms, now);
+		now += stretch;
+		limiter.charge (stretch, now);
 		ASSERT_TRUE (limiter.ready (now));
+		ASSERT_EQ (limiter.available (now), 1s);
 	}
 }
 
@@ -177,4 +178,35 @@ TEST (duty_limiter, capacity)
 
 	nano::duty_limiter unlimited{ nano::duty_limit::unlimited () };
 	ASSERT_EQ (unlimited.capacity (), 0ns);
+}
+
+/*
+ * Stretches longer than the second of work-time the limiter can bank settle at the configured share too: at 10% every 2s of work is followed by 18s of rest
+ */
+TEST (duty_limiter, long_stretches)
+{
+	auto now = test_clock::now ();
+	nano::duty_limiter limiter{ nano::duty_limit{ .percent = 10 }, now };
+
+	// The first stretch spends the allowance the limiter starts with, so its rest is shorter
+	now += 2s;
+	limiter.charge (2s, now);
+	auto const first = limiter.ready (now);
+	ASSERT_FALSE (first);
+	ASSERT_EQ (first.retry_after, 17'001ms);
+	now += first.retry_after;
+
+	// From then on each stretch earns 200ms while it runs, twice what the limiter can bank, and all of it counts
+	for (int cycle = 0; cycle < 3; ++cycle)
+	{
+		ASSERT_TRUE (limiter.ready (now));
+
+		now += 2s;
+		limiter.charge (2s, now);
+
+		auto const result = limiter.ready (now);
+		ASSERT_FALSE (result);
+		ASSERT_EQ (result.retry_after, 18'000ms);
+		now += result.retry_after;
+	}
 }

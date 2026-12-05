@@ -30,7 +30,10 @@ void nano::duty_limiter::charge (std::chrono::nanoseconds worked, clock::time_po
 	debug_assert (worked >= std::chrono::nanoseconds::zero ());
 
 	auto const tokens = std::max<std::chrono::nanoseconds::rep> (worked.count (), 0);
-	bucket.force_consume (static_cast<std::size_t> (tokens), now);
+	auto const started = now - worked;
+
+	// Charged as of when the work started, so what it earned while it ran counts in full and only what was banked before is capped
+	bucket.force_consume (static_cast<std::size_t> (tokens), started);
 }
 
 std::chrono::nanoseconds nano::duty_limiter::available (clock::time_point now) const

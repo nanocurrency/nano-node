@@ -1599,7 +1599,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 }
 
 /*
- * Serving is held to the duty limit, and what the response observers do counts as serving: at 10% a batch whose observer takes 150ms overdraws the 100ms the limit starts with, so the next batch waits at least half a second for that to be earned back
+ * Serving is held to the duty limit, and what the response observers do counts as serving: at 10% a batch whose observer takes 150ms overdraws the 100ms the limit starts with, so the next batch starts at least half a second after it, the time it takes to earn that back
  */
 TEST (bootstrap_server, serve_duty_limit)
 {

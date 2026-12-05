@@ -34,7 +34,7 @@ public:
 
 	// Whether work may start; on failure includes how long until retry is worthwhile
 	nano::limiter_result ready (clock::time_point now = clock::now ()) const;
-	// Charges time worked, however much is still owed for earlier work
+	// Charges a stretch of work that ended at `now`, however much is still owed for earlier work
 	void charge (std::chrono::nanoseconds worked, clock::time_point now = clock::now ());
 
 	// Time that can still be worked before a rest is owed

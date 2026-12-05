@@ -86,7 +86,7 @@ TEST (background_pacer, rate_charged_on_leave)
 }
 
 /*
- * The duty limit makes the next batch rest after a slow one: at 10% a batch that took 500ms holds the next one back for 4s
+ * The duty limit makes the next batch rest after a slow one: at 10% a batch that took 500ms holds the next one back for 3.5s
  */
 TEST (background_pacer, duty_limit)
 {
@@ -99,18 +99,18 @@ TEST (background_pacer, duty_limit)
 	auto const end = start + 500ms;
 	ASSERT_EQ (first.leave (1, end), 500ms);
 
-	// The 100ms allowance covers part of it, the other 400ms are owed and take 4s to earn back
+	// The 100ms allowance and the 50ms earned while it ran cover part of it, the other 350ms are owed and take 3.5s to earn back
 	auto const refused = pacer.try_enter (1, end);
 	ASSERT_FALSE (refused);
-	ASSERT_EQ (refused.retry_after, 4001ms);
+	ASSERT_EQ (refused.retry_after, 3501ms);
 	ASSERT_TRUE (refused.duty_limited);
 	ASSERT_FALSE (refused.rate_limited);
 
 	// The next batch enters once nothing is owed
-	ASSERT_FALSE (pacer.try_enter (1, end + 4000ms));
-	auto second = pacer.try_enter (1, end + 4001ms);
+	ASSERT_FALSE (pacer.try_enter (1, end + 3500ms));
+	auto second = pacer.try_enter (1, end + 3501ms);
 	ASSERT_TRUE (second);
-	second.leave (1, end + 4001ms);
+	second.leave (1, end + 3501ms);
 }
 
 /*
@@ -131,7 +131,7 @@ TEST (background_pacer, both_limits)
 	ASSERT_TRUE (quick.rate_limited);
 	ASSERT_FALSE (quick.duty_limited);
 
-	// A batch that takes 500ms has its next items back within that time, but owes 4s of rest
+	// A batch that takes 500ms owes 3.5s of rest, longer than the wait for its next items
 	now += 1000ms;
 	auto second = pacer.try_enter (10, now);
 	ASSERT_TRUE (second);
@@ -139,7 +139,7 @@ TEST (background_pacer, both_limits)
 	second.leave (10, now);
 	auto const slow = pacer.try_enter (10, now);
 	ASSERT_FALSE (slow);
-	ASSERT_EQ (slow.retry_after, 4001ms);
+	ASSERT_EQ (slow.retry_after, 3501ms);
 	ASSERT_TRUE (slow.duty_limited);
 	ASSERT_FALSE (slow.rate_limited);
 }
@@ -179,7 +179,7 @@ TEST (background_pacer, dropped_ticket)
 }
 
 /*
- * Batches may overlap, each is charged for its own time when it leaves: at 10% two batches of 100ms that ran side by side owe 100ms between them, a second of rest
+ * Batches may overlap, each is charged for its own time when it leaves: at 10% two batches of 100ms that ran side by side owe 90ms between them, 900ms of rest
  */
 TEST (background_pacer, batches_overlap)
 {
@@ -192,13 +192,13 @@ TEST (background_pacer, batches_overlap)
 	ASSERT_TRUE (first);
 	ASSERT_TRUE (second);
 
-	// Together they took 200ms against the 100ms allowance, which was full and so earned nothing meanwhile
+	// Together they took 200ms against the 100ms allowance and the 10ms it earned meanwhile
 	auto const end = start + 100ms;
 	first.leave (1, end);
 	second.leave (1, end);
 	auto const refused = pacer.try_enter (1, end);
 	ASSERT_FALSE (refused);
-	ASSERT_EQ (refused.retry_after, 1001ms);
+	ASSERT_EQ (refused.retry_after, 901ms);
 }
 
 /*
@@ -231,10 +231,10 @@ TEST (background_pacer, enter_waits)
 	// Measured from before the first batch, so the bound holds however slowly the test runs
 	ASSERT_GE (test_clock::now () - before, 100ms);
 
-	// At 10% a batch that ran for the last 110ms overdraws the 100ms allowance by 10ms, which takes 100ms to earn back
+	// At 10% a batch that ran for the last 120ms overdraws the 100ms allowance and the 12ms it earned meanwhile by 8ms, which takes 80ms to earn back
 	auto const now = test_clock::now ();
-	nano::background_pacer by_duty{ { .duty_limit = 10 }, now - 110ms };
-	auto earlier = by_duty.try_enter (1, now - 110ms);
+	nano::background_pacer by_duty{ { .duty_limit = 10 }, now - 120ms };
+	auto earlier = by_duty.try_enter (1, now - 120ms);
 	ASSERT_TRUE (earlier);
 	earlier.leave (1, now);
 
@@ -243,7 +243,7 @@ TEST (background_pacer, enter_waits)
 	ASSERT_TRUE (rested);
 	ASSERT_TRUE (rested.duty_limited);
 	ASSERT_FALSE (rested.rate_limited);
-	ASSERT_GE (test_clock::now () - now, 100ms);
+	ASSERT_GE (test_clock::now () - now, 80ms);
 	rested.leave (1);
 }
 
