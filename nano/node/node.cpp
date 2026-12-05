@@ -287,19 +287,13 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 		}
 	});
 
-	// Track rep weight voting on live elections, once per vote and before any election checks its quorum
-	vote_router.vote_matched.add ([this] (nano::vote_context const & context) {
-		// The router matches only votes of principal representatives
-		online_reps.observe (context.vote->account);
-	});
-
 	// Representative is defined as online if replying to live votes or rep crawler queries
 	observers.vote.add ([this] (nano::vote_context const & context, nano::vote_code code) {
 		release_assert (context.vote != nullptr);
 		release_assert (context.channel != nullptr);
 		debug_assert (code != nano::vote_code::invalid);
 
-		// Votes that reached an election were observed above, this leaves the ones that came too late
+		// Elections observe the votes that reach them, this leaves the ones that came too late
 		bool should_observe = (code == nano::vote_code::late);
 
 		// Ignore republished votes when rep crawling
@@ -308,7 +302,8 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 			should_observe |= rep_crawler.process (context.vote, context.channel);
 		}
 
-		if (should_observe)
+		// Only a representative whose votes can reach an election counts as online
+		if (should_observe && context.principal)
 		{
 			online_reps.observe (context.vote->account);
 		}

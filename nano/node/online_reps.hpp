@@ -59,6 +59,8 @@ public:
 
 	/** List of the representatives that count as online */
 	std::vector<nano::account> list ();
+	/** Whether the representative counts as online */
+	bool contains (nano::account const &) const;
 
 	void clear ();
 

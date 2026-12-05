@@ -16,6 +16,8 @@
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
 
+#include <algorithm>
+
 using namespace std::chrono;
 
 /*
@@ -314,6 +316,14 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 	nano::unique_lock<nano::mutex> lock{ mutex };
 
 	nano::election_actions actions;
+
+	// An election past its time to live expires, unless it confirmed while the mutex was being acquired
+	if (expire_if_overdue_locked (now))
+	{
+		actions.cleanup = true; // Election expired and should be cleaned up
+		return actions;
+	}
+
 	switch (state_m)
 	{
 		case nano::election_state::passive:
@@ -342,6 +352,10 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 		}
 		break;
 		case nano::election_state::expired_unconfirmed:
+		{
+			actions.cleanup = true; // A vote or a block found the election overdue before this tick did
+			return actions;
+		}
 		case nano::election_state::expired_confirmed:
 		{
 			debug_assert (false);
@@ -358,25 +372,33 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 		actions.snapshot = snapshot_locked ();
 	}
 
-	if (!confirmed_locked () && time_to_live () < now - election_start)
-	{
-		// It is possible the election confirmed while acquiring the mutex
-		// state_change returning true would indicate it
-		if (!state_change (state_m, nano::election_state::expired_unconfirmed))
-		{
-			if constexpr (nano::is_tracing_enabled ())
-			{
-				node.logger.trace (nano::log::type::election, nano::log::detail::election_expired,
-				nano::log::arg{ "id", id },
-				nano::log::arg{ "qualified_root", qualified_root },
-				nano::log::arg{ "status", extended_status_locked () });
-			}
+	return actions;
+}
 
-			actions.cleanup = true; // Election expired and should be cleaned up
-		}
+bool nano::election::expire_if_overdue_locked (std::chrono::steady_clock::time_point now)
+{
+	debug_assert (!mutex.try_lock ());
+
+	if (confirmed_locked () || now - election_start <= time_to_live ())
+	{
+		return false;
 	}
 
-	return actions;
+	// A cancelled or already expired election stays as it is
+	if (state_change (state_m, nano::election_state::expired_unconfirmed))
+	{
+		return false;
+	}
+
+	if constexpr (nano::is_tracing_enabled ())
+	{
+		node.logger.trace (nano::log::type::election, nano::log::detail::election_expired,
+		nano::log::arg{ "id", id },
+		nano::log::arg{ "qualified_root", qualified_root },
+		nano::log::arg{ "status", extended_status_locked () });
+	}
+
+	return true;
 }
 
 std::chrono::milliseconds nano::election::time_to_live () const
@@ -413,6 +435,12 @@ nano::election_ballot::round nano::election::evaluate_locked ()
 	// The switch detection below relies on last_round.winner mirroring the ballot winner between evaluations
 	release_assert (last_round.winner != nullptr);
 	release_assert (last_round.winner->hash () == ballot.winner ()->hash ());
+
+	// Every voter counts in the online weight too, which the quorum delta derives from
+	debug_assert (std::ranges::all_of (ballot.votes (), [this] (auto const & vote) {
+		return node.online_reps.contains (vote.first);
+	}),
+	"voter outside the online set");
 
 	auto const round = ballot.evaluate (node.online_reps.delta ());
 
@@ -475,11 +503,17 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
 
+	// An overdue election ends before it tallies again, so no tally counts votes older than its time to live
+	expire_if_overdue_locked (std::chrono::steady_clock::now ());
+
 	// A sealed election no longer records votes; answer as the vote router does once the election is erased
 	if (sealed_locked ())
 	{
 		return confirmed_locked () ? vote_code::late : vote_code::indeterminate;
 	}
+
+	// A representative whose vote reaches the election counts as online before the election tallies, so the quorum delta covers every voter
+	node.online_reps.observe (representative);
 
 	auto const previous_vote = ballot.find_vote (representative);
 
@@ -548,6 +582,9 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
+
+	// An overdue election ends before it tallies again
+	expire_if_overdue_locked (std::chrono::steady_clock::now ());
 
 	// A sealed election no longer admits blocks
 	if (sealed_locked ())
@@ -706,6 +743,9 @@ void nano::election::broadcast_vote ()
 void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_point now)
 {
 	debug_assert (!mutex.try_lock ());
+
+	// An overdue election ends before it tallies again
+	expire_if_overdue_locked (now);
 
 	// Nothing to broadcast while the node does not vote or once the election ended without a decision
 	if (!voting_for_locked ())
