@@ -88,7 +88,6 @@ uint64_t nano::work_thresholds::threshold_entry (nano::work_version const versio
 	return result;
 }
 
-#ifndef NANO_FUZZER_TEST
 uint64_t nano::work_thresholds::value (nano::root const & root, uint64_t work) const
 {
 	auto const result = nano::blake2b<8>{}
@@ -97,12 +96,6 @@ uint64_t nano::work_thresholds::value (nano::root const & root, uint64_t work) c
 						.final<uint64_t> (std::endian::little);
 	return result;
 }
-#else
-uint64_t nano::work_thresholds::value (nano::root const & root_a, uint64_t work_a) const
-{
-	return base + 1;
-}
-#endif
 
 uint64_t nano::work_thresholds::threshold (nano::block_details const & details_a) const
 {
