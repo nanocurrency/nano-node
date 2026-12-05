@@ -49,17 +49,13 @@ void nano::bootstrap_server::start ()
 		return;
 	}
 
-	// Each thread gets a pacer of its own, with both limits in full
+	// Guards the pacers, which container info reads
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	for (auto i = 0u; i < config.threads; ++i)
 	{
-		nano::lock_guard<nano::mutex> guard{ mutex };
-		for (auto i = 0u; i < config.threads; ++i)
-		{
-			pacers.emplace_back (nano::rate_limit{ .rate = config.rate_limit, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
-		}
-	}
+		// Each thread gets a pacer of its own, with both limits in full
+		auto & pacer = pacers.emplace_back (nano::rate_limit{ .rate = config.rate_limit, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
 
-	for (auto & pacer : pacers)
-	{
 		threads.push_back (std::thread ([this, &pacer] () {
 			nano::thread_role::set (nano::thread_role::name::bootstrap_server);
 			run (pacer);
