@@ -16,7 +16,7 @@ nano::pruning::pruning (nano::node_config const & config_a, nano::node_flags con
 	ledger{ ledger_a },
 	stats{ stats_a },
 	logger{ logger_a },
-	pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = config.pruning_duty_limit } }
+	pacer{ { .duty_limit = config.pruning_duty_limit } }
 {
 }
 

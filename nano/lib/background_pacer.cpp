@@ -79,9 +79,9 @@ bool nano::pacer_ticket::duty_limited () const
  * background_pacer
  */
 
-nano::background_pacer::background_pacer (nano::rate_limit rate_limit, nano::duty_limit duty_limit, clock::time_point now) :
-	rate{ rate_limit, now },
-	duty{ duty_limit, now }
+nano::background_pacer::background_pacer (nano::pacer_params const & params, clock::time_point now) :
+	rate{ nano::rate_limit{ .rate = params.rate_limit, .burst_ratio = params.burst_ratio }, now },
+	duty{ nano::duty_limit{ .percent = params.duty_limit }, now }
 {
 }
 

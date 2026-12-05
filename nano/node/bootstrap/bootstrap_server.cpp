@@ -54,7 +54,7 @@ void nano::bootstrap_server::start ()
 	for (auto i = 0u; i < config.threads; ++i)
 	{
 		// Each thread gets a pacer of its own, with both limits in full
-		auto & pacer = pacers.emplace_back (nano::rate_limit{ .rate = config.rate_limit, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
+		auto & pacer = pacers.emplace_back (nano::pacer_params{ .rate_limit = config.rate_limit, .burst_ratio = 3.0, .duty_limit = config.duty_limit });
 
 		threads.push_back (std::thread ([this, &pacer] () {
 			nano::thread_role::set (nano::thread_role::name::bootstrap_server);

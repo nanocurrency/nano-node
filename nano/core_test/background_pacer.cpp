@@ -21,7 +21,7 @@ using test_clock = nano::background_pacer::clock;
 TEST (background_pacer, unlimited)
 {
 	auto now = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit::unlimited (), now };
+	nano::background_pacer pacer{ {}, now };
 
 	// Batches of any size and length follow each other without a wait
 	for (int batch = 0; batch < 3; ++batch)
@@ -39,7 +39,7 @@ TEST (background_pacer, unlimited)
 TEST (background_pacer, rate_limit)
 {
 	auto const now = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit{ .rate = 100 }, nano::duty_limit::unlimited (), now };
+	nano::background_pacer pacer{ { .rate_limit = 100 }, now };
 
 	// The first batch processes 60 of the 100 items the limit starts with
 	auto first = pacer.try_enter (60, now);
@@ -66,7 +66,7 @@ TEST (background_pacer, rate_limit)
 TEST (background_pacer, rate_charged_on_leave)
 {
 	auto const now = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit{ .rate = 100 }, nano::duty_limit::unlimited (), now };
+	nano::background_pacer pacer{ { .rate_limit = 100 }, now };
 
 	// Asked for 60 but found only 10 to process
 	auto partial = pacer.try_enter (60, now);
@@ -91,7 +91,7 @@ TEST (background_pacer, rate_charged_on_leave)
 TEST (background_pacer, duty_limit)
 {
 	auto const start = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 10 }, start };
+	nano::background_pacer pacer{ { .duty_limit = 10 }, start };
 
 	// The first batch enters at once and takes 500ms
 	auto first = pacer.try_enter (1, start);
@@ -119,7 +119,7 @@ TEST (background_pacer, duty_limit)
 TEST (background_pacer, both_limits)
 {
 	auto now = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit{ .rate = 10 }, nano::duty_limit{ .percent = 10 }, now };
+	nano::background_pacer pacer{ { .rate_limit = 10, .duty_limit = 10 }, now };
 
 	// A batch that takes no time owes no rest, but it used all 10 items and the next one waits a second for its own
 	auto first = pacer.try_enter (10, now);
@@ -151,7 +151,7 @@ TEST (background_pacer, dropped_ticket)
 {
 	// At 1% a batch that ran for the last hour owes days of rest, and at 100 items per second asking for all 100 leaves none
 	auto const now = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit{ .rate = 100 }, nano::duty_limit{ .percent = 1 }, now - 1h };
+	nano::background_pacer pacer{ { .rate_limit = 100, .duty_limit = 1 }, now - 1h };
 	{
 		auto ticket = pacer.try_enter (100, now - 1h);
 		ASSERT_TRUE (ticket);
@@ -167,7 +167,7 @@ TEST (background_pacer, dropped_ticket)
 	ASSERT_GE (refused.retry_after (), 24h);
 
 	// A separate pacer with only the rate limit shows the items were charged exactly once, refilling one second's worth brings them all back
-	nano::background_pacer items{ nano::rate_limit{ .rate = 100 }, nano::duty_limit::unlimited (), now };
+	nano::background_pacer items{ { .rate_limit = 100 }, now };
 	{
 		auto ticket = items.try_enter (100, now);
 		auto moved = std::move (ticket);
@@ -184,7 +184,7 @@ TEST (background_pacer, dropped_ticket)
 TEST (background_pacer, batches_overlap)
 {
 	auto const start = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 10 }, start };
+	nano::background_pacer pacer{ { .duty_limit = 10 }, start };
 
 	// Both enter before either leaves
 	auto first = pacer.try_enter (1, start);
@@ -213,7 +213,7 @@ TEST (background_pacer, enter_waits)
 
 	// 1000 items per second, all of them processed by a first batch that nothing holds back
 	auto const before = test_clock::now ();
-	nano::background_pacer by_rate{ nano::rate_limit{ .rate = 1000 }, nano::duty_limit::unlimited () };
+	nano::background_pacer by_rate{ { .rate_limit = 1000 } };
 	auto first = by_rate.enter (1000, lock, condition, stop);
 	ASSERT_TRUE (first);
 	ASSERT_FALSE (first.rate_limited ());
@@ -233,7 +233,7 @@ TEST (background_pacer, enter_waits)
 
 	// At 10% a batch that ran for the last 110ms overdraws the 100ms allowance by 10ms, which takes 100ms to earn back
 	auto const now = test_clock::now ();
-	nano::background_pacer by_duty{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 10 }, now - 110ms };
+	nano::background_pacer by_duty{ { .duty_limit = 10 }, now - 110ms };
 	auto earlier = by_duty.try_enter (1, now - 110ms);
 	ASSERT_TRUE (earlier);
 	earlier.leave (1, now);
@@ -259,7 +259,7 @@ TEST (background_pacer, enter_stopped)
 
 	// A batch that ran for the last hour owes days of rest at 1%
 	auto const now = test_clock::now ();
-	nano::background_pacer pacer{ nano::rate_limit::unlimited (), nano::duty_limit{ .percent = 1 }, now - 1h };
+	nano::background_pacer pacer{ { .duty_limit = 1 }, now - 1h };
 	auto earlier = pacer.try_enter (1, now - 1h);
 	ASSERT_TRUE (earlier);
 	earlier.leave (1, now);
@@ -280,6 +280,6 @@ TEST (background_pacer, enter_stopped)
 	ASSERT_FALSE (ticket.rate_limited ());
 
 	// With the stop holding, a pacer that would let the batch in refuses it too
-	nano::background_pacer idle{ nano::rate_limit::unlimited (), nano::duty_limit::unlimited () };
+	nano::background_pacer idle{ {} };
 	ASSERT_FALSE (idle.enter (1, lock, condition, stop));
 }

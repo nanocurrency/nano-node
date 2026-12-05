@@ -10,6 +10,14 @@
 
 namespace nano
 {
+/** The limits a background pacer holds its batches to; 0 disables a limit */
+struct pacer_params
+{
+	std::size_t rate_limit{ 0 }; // Items per second
+	double burst_ratio{ 1.0 }; // Item allowance as a multiple of the rate limit
+	std::size_t duty_limit{ 0 }; // Share of wall time in percent
+};
+
 /**
  * The answer to asking a pacer to let a batch in, contextually convertible to bool (true = the batch may run).
  * A batch that runs is charged to its pacer when it leaves, and at the latest when the ticket is destroyed, so a batch is never free.
@@ -76,7 +84,7 @@ public:
 
 	// The `now` parameters default to the current time; tests may inject timestamps for deterministic behavior
 
-	background_pacer (nano::rate_limit rate_limit, nano::duty_limit duty_limit, clock::time_point now = clock::now ());
+	explicit background_pacer (nano::pacer_params const &, clock::time_point now = clock::now ());
 
 	// Waits on the condition until a batch of up to `count` items may run; the ticket is false once `stop` holds, the batch must not run then
 	template <typename Lock, typename Condition, typename Stop>

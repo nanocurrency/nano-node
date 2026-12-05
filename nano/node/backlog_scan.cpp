@@ -14,7 +14,7 @@ nano::backlog_scan::backlog_scan (backlog_scan_config const & config_a, nano::le
 	config{ config_a },
 	ledger{ ledger_a },
 	stats{ stats_a },
-	pacer{ nano::rate_limit{ .rate = config.rate_limit }, nano::duty_limit{ .percent = config.duty_limit } }
+	pacer{ { .rate_limit = config.rate_limit, .duty_limit = config.duty_limit } }
 {
 }
 
