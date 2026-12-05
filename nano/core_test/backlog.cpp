@@ -159,17 +159,19 @@ TEST (backlog, rate_limit_full_batches)
 	config.duty_limit = 0;
 	scan_context ctx{ config };
 
-	nano::test::shared_counter batches;
+	// The observer notes when each batch reaches it
+	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> batches;
 	ctx.scan.batch_scanned.add ([batches] (auto const &) {
-		batches.inc ();
+		batches->push_back (std::chrono::steady_clock::now ());
 	});
 
-	// The first pass runs on the budget the limit starts with
+	// The first pass runs on the budget the limit starts with, the second has to wait for more
 	ctx.scan.start ();
-	ASSERT_TIMELY_EQ (5s, batches.value (), 1);
+	ASSERT_TIMELY (5s, batches->size () >= 2);
 
-	// The next one waits a second for another 1000, however little the first one used
-	ASSERT_ALWAYS_EQ (500ms, batches.value (), 1);
-	ASSERT_TIMELY_EQ (5s, batches.value (), 2);
+	// The second waited a second for another 1000 however little the first one used, where charging only the one account found would have let it follow at once
+	auto const first = batches->at (0);
+	auto const second = batches->at (1);
+	ASSERT_GE (second - first, 900ms);
 	ASSERT_GE (ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited), 1u);
 }
