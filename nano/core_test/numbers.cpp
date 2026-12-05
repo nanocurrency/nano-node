@@ -9,6 +9,8 @@
 
 #include <boost/container_hash/hash.hpp>
 
+#include <array>
+#include <numeric>
 #include <sstream>
 #include <thread>
 #include <unordered_set>
@@ -867,4 +869,38 @@ TEST (numbers, try_parse_key_malformed)
 		ASSERT_FALSE (nano::try_parse_raw_key (text)) << "\"" << text << "\"";
 		ASSERT_FALSE (nano::try_parse_public_key (text)) << "\"" << text << "\"";
 	}
+}
+
+/*
+ * Deterministic keys keep their known values: the BLAKE2b-256 digest of the seed and the index in big-endian byte order
+ */
+TEST (numbers, deterministic_key_known_answer)
+{
+	// The zero seed
+	nano::raw_key const seed{ 0 };
+
+	// Its key at index 0, the digests computed outside the node
+	ASSERT_EQ ("9F0E444C69F77A49BD0BE89DB92C38FE713E0963165CCA12FAF5712D7657120F", nano::deterministic_key (seed, 0).to_string ());
+
+	// Its key at index 1, which a little-endian index would change
+	ASSERT_EQ ("B73B723BF7BD042B66AD3332718BA98DE7312F95ED3D05A130C9204552A7AFFF", nano::deterministic_key (seed, 1).to_string ());
+}
+
+/*
+ * A uint256_union made from 32 bytes holds them unchanged, so the first byte is the most significant of its number, and the types built on it take bytes the same way
+ */
+TEST (numbers, uint256_union_from_bytes)
+{
+	// The bytes 00 01 .. 1F
+	std::array<uint8_t, 32> bytes;
+	std::iota (bytes.begin (), bytes.end (), uint8_t{ 0 });
+
+	// They come through unchanged and read as a big-endian number
+	nano::uint256_union const value{ bytes };
+	ASSERT_EQ (bytes, value.bytes);
+	ASSERT_EQ ("000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F", value.to_string ());
+
+	// A block hash takes them the same way
+	nano::block_hash const hash{ bytes };
+	ASSERT_EQ (bytes, hash.bytes);
 }

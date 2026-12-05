@@ -204,3 +204,15 @@ TEST (work, eco_pow)
 	// It's possible under some unlucky circumstances that this fails to the random nature of valid work generation.
 	ASSERT_LT (future1.get (), future2.get ());
 }
+
+/*
+ * The work value keeps its known value: the 8-byte BLAKE2b digest of the work in little-endian byte order and the root, read as a little-endian number
+ */
+TEST (work, value_known_answer)
+{
+	// The dev genesis block's root and work, whose work has eight different bytes, so another byte order changes the value
+	auto const & genesis = *nano::dev::genesis;
+
+	// The value computed outside the node
+	ASSERT_EQ (0xff14'75ba'5c83'2b89ULL, nano::dev::network_params.work.value (genesis.root (), genesis.block_work ()));
+}

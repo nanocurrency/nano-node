@@ -1,5 +1,5 @@
-#include <nano/crypto/blake2/blake2.h>
 #include <nano/crypto_lib/random_pool.hpp>
+#include <nano/lib/blake2b.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/block_uniquer.hpp>
 #include <nano/lib/blocks.hpp>
@@ -103,14 +103,9 @@ nano::work_version nano::block::work_version () const
 
 nano::block_hash nano::block::generate_hash () const
 {
-	nano::block_hash result;
-	blake2b_state hash_l;
-	auto status (blake2b_init (&hash_l, sizeof (result.bytes)));
-	debug_assert (status == 0);
-	generate_hash (hash_l);
-	status = blake2b_final (&hash_l, result.bytes.data (), sizeof (result.bytes));
-	debug_assert (status == 0);
-	return result;
+	nano::blake2b<32> hasher;
+	generate_hash (hasher);
+	return nano::block_hash{ hasher.final () };
 }
 
 void nano::block::refresh ()
@@ -218,16 +213,11 @@ nano::block_hash const & nano::block::hash () const
 
 nano::block_hash nano::block::full_hash () const
 {
-	nano::block_hash result;
-	blake2b_state state;
-	blake2b_init (&state, sizeof (result.bytes));
-	blake2b_update (&state, hash ().bytes.data (), sizeof (hash ()));
-	auto signature (block_signature ());
-	blake2b_update (&state, signature.bytes.data (), sizeof (signature));
-	auto work (block_work ());
-	blake2b_update (&state, &work, sizeof (work));
-	blake2b_final (&state, result.bytes.data (), sizeof (result.bytes));
-	return result;
+	nano::blake2b<32> hasher;
+	hasher.update (hash ().bytes);
+	hasher.update (block_signature ().bytes);
+	hasher.update (block_work (), std::endian::little);
+	return nano::block_hash{ hasher.final () };
 }
 
 nano::block_sideband const & nano::block::sideband () const
@@ -385,9 +375,9 @@ void nano::send_block::visit (nano::mutable_block_visitor & visitor_a)
 	visitor_a.send_block (*this);
 }
 
-void nano::send_block::generate_hash (blake2b_state & hash_a) const
+void nano::send_block::generate_hash (nano::blake2b<32> & hasher) const
 {
-	hashables.hash (hash_a);
+	hashables.hash (hasher);
 }
 
 uint64_t nano::send_block::block_work () const
@@ -444,14 +434,11 @@ nano::send_hashables::send_hashables (bool & error_a, boost::property_tree::ptre
 	}
 }
 
-void nano::send_hashables::hash (blake2b_state & hash_a) const
+void nano::send_hashables::hash (nano::blake2b<32> & hasher) const
 {
-	auto status (blake2b_update (&hash_a, previous.bytes.data (), sizeof (previous.bytes)));
-	debug_assert (status == 0);
-	status = blake2b_update (&hash_a, destination.bytes.data (), sizeof (destination.bytes));
-	debug_assert (status == 0);
-	status = blake2b_update (&hash_a, balance.bytes.data (), sizeof (balance.bytes));
-	debug_assert (status == 0);
+	hasher.update (previous.bytes);
+	hasher.update (destination.bytes);
+	hasher.update (balance.bytes);
 }
 
 void nano::send_block::serialize (nano::stream & stream_a) const
@@ -713,11 +700,11 @@ nano::open_hashables::open_hashables (bool & error_a, boost::property_tree::ptre
 	}
 }
 
-void nano::open_hashables::hash (blake2b_state & hash_a) const
+void nano::open_hashables::hash (nano::blake2b<32> & hasher) const
 {
-	blake2b_update (&hash_a, source.bytes.data (), sizeof (source.bytes));
-	blake2b_update (&hash_a, representative.bytes.data (), sizeof (representative.bytes));
-	blake2b_update (&hash_a, account.bytes.data (), sizeof (account.bytes));
+	hasher.update (source.bytes);
+	hasher.update (representative.bytes);
+	hasher.update (account.bytes);
 }
 
 nano::open_block::open_block (nano::block_hash const & source_a, nano::account const & representative_a, nano::account const & account_a, nano::raw_key const & prv_a, nano::public_key const & pub_a, uint64_t work_a) :
@@ -784,9 +771,9 @@ std::shared_ptr<nano::block> nano::open_block::clone () const
 	return std::make_shared<nano::open_block> (*this);
 }
 
-void nano::open_block::generate_hash (blake2b_state & hash_a) const
+void nano::open_block::generate_hash (nano::blake2b<32> & hasher) const
 {
-	hashables.hash (hash_a);
+	hashables.hash (hasher);
 }
 
 uint64_t nano::open_block::block_work () const
@@ -999,10 +986,10 @@ nano::change_hashables::change_hashables (bool & error_a, boost::property_tree::
 	}
 }
 
-void nano::change_hashables::hash (blake2b_state & hash_a) const
+void nano::change_hashables::hash (nano::blake2b<32> & hasher) const
 {
-	blake2b_update (&hash_a, previous.bytes.data (), sizeof (previous.bytes));
-	blake2b_update (&hash_a, representative.bytes.data (), sizeof (representative.bytes));
+	hasher.update (previous.bytes);
+	hasher.update (representative.bytes);
 }
 
 nano::change_block::change_block (nano::block_hash const & previous_a, nano::account const & representative_a, nano::raw_key const & prv_a, nano::public_key const & pub_a, uint64_t work_a) :
@@ -1058,9 +1045,9 @@ std::shared_ptr<nano::block> nano::change_block::clone () const
 	return std::make_shared<nano::change_block> (*this);
 }
 
-void nano::change_block::generate_hash (blake2b_state & hash_a) const
+void nano::change_block::generate_hash (nano::blake2b<32> & hasher) const
 {
-	hashables.hash (hash_a);
+	hashables.hash (hasher);
 }
 
 uint64_t nano::change_block::block_work () const
@@ -1288,13 +1275,13 @@ nano::state_hashables::state_hashables (bool & error_a, boost::property_tree::pt
 	}
 }
 
-void nano::state_hashables::hash (blake2b_state & hash_a) const
+void nano::state_hashables::hash (nano::blake2b<32> & hasher) const
 {
-	blake2b_update (&hash_a, account.bytes.data (), sizeof (account.bytes));
-	blake2b_update (&hash_a, previous.bytes.data (), sizeof (previous.bytes));
-	blake2b_update (&hash_a, representative.bytes.data (), sizeof (representative.bytes));
-	blake2b_update (&hash_a, balance.bytes.data (), sizeof (balance.bytes));
-	blake2b_update (&hash_a, link.bytes.data (), sizeof (link.bytes));
+	hasher.update (account.bytes);
+	hasher.update (previous.bytes);
+	hasher.update (representative.bytes);
+	hasher.update (balance.bytes);
+	hasher.update (link.bytes);
 }
 
 nano::state_block::state_block (nano::account const & account_a, nano::block_hash const & previous_a, nano::account const & representative_a, nano::amount const & balance_a, nano::link const & link_a, nano::raw_key const & prv_a, nano::public_key const & pub_a, uint64_t work_a) :
@@ -1358,11 +1345,11 @@ std::shared_ptr<nano::block> nano::state_block::clone () const
 	return std::make_shared<nano::state_block> (*this);
 }
 
-void nano::state_block::generate_hash (blake2b_state & hash_a) const
+void nano::state_block::generate_hash (nano::blake2b<32> & hasher) const
 {
 	nano::uint256_union preamble (static_cast<uint64_t> (nano::block_type::state));
-	blake2b_update (&hash_a, preamble.bytes.data (), preamble.bytes.size ());
-	hashables.hash (hash_a);
+	hasher.update (preamble.bytes);
+	hashables.hash (hasher);
 }
 
 uint64_t nano::state_block::block_work () const
@@ -1821,9 +1808,9 @@ std::shared_ptr<nano::block> nano::receive_block::clone () const
 	return std::make_shared<nano::receive_block> (*this);
 }
 
-void nano::receive_block::generate_hash (blake2b_state & hash_a) const
+void nano::receive_block::generate_hash (nano::blake2b<32> & hasher) const
 {
-	hashables.hash (hash_a);
+	hashables.hash (hasher);
 }
 
 uint64_t nano::receive_block::block_work () const
@@ -1926,10 +1913,10 @@ nano::receive_hashables::receive_hashables (bool & error_a, boost::property_tree
 	}
 }
 
-void nano::receive_hashables::hash (blake2b_state & hash_a) const
+void nano::receive_hashables::hash (nano::blake2b<32> & hasher) const
 {
-	blake2b_update (&hash_a, previous.bytes.data (), sizeof (previous.bytes));
-	blake2b_update (&hash_a, source.bytes.data (), sizeof (source.bytes));
+	hasher.update (previous.bytes);
+	hasher.update (source.bytes);
 }
 
 void nano::receive_block::operator() (nano::object_stream & obs) const

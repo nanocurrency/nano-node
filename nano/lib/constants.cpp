@@ -1,4 +1,4 @@
-#include <nano/crypto/blake2/blake2.h>
+#include <nano/lib/blake2b.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/config.hpp>
@@ -88,23 +88,20 @@ uint64_t nano::work_thresholds::threshold_entry (nano::work_version const versio
 	return result;
 }
 
-#ifndef NANO_FUZZER_TEST
-uint64_t nano::work_thresholds::value (nano::root const & root_a, uint64_t work_a) const
+uint64_t nano::work_thresholds::value (nano::root const & root, uint64_t work) const
 {
-	uint64_t result;
-	blake2b_state hash;
-	blake2b_init (&hash, sizeof (result));
-	blake2b_update (&hash, reinterpret_cast<uint8_t *> (&work_a), sizeof (work_a));
-	blake2b_update (&hash, root_a.bytes.data (), root_a.bytes.size ());
-	blake2b_final (&hash, reinterpret_cast<uint8_t *> (&result), sizeof (result));
+	// Fuzzer builds accept any work
+	if constexpr (nano::is_fuzzer_build ())
+	{
+		return base + 1;
+	}
+
+	auto const result = nano::blake2b<8>{}
+						.update (work, std::endian::little)
+						.update (root.bytes)
+						.final<uint64_t> (std::endian::little);
 	return result;
 }
-#else
-uint64_t nano::work_thresholds::value (nano::root const & root_a, uint64_t work_a) const
-{
-	return base + 1;
-}
-#endif
 
 uint64_t nano::work_thresholds::threshold (nano::block_details const & details_a) const
 {

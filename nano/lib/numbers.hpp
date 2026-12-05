@@ -115,6 +115,8 @@ public:
 	uint256_union () = default;
 	uint256_union (uint64_t value);
 	uint256_union (nano::uint256_t const & value);
+	// Holds the given bytes as they are, such as a 32-byte digest
+	explicit uint256_union (std::array<uint8_t, 32> const & bytes);
 
 	/**
 	 * Decode from hex string
@@ -237,6 +239,10 @@ public:
 	{
 		return *this == null ();
 	}
+
+private:
+	// Checksum the account and node id encodings append to the key
+	uint64_t checksum () const;
 };
 
 /// Parse a public key written as exactly 64 hex digits, or std::nullopt for any other text

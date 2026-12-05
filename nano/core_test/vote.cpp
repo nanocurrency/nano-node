@@ -672,3 +672,28 @@ TEST (vote, deserialize_counted_truncated)
 	// The whole vote reads
 	ASSERT_FALSE (fails (nano::vote::size (2)));
 }
+
+/*
+ * The hash keeps its known value: the BLAKE2b-256 digest of the "vote " prefix, the hashes and the packed timestamp in little-endian byte order
+ */
+TEST (vote, hash_known_answer)
+{
+	// A vote over two hashes whose packed timestamp, 0x0123456789abcde1, has eight different bytes, so another byte order changes the digest
+	nano::vote const vote{ nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, 0x0123'4567'89ab'cde0, 1, std::vector<nano::block_hash>{ nano::block_hash{ 1 }, nano::block_hash{ 2 } } };
+
+	// The digest computed outside the node
+	ASSERT_EQ ("6EF6AA77CC8E37F8A22590A803295656631CD198BF0B18C6B07DC4B1922D5372", vote.hash ().to_string ());
+}
+
+/*
+ * The full hash keeps its known value: the BLAKE2b-256 digest of the vote hash, the account and the signature
+ */
+TEST (vote, full_hash_known_answer)
+{
+	// A vote with a fixed signature, the dev genesis block's, since signing gives another one each time
+	nano::vote vote{ nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, 0x0123'4567'89ab'cde0, 1, std::vector<nano::block_hash>{ nano::block_hash{ 1 }, nano::block_hash{ 2 } } };
+	vote.signature = nano::dev::genesis->block_signature ();
+
+	// The digest computed outside the node
+	ASSERT_EQ ("29871FAFF0E26E5419118EE5E2D644A545BACCBF7DE5CE48BB74B9E6C24ACD1D", vote.full_hash ().to_string ());
+}

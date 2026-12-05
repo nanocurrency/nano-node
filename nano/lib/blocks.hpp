@@ -9,8 +9,6 @@
 #include <array>
 #include <optional>
 
-typedef struct blake2b_state__ blake2b_state;
-
 namespace nano
 {
 using block_uniquer = nano::uniquer<nano::uint256_union, nano::block>;
@@ -91,7 +89,9 @@ public: // Direct access to the block fields or nullopt if the block type does n
 	virtual std::optional<nano::block_hash> source_field () const;
 
 protected:
-	virtual void generate_hash (blake2b_state &) const = 0;
+	// Adds what the block hash covers
+	virtual void generate_hash (nano::blake2b<32> &) const = 0;
+
 	mutable nano::block_hash cached_hash{ 0 };
 
 	/**
@@ -115,7 +115,7 @@ public:
 	send_hashables (nano::block_hash const &, nano::account const &, nano::amount const &);
 	send_hashables (bool &, nano::stream &);
 	send_hashables (bool &, boost::property_tree::ptree const &);
-	void hash (blake2b_state &) const;
+	void hash (nano::blake2b<32> &) const;
 	nano::block_hash previous;
 	nano::account destination;
 	nano::amount balance;
@@ -161,7 +161,7 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 
 protected:
-	void generate_hash (blake2b_state &) const override;
+	void generate_hash (nano::blake2b<32> &) const override;
 };
 
 class receive_hashables
@@ -171,7 +171,7 @@ public:
 	receive_hashables (nano::block_hash const &, nano::block_hash const &);
 	receive_hashables (bool &, nano::stream &);
 	receive_hashables (bool &, boost::property_tree::ptree const &);
-	void hash (blake2b_state &) const;
+	void hash (nano::blake2b<32> &) const;
 	nano::block_hash previous;
 	nano::block_hash source;
 	static std::size_t constexpr size = sizeof (previous) + sizeof (source);
@@ -215,7 +215,7 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 
 protected:
-	void generate_hash (blake2b_state &) const override;
+	void generate_hash (nano::blake2b<32> &) const override;
 };
 
 class open_hashables
@@ -225,7 +225,7 @@ public:
 	open_hashables (nano::block_hash const &, nano::account const &, nano::account const &);
 	open_hashables (bool &, nano::stream &);
 	open_hashables (bool &, boost::property_tree::ptree const &);
-	void hash (blake2b_state &) const;
+	void hash (nano::blake2b<32> &) const;
 	nano::block_hash source;
 	nano::account representative;
 	nano::account account;
@@ -273,7 +273,7 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 
 protected:
-	void generate_hash (blake2b_state &) const override;
+	void generate_hash (nano::blake2b<32> &) const override;
 };
 
 class change_hashables
@@ -283,7 +283,7 @@ public:
 	change_hashables (nano::block_hash const &, nano::account const &);
 	change_hashables (bool &, nano::stream &);
 	change_hashables (bool &, boost::property_tree::ptree const &);
-	void hash (blake2b_state &) const;
+	void hash (nano::blake2b<32> &) const;
 	nano::block_hash previous;
 	nano::account representative;
 	static std::size_t constexpr size = sizeof (previous) + sizeof (representative);
@@ -327,7 +327,7 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 
 protected:
-	void generate_hash (blake2b_state &) const override;
+	void generate_hash (nano::blake2b<32> &) const override;
 };
 
 class state_hashables
@@ -337,7 +337,7 @@ public:
 	state_hashables (nano::account const &, nano::block_hash const &, nano::account const &, nano::amount const &, nano::link const &);
 	state_hashables (bool &, nano::stream &);
 	state_hashables (bool &, boost::property_tree::ptree const &);
-	void hash (blake2b_state &) const;
+	void hash (nano::blake2b<32> &) const;
 	// Account# / public key that operates this account
 	// Uses:
 	// Bulk signature validation in advance of further ledger processing
@@ -404,7 +404,7 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 
 protected:
-	void generate_hash (blake2b_state &) const override;
+	void generate_hash (nano::blake2b<32> &) const override;
 };
 
 class block_visitor

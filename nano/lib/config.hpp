@@ -75,6 +75,16 @@ consteval bool is_debug_build ()
 	return true;
 #endif
 }
+
+/** Checks if this is a fuzzer build, which accepts any proof of work */
+consteval bool is_fuzzer_build ()
+{
+#ifdef NANO_FUZZER_TEST
+	return true;
+#else
+	return false;
+#endif
+}
 }
 
 /*

@@ -1,4 +1,4 @@
-#include <nano/crypto/blake2/blake2.h>
+#include <nano/lib/blake2b.hpp>
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/object_stream.hpp>
 #include <nano/lib/stats_enums.hpp>
@@ -115,35 +115,24 @@ std::string const nano::vote::hash_prefix = "vote ";
 
 nano::block_hash nano::vote::hash () const
 {
-	nano::block_hash result;
-	blake2b_state hash;
-	blake2b_init (&hash, sizeof (result.bytes));
-	blake2b_update (&hash, hash_prefix.data (), hash_prefix.size ());
+	nano::blake2b<32> hasher;
+	hasher.update (hash_prefix);
 	for (auto const & block_hash : hashes)
 	{
-		blake2b_update (&hash, block_hash.bytes.data (), sizeof (block_hash.bytes));
+		hasher.update (block_hash.bytes);
 	}
-	union
-	{
-		uint64_t qword;
-		std::array<uint8_t, 8> bytes;
-	};
-	qword = timestamp_m;
-	blake2b_update (&hash, bytes.data (), sizeof (bytes));
-	blake2b_final (&hash, result.bytes.data (), sizeof (result.bytes));
-	return result;
+
+	hasher.update (timestamp_m, std::endian::little);
+	return nano::block_hash{ hasher.final () };
 }
 
 nano::block_hash nano::vote::full_hash () const
 {
-	nano::block_hash result;
-	blake2b_state state;
-	blake2b_init (&state, sizeof (result.bytes));
-	blake2b_update (&state, hash ().bytes.data (), sizeof (hash ().bytes));
-	blake2b_update (&state, account.bytes.data (), sizeof (account.bytes));
-	blake2b_update (&state, signature.bytes.data (), sizeof (signature.bytes));
-	blake2b_final (&state, result.bytes.data (), sizeof (result.bytes));
-	return result;
+	nano::blake2b<32> hasher;
+	hasher.update (hash ().bytes);
+	hasher.update (account.bytes);
+	hasher.update (signature.bytes);
+	return nano::block_hash{ hasher.final () };
 }
 
 bool nano::vote::validate () const
