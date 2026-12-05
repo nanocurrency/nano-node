@@ -1,5 +1,4 @@
 #include <nano/crypto_lib/random_pool.hpp>
-#include <nano/lib/blake2b.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/constants.hpp>
 #include <nano/lib/epoch.hpp>
@@ -105,10 +104,7 @@ void nano::work_pool::loop (uint64_t thread)
 					while (iteration && output < current_l.difficulty)
 					{
 						work = rng.next ();
-						output = nano::blake2b<8>{}
-								 .update (work, std::endian::little)
-								 .update (current_l.item.bytes)
-								 .final<uint64_t> (std::endian::little);
+						output = network_constants.work.value (current_l.item, work);
 						iteration -= 1;
 					}
 
