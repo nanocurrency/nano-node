@@ -868,3 +868,18 @@ TEST (numbers, try_parse_key_malformed)
 		ASSERT_FALSE (nano::try_parse_public_key (text)) << "\"" << text << "\"";
 	}
 }
+
+/*
+ * Deterministic keys keep their known values: the BLAKE2b-256 digest of the seed and the index in big-endian byte order
+ */
+TEST (numbers, deterministic_key_known_answer)
+{
+	// The zero seed
+	nano::raw_key const seed{ 0 };
+
+	// Its key at index 0, the digests computed outside the node
+	ASSERT_EQ ("9F0E444C69F77A49BD0BE89DB92C38FE713E0963165CCA12FAF5712D7657120F", nano::deterministic_key (seed, 0).to_string ());
+
+	// Its key at index 1, which a little-endian index would change
+	ASSERT_EQ ("B73B723BF7BD042B66AD3332718BA98DE7312F95ED3D05A130C9204552A7AFFF", nano::deterministic_key (seed, 1).to_string ());
+}
