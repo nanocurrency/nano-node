@@ -1,5 +1,6 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/cli.hpp>
+#include <nano/lib/config_file.hpp>
 #include <nano/lib/config_template.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/logging.hpp>
@@ -1102,8 +1103,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 		nano::daemon_config default_config{ data_path, network_params };
 		nano::daemon_config current_config{ data_path, network_params };
 
-		// Command line overrides are deliberately left out so that the printed config reflects the file only
-		auto error = nano::read_node_config_toml (data_path, current_config);
+		// Environment variables and command line overrides are deliberately left out so that the printed config reflects the file only
+		auto error = nano::read_config_file (current_config, nano::node_config_filename, data_path);
 		if (error)
 		{
 			std::cerr << "Could not read existing config file: " << error.get_message () << std::endl;

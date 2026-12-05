@@ -174,8 +174,8 @@ size_t ledger_max_rollback_depth ();
 size_t ledger_upgrade_batch_size ();
 
 /**
- * Database backend used when the node configuration does not specify one;
- * NANO_BACKEND overrides
+ * Database backend a node config starts from: NANO_BACKEND when set, LMDB otherwise;
+ * reading the node config file applies NANO_BACKEND over the file too, see daemon_config::env_overrides
  */
 nano::database_backend default_database_backend ();
 }

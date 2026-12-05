@@ -219,10 +219,10 @@ nano::database_backend nano::default_database_backend ()
 	static auto const env_override = [] () -> std::optional<nano::database_backend> {
 		if (auto value = nano::env::get<std::string> ("NANO_BACKEND"))
 		{
+			// Reading the node config file reports the backend in use, so only an unusable value is reported here
 			auto backend = parse_database_backend (*value);
 			if (backend.has_value ())
 			{
-				std::cerr << "Default database backend overridden by NANO_BACKEND environment variable: " << to_string (*backend) << std::endl;
 				return *backend;
 			}
 			else

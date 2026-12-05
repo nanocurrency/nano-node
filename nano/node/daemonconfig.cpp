@@ -55,7 +55,15 @@ nano::error nano::daemon_config::deserialize_toml (nano::tomlconfig & toml)
 	return toml.get_error ();
 }
 
+std::vector<nano::env_override> nano::daemon_config::env_overrides ()
+{
+	return nano::read_env_overrides ({
+	{ "NANO_IO_THREADS", "node.io_threads" },
+	{ "NANO_BACKEND", "node.database_backend" },
+	});
+}
+
 nano::error nano::read_node_config_toml (std::filesystem::path const & data_path_a, nano::daemon_config & config_a, std::vector<std::string> const & config_overrides)
 {
-	return nano::read_config_file (config_a, nano::node_config_filename, data_path_a, config_overrides);
+	return nano::read_config_file (config_a, nano::node_config_filename, data_path_a, config_overrides, nano::daemon_config::env_overrides ());
 }
