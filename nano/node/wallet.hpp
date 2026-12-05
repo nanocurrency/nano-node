@@ -331,6 +331,19 @@ public:
 	}
 };
 
+class wallets_config final
+{
+public:
+	explicit wallets_config (nano::network_constants const &);
+
+	nano::error deserialize (nano::tomlconfig &);
+	nano::error serialize (nano::tomlconfig &) const;
+
+public:
+	bool work_precache{ true }; // Generate work ahead of a wallet account's next block
+	std::chrono::seconds work_precache_delay{ 10 }; // How long a block must stay its account's frontier before work for the next block is generated
+};
+
 /**
  * The wallets set is all the wallets a node controls.
  * A node may contain multiple wallets independently encrypted and operated.
@@ -448,6 +461,8 @@ private:
 	bool exists_impl (nano::store::transaction const &, nano::account const &);
 	void refresh_rep_index ();
 	void refresh_rep_keys_cache ();
+	// Whether wallets generate work ahead of an account's next block, as configured unless the node flag turns it off
+	bool work_precache_enabled () const;
 
 private:
 	// All open wallets, protected by mutex
