@@ -69,27 +69,24 @@ void nano::online_reps::stop ()
 
 void nano::online_reps::observe (nano::account const & rep)
 {
-	if (ledger.weight (rep) > config.representative_vote_weight_minimum)
-	{
-		nano::lock_guard<nano::mutex> lock{ mutex };
+	nano::lock_guard<nano::mutex> lock{ mutex };
 
-		auto const now = std::chrono::steady_clock::now ();
-		auto & by_account = reps.get<tag_account> ();
-		// Refreshing an existing entry only moves it within the time index, erasing and reinserting would allocate
-		if (auto const existing = by_account.find (rep); existing != by_account.end ())
-		{
-			by_account.modify (existing, [&now] (rep_info & info) {
-				info.time = now;
-			});
-			stats.inc (nano::stat::type::online_reps, nano::stat::detail::rep_update);
-		}
-		else
-		{
-			reps.insert ({ now, rep });
-			stats.inc (nano::stat::type::online_reps, nano::stat::detail::rep_new);
-			logger.debug (nano::log::type::online_reps, "Observed new representative: {}", rep);
-			update_online ();
-		}
+	auto const now = std::chrono::steady_clock::now ();
+	auto & by_account = reps.get<tag_account> ();
+	// Refreshing an existing entry only moves it within the time index, erasing and reinserting would allocate
+	if (auto const existing = by_account.find (rep); existing != by_account.end ())
+	{
+		by_account.modify (existing, [&now] (rep_info & info) {
+			info.time = now;
+		});
+		stats.inc (nano::stat::type::online_reps, nano::stat::detail::rep_update);
+	}
+	else
+	{
+		reps.insert ({ now, rep });
+		stats.inc (nano::stat::type::online_reps, nano::stat::detail::rep_new);
+		logger.debug (nano::log::type::online_reps, "Observed new representative: {}", rep);
+		update_online ();
 	}
 }
 
@@ -368,6 +365,12 @@ std::vector<nano::account> nano::online_reps::list ()
 	nano::lock_guard<nano::mutex> lock{ mutex };
 	std::for_each (reps.begin (), reps.end (), [&result] (rep_info const & info_a) { result.push_back (info_a.account); });
 	return result;
+}
+
+bool nano::online_reps::contains (nano::account const & rep) const
+{
+	nano::lock_guard<nano::mutex> lock{ mutex };
+	return reps.get<tag_account> ().contains (rep);
 }
 
 void nano::online_reps::clear ()

@@ -4,7 +4,9 @@
 #include <nano/node/vote_cache.hpp>
 #include <nano/node/vote_router.hpp>
 #include <nano/secure/election_behavior.hpp>
+#include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
+#include <nano/test_common/chains.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -151,7 +153,8 @@ TEST (vote_router, untiered_vote_not_cached)
 }
 
 /*
- * Only a principal representative's vote reaches an election, anyone else's is answered as unknown and never matched.
+ * Only a principal representative's vote reaches an election, anyone else's is answered as unknown, never matched, never cached and never makes its representative online.
+ * The non-principal representative holds weight, just not more than the principal minimum, so the principal check alone keeps its vote out.
  */
 TEST (vote_router, non_principal_vote_never_reaches_election)
 {
@@ -159,6 +162,12 @@ TEST (vote_router, non_principal_vote_never_reaches_election)
 	nano::node_flags flags;
 	flags.all_reps_principal = false;
 	auto & node = *system.add_node (flags);
+
+	// A representative holding exactly the principal minimum, which counts as principal only above it
+	auto const minimum = node.online_reps.online_stake ().principal_minimum;
+	auto const minor = nano::test::setup_rep (system, node, minimum);
+	ASSERT_EQ (minimum, node.ledger.weight (minor.pub));
+
 	nano::block_hash const hash{ 1 };
 	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
 	ASSERT_TRUE (node.vote_router.connect (hash, election));
@@ -167,16 +176,20 @@ TEST (vote_router, non_principal_vote_never_reaches_election)
 		++matched;
 	});
 
-	nano::keypair unfunded;
-	auto results = node.route_vote (nano::test::make_vote (unfunded, std::vector<nano::block_hash>{ hash }, 1));
+	// The vote of the non-principal representative reaches neither the election nor the vote cache
+	auto results = node.route_vote (nano::test::make_vote (minor, std::vector<nano::block_hash>{ hash }, 1));
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (hash));
 	ASSERT_EQ (0, matched);
 	ASSERT_TRUE (election->votes ().empty ());
+	ASSERT_TRUE (node.vote_cache.find (hash).empty ());
+	ASSERT_FALSE (node.online_reps.contains (minor.pub));
 
+	// A principal representative's vote reaches the election, which makes its representative online
 	results = node.route_vote (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1));
 	ASSERT_EQ (nano::vote_code::vote, results.at (hash));
 	ASSERT_EQ (1, matched);
 	ASSERT_TRUE (election->votes ().contains (nano::dev::genesis_key.pub));
+	ASSERT_TRUE (node.online_reps.contains (nano::dev::genesis_key.pub));
 }
 
 /*

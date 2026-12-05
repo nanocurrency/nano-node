@@ -6,13 +6,16 @@
 #include <nano/node/backlog_scan.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/online_reps.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/optimistic.hpp>
 #include <nano/node/scheduler/priority.hpp>
 #include <nano/node/transport/fake.hpp>
 #include <nano/node/transport/inproc.hpp>
 #include <nano/node/vote_cache.hpp>
+#include <nano/node/vote_context.hpp>
 #include <nano/node/vote_processor.hpp>
+#include <nano/node/vote_router.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
@@ -460,4 +463,63 @@ TEST (vote_cache_processor, disabled)
 	ASSERT_FALSE (node.vote_cache_processor.empty ());
 	ASSERT_ALWAYS_EQ (1s, node.stats.count (nano::stat::type::vote_cache_processor, nano::stat::detail::processed), 0);
 	ASSERT_FALSE (election->votes ().contains (nano::dev::genesis_key.pub));
+}
+
+/*
+ * A cached vote reaches its election only if its representative is still principal when the election starts.
+ * The vote was cached while its representative was principal, so that status is judged again on delivery and not remembered from the time of caching.
+ */
+TEST (vote_cache_processor, former_principal_vote_not_delivered)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.all_reps_principal = false;
+	flags.disable_rep_crawler = true;
+	auto & node = *system.add_node (flags);
+
+	// A representative one raw above the principal minimum
+	auto const minimum = node.minimum_principal_weight ();
+	auto const rep = nano::test::setup_rep (system, node, minimum + 1);
+	ASSERT_EQ (minimum + 1, node.ledger.weight (rep.pub));
+
+	// Its vote for a block without an election is cached, next to the vote of a representative that stays principal
+	nano::block_hash const hash{ 1 };
+	auto channel = nano::test::fake_channel (node);
+	ASSERT_EQ (nano::vote_code::indeterminate, node.vote_processor.vote_blocking (nano::test::make_vote (rep, std::vector<nano::block_hash>{ hash }, 1), channel));
+	ASSERT_EQ (nano::vote_code::indeterminate, node.vote_processor.vote_blocking (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1), channel));
+	ASSERT_EQ (2, node.vote_cache.find (hash).size ());
+
+	// The representative drops to exactly the principal minimum, which is no longer principal
+	auto const head = node.latest (rep.pub);
+	auto send = nano::state_block_builder ()
+				.account (rep.pub)
+				.previous (head)
+				.representative (rep.pub)
+				.balance (minimum)
+				.link (nano::keypair{}.pub)
+				.sign (rep.prv, rep.pub)
+				.work (*system.work.generate (head))
+				.build ();
+	ASSERT_TRUE (nano::test::process (node, { send }));
+	ASSERT_EQ (minimum, node.ledger.weight (rep.pub));
+
+	// An election for the hash starts, which delivers both cached votes
+	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0);
+	ASSERT_TRUE (node.vote_router.connect (hash, election));
+	nano::test::shared_counter delivered;
+	node.vote_router.vote_processed.add ([delivered] (nano::vote_context const & context, nano::vote_results const &) {
+		if (context.source == nano::vote_source::cache)
+		{
+			delivered.inc ();
+		}
+	});
+	node.vote_cache_processor.trigger (hash);
+	ASSERT_TIMELY_EQ (5s, delivered.value (), 2);
+
+	// Only the representative that is still principal entered the election and counts as online
+	auto const votes = election->votes ();
+	ASSERT_TRUE (votes.contains (nano::dev::genesis_key.pub));
+	ASSERT_FALSE (votes.contains (rep.pub));
+	ASSERT_TRUE (node.online_reps.contains (nano::dev::genesis_key.pub));
+	ASSERT_FALSE (node.online_reps.contains (rep.pub));
 }

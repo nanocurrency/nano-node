@@ -87,10 +87,10 @@ TEST (online_reps, election)
 }
 
 /*
- * A vote is observed once whatever the number of its hashes an election holds, and not at all when none does.
- * The representative is observed before the elections get the vote, so their quorum check already counts it.
+ * A vote is observed by every election that records it, and not at all when no election holds any of its hashes.
+ * An election observes the representative before it tallies, which its debug check of the voters relies on.
  */
-TEST (online_reps, vote_observed_once)
+TEST (online_reps, vote_observed_per_election)
 {
 	nano::test::system system;
 	auto config = system.default_config ();
@@ -113,21 +113,12 @@ TEST (online_reps, vote_observed_once)
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_new));
 	ASSERT_EQ (0, node.online_reps.online ());
 
-	nano::test::shared_flag online_before_elections;
-	node.vote_router.vote_matched.add ([&node, online_before_elections] (nano::vote_context const &) {
-		// Registered after the node's own observer
-		if (node.online_reps.online () > 0)
-		{
-			online_before_elections.set ();
-		}
-	});
-
+	// One vote for all three blocks: the first election to record it adds the representative, the other two refresh it
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, hashes, 2 * 1024 * 1024);
 	auto const results = node.route_vote (vote);
 	ASSERT_EQ (3, results.size ());
-	ASSERT_TRUE (online_before_elections.is_set ());
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_new));
-	ASSERT_EQ (0, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_update));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_update));
 	ASSERT_GT (node.online_reps.online (), 0);
 }
 
@@ -556,4 +547,76 @@ TEST (online_reps_DeathTest, election_outlives_online_rep_cutoff)
 	// An election lifetime raised on its own leaves the cutoff behind
 	config.network_params.election.time_to_live = config.network_params.election.online_rep_cutoff;
 	ASSERT_DEATH (system.add_node (config), "online_rep_cutoff >= ");
+}
+
+/*
+ * A vote that came too late for its election makes its representative online only if the representative is principal.
+ * The votes of anyone else never reach an election, so their weight must not count in the quorum delta either.
+ */
+TEST (online_reps, late_vote_non_principal)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.all_reps_principal = false;
+	flags.disable_rep_crawler = true; // Leaves the late vote as the only way to become online
+	auto & node = *system.add_node (flags);
+
+	// A representative holding exactly the principal minimum, which counts as principal only above it
+	auto const minimum = node.online_reps.online_stake ().principal_minimum;
+	auto const minor = nano::test::setup_rep (system, node, minimum);
+	ASSERT_EQ (minimum, node.ledger.weight (minor.pub));
+	ASSERT_GT (node.ledger.weight (minor.pub), node.config.representative_vote_weight_minimum.number ());
+
+	// A block whose election is over
+	auto const hash = nano::dev::genesis->hash ();
+	node.active.recently_confirmed.put (nano::dev::genesis->qualified_root (), hash, nano::election_status{});
+	auto const online = node.online_reps.online ();
+	ASSERT_FALSE (node.online_reps.contains (nano::dev::genesis_key.pub));
+
+	// The late vote of the non-principal representative leaves it offline
+	auto channel = nano::test::fake_channel (node);
+	ASSERT_EQ (nano::vote_code::late, node.vote_processor.vote_blocking (nano::test::make_vote (minor, std::vector<nano::block_hash>{ hash }, 1), channel));
+	ASSERT_FALSE (node.online_reps.contains (minor.pub));
+	ASSERT_EQ (online, node.online_reps.online ());
+
+	// The late vote of a principal representative makes it online
+	ASSERT_EQ (nano::vote_code::late, node.vote_processor.vote_blocking (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1), channel));
+	ASSERT_TRUE (node.online_reps.contains (nano::dev::genesis_key.pub));
+}
+
+/*
+ * A reply to a rep crawler query makes its representative online only if the representative is principal.
+ * The crawler takes a reply from anyone, so the check that keeps a vote out of elections has to keep its weight out of the quorum delta too.
+ */
+TEST (online_reps, rep_crawler_non_principal)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.all_reps_principal = false;
+	flags.disable_rep_crawler = true; // Leaves the forced query as the only one
+	auto & node = *system.add_node (flags);
+
+	// A representative holding exactly the principal minimum, which counts as principal only above it
+	auto const minimum = node.online_reps.online_stake ().principal_minimum;
+	auto const minor = nano::test::setup_rep (system, node, minimum);
+	ASSERT_EQ (minimum, node.ledger.weight (minor.pub));
+	ASSERT_GT (node.ledger.weight (minor.pub), node.config.representative_vote_weight_minimum.number ());
+
+	// A query that any vote for the hash over this channel answers
+	nano::block_hash const hash{ 1 };
+	auto channel = nano::test::fake_channel (node);
+	node.rep_crawler.force_query (hash, channel);
+	auto const online = node.online_reps.online ();
+	ASSERT_FALSE (node.online_reps.contains (nano::dev::genesis_key.pub));
+
+	// The crawler takes the reply of the non-principal representative, which leaves it offline
+	ASSERT_EQ (nano::vote_code::indeterminate, node.vote_processor.vote_blocking (nano::test::make_vote (minor, std::vector<nano::block_hash>{ hash }, 1), channel));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::rep_crawler, nano::stat::detail::response));
+	ASSERT_FALSE (node.online_reps.contains (minor.pub));
+	ASSERT_EQ (online, node.online_reps.online ());
+
+	// The reply of a principal representative makes it online
+	ASSERT_EQ (nano::vote_code::indeterminate, node.vote_processor.vote_blocking (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1), channel));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::rep_crawler, nano::stat::detail::response));
+	ASSERT_TRUE (node.online_reps.contains (nano::dev::genesis_key.pub));
 }

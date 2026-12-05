@@ -207,6 +207,8 @@ private:
 	void broadcast_vote_locked (std::chrono::steady_clock::time_point now);
 	// Maximum lifetime by election behavior before the election expires
 	std::chrono::milliseconds time_to_live () const;
+	// Expire an unconfirmed election that outlived its time to live, returns whether this call expired it
+	bool expire_if_overdue_locked (std::chrono::steady_clock::time_point now);
 
 private:
 	std::atomic<bool> is_quorum{ false };
