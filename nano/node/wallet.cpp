@@ -1,5 +1,6 @@
 #include <nano/crypto_lib/random_pool.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/env.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/formatting.hpp>
 #include <nano/lib/logging.hpp>
@@ -29,6 +30,7 @@
 
 #include <algorithm>
 #include <future>
+#include <iostream>
 #include <stdexcept>
 #include <type_traits>
 
@@ -1786,10 +1788,23 @@ wallets_config::wallets_config (nano::network_constants const & network)
 
 nano::error wallets_config::serialize (nano::tomlconfig & toml) const
 {
-	toml.put ("work_precache", work_precache, "Generate work ahead of a wallet account's next block, after the account is added and after each of its blocks. The --disable_work_precache flag turns this off for a run.\ntype:bool");
+	toml.put ("work_precache", work_precache, "Generate work ahead of a wallet account's next block, after the account is added and after each of its blocks. Defaults to the NANO_WORK_PRECACHE environment variable when it is set. The --disable_work_precache flag turns this off for a run.\ntype:bool");
 	toml.put ("work_precache_delay", work_precache_delay.count (), "How long a block must stay its account's frontier before work for the next block is generated, a newer block restarts the wait.\ntype:seconds");
 
 	return toml.get_error ();
+}
+
+std::optional<bool> wallets_config::env_work_precache ()
+{
+	static auto const value = [] () {
+		auto value = nano::env::get<bool> ("NANO_WORK_PRECACHE");
+		if (value)
+		{
+			std::cerr << "Work precache overridden by NANO_WORK_PRECACHE environment variable: " << (*value ? "true" : "false") << std::endl;
+		}
+		return value;
+	}();
+	return value;
 }
 
 nano::error wallets_config::deserialize (nano::tomlconfig & toml)

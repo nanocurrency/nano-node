@@ -339,8 +339,11 @@ public:
 	nano::error deserialize (nano::tomlconfig &);
 	nano::error serialize (nano::tomlconfig &) const;
 
+	// Precaching as set by the NANO_WORK_PRECACHE environment variable, which becomes the default of work_precache
+	static std::optional<bool> env_work_precache ();
+
 public:
-	bool work_precache{ true }; // Generate work ahead of a wallet account's next block
+	bool work_precache{ env_work_precache ().value_or (true) }; // Generate work ahead of a wallet account's next block
 	std::chrono::seconds work_precache_delay{ 10 }; // How long a block must stay its account's frontier before work for the next block is generated
 };
 
