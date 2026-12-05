@@ -501,11 +501,18 @@ void asc_pull_ack::blocks_payload::serialize (nano::stream & stream) const
 
 void asc_pull_ack::blocks_payload::deserialize (nano::stream & stream)
 {
-	auto current = nano::deserialize_block (stream);
-	while (current && blocks.size () < max_blocks)
+	// Only the terminator ends the list, so a block that fails to parse fails the whole payload
+	nano::block_type type;
+	nano::read (stream, type);
+	while (type != nano::block_type::not_a_block && blocks.size () < max_blocks)
 	{
-		blocks.push_back (current);
-		current = nano::deserialize_block (stream);
+		auto block = nano::deserialize_block (stream, type);
+		if (!block)
+		{
+			throw std::runtime_error ("Failed to deserialize block");
+		}
+		blocks.push_back (block);
+		nano::read (stream, type);
 	}
 }
 
