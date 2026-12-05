@@ -4,6 +4,7 @@
 #include <nano/lib/blake2b.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/ratios.hpp>
+#include <nano/lib/stream.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/secure/network_params.hpp>
@@ -102,6 +103,24 @@ nano::uint256_union::operator nano::uint256_t () const
 nano::block_hash::operator nano::uint256_t () const
 {
 	return number ();
+}
+
+void nano::block_hash::serialize (nano::stream & stream) const
+{
+	nano::write (stream, bytes);
+}
+
+bool nano::block_hash::deserialize (nano::stream & stream)
+{
+	try
+	{
+		nano::read (stream, bytes);
+	}
+	catch (std::runtime_error const &)
+	{
+		return true;
+	}
+	return false;
 }
 
 /*

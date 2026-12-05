@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nano/lib/fwd.hpp>
+
 #include <boost/functional/hash_fwd.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 
@@ -183,6 +185,11 @@ public:
 
 public:
 	operator nano::uint256_t () const;
+
+	// Writes the 32 bytes of the hash
+	void serialize (nano::stream &) const;
+	// Reads the 32 bytes of the hash, returns true on error, which includes a stream that ends early
+	bool deserialize (nano::stream &);
 
 	auto operator<=> (nano::block_hash const & other) const
 	{
