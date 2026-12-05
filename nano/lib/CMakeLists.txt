@@ -28,6 +28,7 @@ add_library(
   asio.cpp
   assert.hpp
   assert.cpp
+  blake2b.hpp
   block_sideband.hpp
   block_sideband.cpp
   block_type.hpp
