@@ -13,9 +13,10 @@ namespace nano
 /*
  * Functions for determining various filesystem paths used by the node
  */
+// Directory holding the per-network data directories: NANO_APP_PATH when set, the platform's application data directory otherwise
 std::filesystem::path app_path ();
 std::filesystem::path app_path_impl ();
-// Path to a node data directory
+// Default node data directory for the network, under app_path (); a --data_path flag replaces it, so NANO_APP_PATH then has no effect
 std::filesystem::path working_path (nano::network_type network = nano::get_active_network ());
 // Construct a random filename
 std::filesystem::path random_filename ();
