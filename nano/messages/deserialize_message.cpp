@@ -202,7 +202,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::asc_pull_req> (error, stream, header);
-			if (!error)
+			if (!error) // Intentionally not checking at_end here for forward compatibility
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -213,7 +213,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::asc_pull_ack> (error, stream, header);
-			if (!error)
+			if (!error) // Intentionally not checking at_end here for forward compatibility
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}

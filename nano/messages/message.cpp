@@ -1,6 +1,9 @@
+#include <nano/lib/assert.hpp>
 #include <nano/lib/object_stream.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/messages/message.hpp>
+
+#include <limits>
 
 namespace nano::messages
 {
@@ -14,14 +17,31 @@ message::message (message_header const & header_a) :
 {
 }
 
+std::size_t message::payload_size () const
+{
+	return header.payload_length_bytes ();
+}
+
 std::shared_ptr<std::vector<uint8_t>> message::to_bytes () const
 {
+	auto const message_size = message_header::size + payload_size ();
 	auto bytes = std::make_shared<std::vector<uint8_t>> ();
-	// The header gives the exact message size, so the vector is allocated once even when the stream flushes a large message into it in several 4 KB chunks
-	bytes->reserve (message_header::size + header.payload_length_bytes ());
-	nano::vectorstream stream (*bytes);
-	serialize (stream);
+	// The exact message size is known up front, so the vector is allocated once even when the stream flushes a large message into it in several 4 KB chunks
+	bytes->reserve (message_size);
+	{
+		nano::vectorstream stream (*bytes);
+		serialize (stream);
+	}
+	debug_assert (bytes->size () == message_size); // The receiver reads as many bytes as the header declares
 	return bytes;
+}
+
+void message::serialize_header (nano::stream & stream, std::size_t payload_length) const
+{
+	debug_assert (payload_length <= std::numeric_limits<uint16_t>::max ()); // Max uint16 for storing size
+	auto header_with_length = header;
+	header_with_length.extensions = message_header::extensions_bitset_t{ payload_length };
+	header_with_length.serialize (stream);
 }
 
 nano::shared_const_buffer message::to_shared_const_buffer () const

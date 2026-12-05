@@ -59,7 +59,6 @@ std::vector<uint8_t> serialize_blocks_random_request (std::deque<nano::block_has
 	request.id = 7;
 	request.type = nano::messages::asc_pull_type::blocks_random;
 	request.payload = nano::messages::asc_pull_req::blocks_random_payload{ .hashes = hashes };
-	request.update_header ();
 	return *request.to_bytes ();
 }
 
@@ -210,7 +209,6 @@ std::vector<sample> make_samples ()
 		message->id = 7;
 		message->type = type;
 		message->payload = std::move (payload);
-		message->update_header ();
 		add (std::move (name), std::move (message));
 	};
 	add_asc_pull_req ("asc_pull_req blocks", nano::messages::asc_pull_type::blocks, nano::messages::asc_pull_req::blocks_payload{ .start = nano::test::random_hash_or_account (), .count = 128, .start_type = nano::messages::asc_pull_req::hash_type::block });
@@ -224,7 +222,6 @@ std::vector<sample> make_samples ()
 		message->id = 11;
 		message->type = type;
 		message->payload = std::move (payload);
-		message->update_header ();
 		add (std::move (name), std::move (message));
 	};
 	add_asc_pull_ack ("asc_pull_ack blocks", nano::messages::asc_pull_type::blocks, nano::messages::asc_pull_ack::blocks_payload{ .blocks = { nano::test::random_block (), nano::test::random_block () } });
@@ -250,7 +247,6 @@ std::vector<sample> make_samples ()
 	{
 		auto message = std::make_unique<nano::messages::vote_relay_ack> (network);
 		message->id = 11;
-		message->update_header ();
 		add ("vote_relay_ack empty", std::move (message));
 	}
 	add ("vote_relay_ack refused", std::make_unique<nano::messages::vote_relay_ack> (nano::messages::vote_relay_ack::refusal (network, 11)));
@@ -657,12 +653,10 @@ TEST (deserialize_message_payload, asc_pull_unknown_type)
 	request.id = 7;
 	request.type = nano::messages::asc_pull_type::account_info;
 	request.payload = nano::messages::asc_pull_req::account_info_payload{ .target = nano::test::random_hash_or_account (), .target_type = nano::messages::asc_pull_req::hash_type::account };
-	request.update_header ();
 	nano::messages::asc_pull_ack response{ network };
 	response.id = 7;
 	response.type = nano::messages::asc_pull_type::account_info;
 	response.payload = nano::messages::asc_pull_ack::account_info_payload{ .account = nano::test::random_account () };
-	response.update_header ();
 
 	// The payload type is the first byte after the header
 	auto parse_as_type = [&network] (nano::messages::message const & message, uint8_t type) {
@@ -763,7 +757,6 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_cut)
 	response.id = 11;
 	response.type = nano::messages::asc_pull_type::blocks;
 	response.payload = nano::messages::asc_pull_ack::blocks_payload{ .blocks = { first, nano::test::random_block () } };
-	response.update_header ();
 	auto const bytes = response.to_bytes ();
 
 	// Each block is written as its type byte and its body, the cut leaves the second block its type byte and half of its body

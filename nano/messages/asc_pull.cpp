@@ -5,6 +5,12 @@
 #include <nano/messages/asc_pull.hpp>
 #include <nano/messages/message_visitor.hpp>
 
+namespace
+{
+// Bytes a topology key takes on the wire
+std::size_t constexpr topo_key_size = sizeof (nano::topo_key::topo_height) + sizeof (nano::topo_key::hash);
+}
+
 namespace nano::messages
 {
 /*
@@ -29,7 +35,10 @@ void asc_pull_req::visit (message_visitor & visitor) const
 
 void asc_pull_req::serialize (nano::stream & stream) const
 {
-	header.serialize (stream);
+	// The header declares the length of what follows type and id
+	auto const payload_length = payload_size () - partial_size;
+	debug_assert (payload_length > 0);
+	serialize_header (stream, payload_length);
 	nano::write (stream, type);
 	nano::write_big_endian (stream, id);
 
@@ -105,23 +114,15 @@ void asc_pull_req::deserialize_payload (nano::stream & stream)
 	}
 }
 
-void asc_pull_req::update_header ()
-{
-	// TODO: Avoid serializing the payload twice
-	std::vector<uint8_t> bytes;
-	{
-		nano::vectorstream payload_stream (bytes);
-		serialize_payload (payload_stream);
-	}
-	debug_assert (bytes.size () <= std::numeric_limits<uint16_t>::max ()); // Max uint16 for storing size
-	debug_assert (bytes.size () >= 1);
-	header.extensions = std::bitset<16> (bytes.size ());
-}
-
 std::size_t asc_pull_req::size (const message_header & header)
 {
 	uint16_t payload_length = nano::narrow_cast<uint16_t> (header.extensions.to_ulong ());
 	return partial_size + payload_length;
+}
+
+std::size_t asc_pull_req::payload_size () const
+{
+	return partial_size + std::visit ([] (auto const & pld) { return pld.serialized_size (); }, payload);
 }
 
 bool asc_pull_req::verify_consistency () const
@@ -187,6 +188,11 @@ void asc_pull_req::blocks_payload::deserialize (nano::stream & stream)
 	nano::read (stream, start_type);
 }
 
+std::size_t asc_pull_req::blocks_payload::serialized_size () const
+{
+	return sizeof (start) + sizeof (count) + sizeof (start_type);
+}
+
 void asc_pull_req::blocks_payload::operator() (nano::object_stream & obs) const
 {
 	obs.write ("start", start);
@@ -210,6 +216,11 @@ void asc_pull_req::account_info_payload::deserialize (stream & stream)
 	nano::read (stream, target_type);
 }
 
+std::size_t asc_pull_req::account_info_payload::serialized_size () const
+{
+	return sizeof (target) + sizeof (target_type);
+}
+
 void asc_pull_req::account_info_payload::operator() (nano::object_stream & obs) const
 {
 	obs.write ("target", target);
@@ -230,6 +241,11 @@ void asc_pull_req::frontiers_payload::deserialize (nano::stream & stream)
 {
 	nano::read (stream, start);
 	nano::read_big_endian (stream, count);
+}
+
+std::size_t asc_pull_req::frontiers_payload::serialized_size () const
+{
+	return sizeof (start) + sizeof (count);
 }
 
 void asc_pull_req::frontiers_payload::operator() (nano::object_stream & obs) const
@@ -265,6 +281,12 @@ void asc_pull_req::blocks_random_payload::deserialize (nano::stream & stream)
 	}
 }
 
+std::size_t asc_pull_req::blocks_random_payload::serialized_size () const
+{
+	// Hashes end with a zero hash as terminator
+	return (hashes.size () + 1) * sizeof (nano::block_hash);
+}
+
 void asc_pull_req::blocks_random_payload::operator() (nano::object_stream & obs) const
 {
 	obs.write_range ("hashes", hashes);
@@ -287,6 +309,11 @@ void asc_pull_req::topo_index_payload::deserialize (nano::stream & stream)
 		throw std::runtime_error ("Failed to deserialize topo_key");
 	}
 	nano::read_big_endian (stream, count);
+}
+
+std::size_t asc_pull_req::topo_index_payload::serialized_size () const
+{
+	return topo_key_size + sizeof (count);
 }
 
 void asc_pull_req::topo_index_payload::operator() (nano::object_stream & obs) const
@@ -318,8 +345,10 @@ void asc_pull_ack::visit (message_visitor & visitor) const
 
 void asc_pull_ack::serialize (nano::stream & stream) const
 {
-	debug_assert (header.extensions.to_ulong () > 0); // Block payload must have at least `not_a_block` terminator
-	header.serialize (stream);
+	// The header declares the length of what follows type and id
+	auto const payload_length = payload_size () - partial_size;
+	debug_assert (payload_length > 0); // Block payload must have at least `not_a_block` terminator
+	serialize_header (stream, payload_length);
 	nano::write (stream, type);
 	nano::write_big_endian (stream, id);
 
@@ -396,23 +425,15 @@ void asc_pull_ack::deserialize_payload (nano::stream & stream)
 	}
 }
 
-void asc_pull_ack::update_header ()
-{
-	// TODO: Avoid serializing the payload twice
-	std::vector<uint8_t> bytes;
-	{
-		nano::vectorstream payload_stream (bytes);
-		serialize_payload (payload_stream);
-	}
-	debug_assert (bytes.size () <= std::numeric_limits<uint16_t>::max ()); // Max uint16 for storing size
-	debug_assert (bytes.size () >= 1);
-	header.extensions = std::bitset<16> (bytes.size ());
-}
-
 std::size_t asc_pull_ack::size (const message_header & header)
 {
 	uint16_t payload_length = nano::narrow_cast<uint16_t> (header.extensions.to_ulong ());
 	return partial_size + payload_length;
+}
+
+std::size_t asc_pull_ack::payload_size () const
+{
+	return partial_size + std::visit ([] (auto const & pld) { return pld.serialized_size (); }, payload);
 }
 
 bool asc_pull_ack::verify_consistency () const
@@ -488,6 +509,17 @@ void asc_pull_ack::blocks_payload::deserialize (nano::stream & stream)
 	}
 }
 
+std::size_t asc_pull_ack::blocks_payload::serialized_size () const
+{
+	// Each block goes after its type, and the list ends with the not_a_block type as terminator
+	std::size_t result = sizeof (nano::block_type);
+	for (auto const & block : blocks)
+	{
+		result += sizeof (nano::block_type) + nano::block::size (block->type ());
+	}
+	return result;
+}
+
 void asc_pull_ack::blocks_payload::operator() (nano::object_stream & obs) const
 {
 	obs.write_range ("blocks", blocks);
@@ -515,6 +547,11 @@ void asc_pull_ack::account_info_payload::deserialize (nano::stream & stream)
 	nano::read_big_endian (stream, account_block_count);
 	nano::read (stream, account_conf_frontier);
 	nano::read_big_endian (stream, account_conf_height);
+}
+
+std::size_t asc_pull_ack::account_info_payload::serialized_size () const
+{
+	return sizeof (account) + sizeof (account_open) + sizeof (account_head) + sizeof (account_block_count) + sizeof (account_conf_frontier) + sizeof (account_conf_height);
 }
 
 void asc_pull_ack::account_info_payload::operator() (nano::object_stream & obs) const
@@ -568,6 +605,12 @@ void asc_pull_ack::frontiers_payload::deserialize (nano::stream & stream)
 	}
 }
 
+std::size_t asc_pull_ack::frontiers_payload::serialized_size () const
+{
+	// Frontiers end with a zero frontier as terminator
+	return (frontiers.size () + 1) * (sizeof (nano::account) + sizeof (nano::block_hash));
+}
+
 void asc_pull_ack::frontiers_payload::operator() (nano::object_stream & obs) const
 {
 	obs.write_range ("frontiers", frontiers, [] (auto const & entry, nano::object_stream & obs) {
@@ -608,6 +651,12 @@ void asc_pull_ack::topo_index_payload::deserialize (nano::stream & stream)
 			throw std::runtime_error ("Failed to deserialize topo_key");
 		}
 	}
+}
+
+std::size_t asc_pull_ack::topo_index_payload::serialized_size () const
+{
+	// Entries end with a zero key as terminator
+	return (entries.size () + 1) * topo_key_size;
 }
 
 void asc_pull_ack::topo_index_payload::operator() (nano::object_stream & obs) const
