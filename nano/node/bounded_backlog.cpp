@@ -411,11 +411,11 @@ void nano::bounded_backlog::run_scan ()
 			}
 
 			// Count the limits that held this batch back
-			if (ticket.rate_limited ())
+			if (ticket.rate_limited)
 			{
 				stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::rate_limited);
 			}
-			if (ticket.duty_limited ())
+			if (ticket.duty_limited)
 			{
 				stats.inc (nano::stat::type::bounded_backlog, nano::stat::detail::duty_limited);
 			}

@@ -100,11 +100,11 @@ void nano::backlog_scan::populate_backlog (nano::unique_lock<nano::mutex> & lock
 		}
 
 		// Count the limits that held this batch back
-		if (ticket.rate_limited ())
+		if (ticket.rate_limited)
 		{
 			stats.inc (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited);
 		}
-		if (ticket.duty_limited ())
+		if (ticket.duty_limited)
 		{
 			stats.inc (nano::stat::type::backlog_scan, nano::stat::detail::duty_limited);
 		}

@@ -252,11 +252,11 @@ void nano::bootstrap_server::run (nano::background_pacer & pacer)
 			}
 
 			// Count the limits that held this batch back
-			if (ticket.rate_limited ())
+			if (ticket.rate_limited)
 			{
 				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::cooldown);
 			}
-			if (ticket.duty_limited ())
+			if (ticket.duty_limited)
 			{
 				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited);
 			}

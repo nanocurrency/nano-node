@@ -72,7 +72,7 @@ void nano::pruning::run ()
 				return;
 			}
 
-			if (ticket.duty_limited ())
+			if (ticket.duty_limited)
 			{
 				stats.inc (nano::stat::type::pruning, nano::stat::detail::duty_limited);
 			}

@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <utility>
 
 namespace nano
 {
@@ -41,33 +42,34 @@ public:
 	// Ends the batch, charging the time it took and the `items` it processed; returns the time it took
 	std::chrono::nanoseconds leave (std::size_t items, clock::time_point now = clock::now ());
 
+public:
 	// Time until retry is worthwhile; zero when the batch may run or when the pacer did the waiting
-	std::chrono::milliseconds retry_after () const;
+	std::chrono::milliseconds const retry_after{ 0 };
 
 	// Whether the rate limit held the batch back
-	bool rate_limited () const;
+	bool const rate_limited{ false };
 
 	// Whether the duty limit held the batch back
-	bool duty_limited () const;
+	bool const duty_limited{ false };
 
 private:
-	friend class nano::background_pacer;
+	friend class background_pacer;
 
 	// A batch the pacer lets in
-	pacer_ticket (nano::background_pacer & pacer, std::size_t count, clock::time_point now);
+	pacer_ticket (background_pacer & pacer, std::size_t count, clock::time_point now);
 
 	// A batch the pacer holds back
 	pacer_ticket (std::chrono::milliseconds retry_after, bool rate_limited, bool duty_limited);
 
+	// The batch of a ticket the pacer let in, with the limits that held back the attempts before it
+	pacer_ticket (pacer_ticket && entered, bool rate_limited, bool duty_limited);
+
 	// The pacer to charge, null once the batch has left or when it never ran
-	nano::background_pacer * pacer{ nullptr };
+	background_pacer * pacer{ nullptr };
 
 	bool entered{ false }; // Whether the batch may run
 	clock::time_point enter_timestamp{}; // When the batch was let in
 	std::size_t count{ 0 }; // Items asked for, charged when the ticket is dropped without leaving
-	std::chrono::milliseconds retry_after_m{ 0 };
-	bool rate_limited_m{ false };
-	bool duty_limited_m{ false };
 };
 
 /**
@@ -84,19 +86,19 @@ public:
 
 	// The `now` parameters default to the current time; tests may inject timestamps for deterministic behavior
 
-	explicit background_pacer (nano::pacer_params const &, clock::time_point now = clock::now ());
+	explicit background_pacer (pacer_params const &, clock::time_point now = clock::now ());
 
 	// Waits on the condition until a batch of up to `count` items may run; the ticket is false once `stop` holds, the batch must not run then
 	template <typename Lock, typename Condition, typename Stop>
-	nano::pacer_ticket enter (std::size_t count, Lock & lock, Condition & condition, Stop stop);
+	pacer_ticket enter (std::size_t count, Lock & lock, Condition & condition, Stop stop);
 
 	// Attempts to enter a batch of up to `count` items without waiting; a false ticket says how long until retry is worthwhile
-	nano::pacer_ticket try_enter (std::size_t count, clock::time_point now = clock::now ());
+	pacer_ticket try_enter (std::size_t count, clock::time_point now = clock::now ());
 
 	nano::container_info container_info () const;
 
 private:
-	friend class nano::pacer_ticket;
+	friend class pacer_ticket;
 
 	// Charges a batch that left: its time to the duty limit and its items to the rate limit
 	void charge (std::size_t items, std::chrono::nanoseconds elapsed, clock::time_point now);
@@ -110,7 +112,7 @@ private:
 }
 
 template <typename Lock, typename Condition, typename Stop>
-nano::pacer_ticket nano::background_pacer::enter (std::size_t count, Lock & lock, Condition & condition, Stop stop)
+auto nano::background_pacer::enter (std::size_t count, Lock & lock, Condition & condition, Stop stop) -> pacer_ticket
 {
 	// Which limits held the batch back, more than one may over the retries
 	bool rate_limited = false;
@@ -121,17 +123,15 @@ nano::pacer_ticket nano::background_pacer::enter (std::size_t count, Lock & lock
 		auto ticket = try_enter (count);
 		if (ticket)
 		{
-			ticket.rate_limited_m = rate_limited;
-			ticket.duty_limited_m = duty_limited;
-			return ticket;
+			return pacer_ticket{ std::move (ticket), rate_limited, duty_limited };
 		}
 
-		rate_limited |= ticket.rate_limited ();
-		duty_limited |= ticket.duty_limited ();
+		rate_limited |= ticket.rate_limited;
+		duty_limited |= ticket.duty_limited;
 
 		// Only a stop ends the wait early
-		condition.wait_for (lock, ticket.retry_after (), stop);
+		condition.wait_for (lock, ticket.retry_after, stop);
 	}
 
-	return nano::pacer_ticket{ std::chrono::milliseconds{ 0 }, rate_limited, duty_limited };
+	return pacer_ticket{ std::chrono::milliseconds{ 0 }, rate_limited, duty_limited };
 }

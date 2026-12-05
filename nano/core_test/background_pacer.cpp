@@ -49,9 +49,9 @@ TEST (background_pacer, rate_limit)
 	// The 40 that remain do not cover the second batch, the missing 20 take 200ms
 	auto const refused = pacer.try_enter (60, now);
 	ASSERT_FALSE (refused);
-	ASSERT_EQ (refused.retry_after (), 200ms);
-	ASSERT_TRUE (refused.rate_limited ());
-	ASSERT_FALSE (refused.duty_limited ());
+	ASSERT_EQ (refused.retry_after, 200ms);
+	ASSERT_TRUE (refused.rate_limited);
+	ASSERT_FALSE (refused.duty_limited);
 
 	// A refused attempt takes nothing, so the batch enters as soon as the wait is over
 	ASSERT_FALSE (pacer.try_enter (60, now + 199ms));
@@ -102,9 +102,9 @@ TEST (background_pacer, duty_limit)
 	// The 100ms allowance covers part of it, the other 400ms are owed and take 4s to earn back
 	auto const refused = pacer.try_enter (1, end);
 	ASSERT_FALSE (refused);
-	ASSERT_EQ (refused.retry_after (), 4001ms);
-	ASSERT_TRUE (refused.duty_limited ());
-	ASSERT_FALSE (refused.rate_limited ());
+	ASSERT_EQ (refused.retry_after, 4001ms);
+	ASSERT_TRUE (refused.duty_limited);
+	ASSERT_FALSE (refused.rate_limited);
 
 	// The next batch enters once nothing is owed
 	ASSERT_FALSE (pacer.try_enter (1, end + 4000ms));
@@ -127,9 +127,9 @@ TEST (background_pacer, both_limits)
 	first.leave (10, now);
 	auto const quick = pacer.try_enter (10, now);
 	ASSERT_FALSE (quick);
-	ASSERT_EQ (quick.retry_after (), 1000ms);
-	ASSERT_TRUE (quick.rate_limited ());
-	ASSERT_FALSE (quick.duty_limited ());
+	ASSERT_EQ (quick.retry_after, 1000ms);
+	ASSERT_TRUE (quick.rate_limited);
+	ASSERT_FALSE (quick.duty_limited);
 
 	// A batch that takes 500ms has its next items back within that time, but owes 4s of rest
 	now += 1000ms;
@@ -139,9 +139,9 @@ TEST (background_pacer, both_limits)
 	second.leave (10, now);
 	auto const slow = pacer.try_enter (10, now);
 	ASSERT_FALSE (slow);
-	ASSERT_EQ (slow.retry_after (), 4001ms);
-	ASSERT_TRUE (slow.duty_limited ());
-	ASSERT_FALSE (slow.rate_limited ());
+	ASSERT_EQ (slow.retry_after, 4001ms);
+	ASSERT_TRUE (slow.duty_limited);
+	ASSERT_FALSE (slow.rate_limited);
 }
 
 /*
@@ -163,8 +163,8 @@ TEST (background_pacer, dropped_ticket)
 	// The hour was charged to the duty limit
 	auto const refused = pacer.try_enter (1, test_clock::now ());
 	ASSERT_FALSE (refused);
-	ASSERT_TRUE (refused.duty_limited ());
-	ASSERT_GE (refused.retry_after (), 24h);
+	ASSERT_TRUE (refused.duty_limited);
+	ASSERT_GE (refused.retry_after, 24h);
 
 	// A separate pacer with only the rate limit shows the items were charged exactly once, refilling one second's worth brings them all back
 	nano::background_pacer items{ { .rate_limit = 100 }, now };
@@ -198,7 +198,7 @@ TEST (background_pacer, batches_overlap)
 	second.leave (1, end);
 	auto const refused = pacer.try_enter (1, end);
 	ASSERT_FALSE (refused);
-	ASSERT_EQ (refused.retry_after (), 1001ms);
+	ASSERT_EQ (refused.retry_after, 1001ms);
 }
 
 /*
@@ -216,15 +216,15 @@ TEST (background_pacer, enter_waits)
 	nano::background_pacer by_rate{ { .rate_limit = 1000 } };
 	auto first = by_rate.enter (1000, lock, condition, stop);
 	ASSERT_TRUE (first);
-	ASSERT_FALSE (first.rate_limited ());
-	ASSERT_FALSE (first.duty_limited ());
+	ASSERT_FALSE (first.rate_limited);
+	ASSERT_FALSE (first.duty_limited);
 	first.leave (1000);
 
 	// The second batch needs 100 items, which take 100ms to refill
 	auto second = by_rate.enter (100, lock, condition, stop);
 	ASSERT_TRUE (second);
-	ASSERT_TRUE (second.rate_limited ());
-	ASSERT_FALSE (second.duty_limited ());
+	ASSERT_TRUE (second.rate_limited);
+	ASSERT_FALSE (second.duty_limited);
 	ASSERT_TRUE (lock.owns_lock ());
 	second.leave (100);
 
@@ -241,8 +241,8 @@ TEST (background_pacer, enter_waits)
 	// The next batch waits for that and names the duty limit
 	auto rested = by_duty.enter (1, lock, condition, stop);
 	ASSERT_TRUE (rested);
-	ASSERT_TRUE (rested.duty_limited ());
-	ASSERT_FALSE (rested.rate_limited ());
+	ASSERT_TRUE (rested.duty_limited);
+	ASSERT_FALSE (rested.rate_limited);
 	ASSERT_GE (test_clock::now () - now, 100ms);
 	rested.leave (1);
 }
@@ -276,8 +276,8 @@ TEST (background_pacer, enter_stopped)
 	ASSERT_FALSE (ticket);
 
 	// The ticket still names the limit it was waiting for
-	ASSERT_TRUE (ticket.duty_limited ());
-	ASSERT_FALSE (ticket.rate_limited ());
+	ASSERT_TRUE (ticket.duty_limited);
+	ASSERT_FALSE (ticket.rate_limited);
 
 	// With the stop holding, a pacer that would let the batch in refuses it too
 	nano::background_pacer idle{ {} };
