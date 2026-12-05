@@ -283,3 +283,32 @@ TEST (background_pacer, enter_stopped)
 	nano::background_pacer idle{ {} };
 	ASSERT_FALSE (idle.enter (1, lock, condition, stop));
 }
+
+/*
+ * The items that refill while a batch runs count for the next one: at 100 items per second batches of 100 that take a second each follow one another without a wait, and after a batch that took half a second the next one waits for the other half
+ */
+TEST (background_pacer, rate_refills_during_batch)
+{
+	auto now = test_clock::now ();
+	nano::background_pacer pacer{ { .rate_limit = 100 }, now };
+
+	// Each batch processes every item the limit holds and takes as long as they take to refill
+	for (int batch = 0; batch < 3; ++batch)
+	{
+		auto ticket = pacer.try_enter (100, now);
+		ASSERT_TRUE (ticket);
+		now += 1s;
+		ticket.leave (100, now);
+	}
+
+	// A batch half as long has half of its items back when it leaves
+	auto quick = pacer.try_enter (100, now);
+	ASSERT_TRUE (quick);
+	now += 500ms;
+	quick.leave (100, now);
+	auto const refused = pacer.try_enter (100, now);
+	ASSERT_FALSE (refused);
+	ASSERT_EQ (refused.retry_after, 500ms);
+	ASSERT_TRUE (refused.rate_limited);
+	ASSERT_FALSE (refused.duty_limited);
+}

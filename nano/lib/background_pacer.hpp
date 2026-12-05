@@ -76,6 +76,7 @@ private:
  * Paces batches of background work, so that the machine is left to more important work.
  * Two limits apply together: how many items are processed per second and what share of wall time the batches take.
  * A batch runs from enter until its ticket leaves, and is charged then for its time and the items it processed.
+ * Both count from when the batch entered, so what refills while it runs is not lost.
  * The item check at enter reserves nothing, so batches that overlap can together exceed the rate until they leave.
  * Not thread-safe; the lock its user waits with guards it.
  */

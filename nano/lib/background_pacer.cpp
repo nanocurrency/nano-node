@@ -102,7 +102,10 @@ auto nano::background_pacer::try_enter (std::size_t count, clock::time_point now
 
 void nano::background_pacer::charge (std::size_t items, std::chrono::nanoseconds elapsed, clock::time_point now)
 {
-	rate.force_consume (items, now);
+	auto const entered = now - elapsed;
+
+	// Charged as of when the batch entered, so the items that refilled while it ran count in full
+	rate.force_consume (items, entered);
 	duty.charge (elapsed, now);
 }
 
