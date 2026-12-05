@@ -1,7 +1,7 @@
-#include <nano/crypto/blake2/blake2.h>
 #include <nano/crypto_lib/random_pool.hpp>
 #include <nano/crypto_lib/secure_memory.hpp>
 #include <nano/lib/balance_formatting.hpp>
+#include <nano/lib/blake2b.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/ratios.hpp>
 #include <nano/lib/utility.hpp>
@@ -76,6 +76,11 @@ nano::uint256_union::uint256_union (nano::uint256_t const & value)
 {
 	bytes.fill (0);
 	boost::multiprecision::export_bits (value, bytes.rbegin (), 8, false);
+}
+
+nano::uint256_union::uint256_union (std::array<uint8_t, 32> const & bytes_a) :
+	bytes{ bytes_a }
+{
 }
 
 nano::uint256_t nano::uint256_union::number () const
@@ -187,18 +192,16 @@ nano::public_key nano::public_key::from_node_id (std::string const & text)
 	return result;
 }
 
+uint64_t nano::public_key::checksum () const
+{
+	return nano::blake2b<5>{}.update (bytes).final<uint64_t> (std::endian::little);
+}
+
 void nano::public_key::encode_account (std::ostream & os) const
 {
-	uint64_t check = 0;
-
-	blake2b_state hash;
-	blake2b_init (&hash, 5);
-	blake2b_update (&hash, bytes.data (), bytes.size ());
-	blake2b_final (&hash, reinterpret_cast<uint8_t *> (&check), 5);
-
 	nano::uint512_t number_l{ number () };
 	number_l <<= 40;
-	number_l |= nano::uint512_t{ check };
+	number_l |= nano::uint512_t{ checksum () };
 
 	// Pre-calculate all characters in reverse order
 	std::array<char, 60> encoded{};
@@ -238,16 +241,9 @@ std::string nano::public_key::to_node_id () const
 void nano::public_key::encode_node_id (std::ostream & os) const
 {
 	// Same encoding as account but with "node_" prefix instead of "nano_"
-	uint64_t check = 0;
-
-	blake2b_state hash;
-	blake2b_init (&hash, 5);
-	blake2b_update (&hash, bytes.data (), bytes.size ());
-	blake2b_final (&hash, reinterpret_cast<uint8_t *> (&check), 5);
-
 	nano::uint512_t number_l{ number () };
 	number_l <<= 40;
-	number_l |= nano::uint512_t{ check };
+	number_l |= nano::uint512_t{ checksum () };
 
 	std::array<char, 60> encoded{};
 	for (auto i (0); i < 60; ++i)
@@ -266,24 +262,24 @@ bool nano::public_key::decode_node_id (std::string const & source_a)
 	return decode_account (source_a);
 }
 
-bool nano::public_key::decode_account (std::string const & source_a)
+bool nano::public_key::decode_account (std::string const & source)
 {
-	auto error (source_a.size () < 5);
+	auto error (source.size () < 5);
 	if (!error)
 	{
-		auto xrb_prefix (source_a[0] == 'x' && source_a[1] == 'r' && source_a[2] == 'b' && (source_a[3] == '_' || source_a[3] == '-'));
-		auto nano_prefix (source_a[0] == 'n' && source_a[1] == 'a' && source_a[2] == 'n' && source_a[3] == 'o' && (source_a[4] == '_' || source_a[4] == '-'));
-		auto node_id_prefix = (source_a[0] == 'n' && source_a[1] == 'o' && source_a[2] == 'd' && source_a[3] == 'e' && source_a[4] == '_');
-		error = (xrb_prefix && source_a.size () != 64) || (nano_prefix && source_a.size () != 65);
+		auto xrb_prefix (source[0] == 'x' && source[1] == 'r' && source[2] == 'b' && (source[3] == '_' || source[3] == '-'));
+		auto nano_prefix (source[0] == 'n' && source[1] == 'a' && source[2] == 'n' && source[3] == 'o' && (source[4] == '_' || source[4] == '-'));
+		auto node_id_prefix = (source[0] == 'n' && source[1] == 'o' && source[2] == 'd' && source[3] == 'e' && source[4] == '_');
+		error = (xrb_prefix && source.size () != 64) || (nano_prefix && source.size () != 65);
 		if (!error)
 		{
 			if (xrb_prefix || nano_prefix || node_id_prefix)
 			{
-				auto i (source_a.begin () + (xrb_prefix ? 4 : 5));
+				auto i (source.begin () + (xrb_prefix ? 4 : 5));
 				if (*i == '1' || *i == '3')
 				{
 					nano::uint512_t number_l;
-					for (auto j (source_a.end ()); !error && i != j; ++i)
+					for (auto j (source.end ()); !error && i != j; ++i)
 					{
 						uint8_t character (*i);
 						error = character < 0x30 || character >= 0x80;
@@ -302,12 +298,7 @@ bool nano::public_key::decode_account (std::string const & source_a)
 					{
 						nano::public_key temp = (number_l >> 40).convert_to<nano::uint256_t> ();
 						uint64_t check (number_l & static_cast<uint64_t> (0xffffffffff));
-						uint64_t validation (0);
-						blake2b_state hash;
-						blake2b_init (&hash, 5);
-						blake2b_update (&hash, temp.bytes.data (), temp.bytes.size ());
-						blake2b_final (&hash, reinterpret_cast<uint8_t *> (&validation), 5);
-						error = check != validation;
+						error = check != temp.checksum ();
 						if (!error)
 						{
 							*this = temp;
@@ -509,17 +500,14 @@ void nano::raw_key::decrypt (nano::uint256_union const & ciphertext, nano::raw_k
 	dec.ProcessData (bytes.data (), ciphertext.bytes.data (), sizeof (ciphertext.bytes));
 }
 
-nano::raw_key nano::deterministic_key (nano::raw_key const & seed_a, uint32_t index_a)
+nano::raw_key nano::deterministic_key (nano::raw_key const & seed, uint32_t index)
 {
-	nano::raw_key prv_key;
-	blake2b_state hash;
-	blake2b_init (&hash, prv_key.bytes.size ());
-	blake2b_update (&hash, seed_a.bytes.data (), seed_a.bytes.size ());
-	nano::uint256_union index (index_a);
-	blake2b_update (&hash, reinterpret_cast<uint8_t *> (&index.dwords[7]), sizeof (uint32_t));
-	blake2b_final (&hash, prv_key.bytes.data (), prv_key.bytes.size ());
+	nano::blake2b<32> hasher;
+	hasher.update (seed.bytes);
+	hasher.update (index, std::endian::big);
+	nano::raw_key const prv_key{ hasher.final () };
 	// BLAKE2b leaves the seed and the derived key in the hash state and in its own stack frames
-	nano::secure_wipe_memory (&hash, sizeof (hash));
+	hasher.wipe ();
 	nano::secure_wipe_stack ();
 	return prv_key;
 }

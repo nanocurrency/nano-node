@@ -20,7 +20,7 @@ bool parse_address_port (std::string const &, boost::asio::ip::address &, uint16
 bool parse_endpoint (std::string const &, nano::endpoint &);
 std::optional<nano::endpoint> parse_endpoint (std::string const &);
 bool parse_tcp_endpoint (std::string const &, nano::tcp_endpoint &);
-uint64_t ip_address_hash_raw (boost::asio::ip::address const & ip_a, uint16_t port = 0);
+uint64_t ip_address_hash_raw (boost::asio::ip::address const & ip, uint16_t port = 0);
 uint64_t endpoint_hash_raw (nano::endpoint const & endpoint_a);
 }
 
