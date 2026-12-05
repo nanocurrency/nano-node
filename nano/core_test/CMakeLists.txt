@@ -11,6 +11,7 @@ add_executable(
   backend.cpp
   backlog.cpp
   bandwidth_limiter.cpp
+  blake2b.cpp
   block.cpp
   block_store.cpp
   block_processor.cpp
