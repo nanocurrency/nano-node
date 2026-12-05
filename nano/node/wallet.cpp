@@ -5,6 +5,7 @@
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/lib/threading.hpp>
+#include <nano/lib/tomlconfig.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/lib/walletconfig.hpp>
 #include <nano/lib/work_version.hpp>
@@ -1397,17 +1398,14 @@ void wallet::work_ensure (nano::account const & account)
 
 void wallet::work_ensure (nano::account const & account_a, nano::root const & root_a)
 {
-	if (wallets.node.flags.disable_work_precache)
+	if (!wallets.work_precache_enabled ())
 	{
 		return;
 	}
 
-	using namespace std::chrono_literals;
-	std::chrono::seconds const precache_delay = wallets.network_params.network.is_dev_network () ? 1s : 10s;
-
 	wallets.delayed_work->operator[] (account_a) = root_a;
 
-	wallets.workers.post_delayed (precache_delay, [this_l = shared_from_this (), account_a, root_a] {
+	wallets.workers.post_delayed (wallets.config.wallets->work_precache_delay, [this_l = shared_from_this (), account_a, root_a] {
 		if (this_l->wallets.stopped)
 		{
 			return;
@@ -1772,6 +1770,34 @@ void wallet::work_cache_blocking (nano::account const & account_a, nano::root co
  * wallets
  */
 
+/*
+ * wallets_config
+ */
+
+wallets_config::wallets_config (nano::network_constants const & network)
+{
+	if (network.is_dev_network ())
+	{
+		work_precache_delay = std::chrono::seconds{ 1 };
+	}
+}
+
+nano::error wallets_config::serialize (nano::tomlconfig & toml) const
+{
+	toml.put ("work_precache", work_precache, "Generate work ahead of a wallet account's next block, after the account is added and after each of its blocks. The --disable_work_precache flag turns this off for a run.\ntype:bool");
+	toml.put ("work_precache_delay", work_precache_delay.count (), "How long a block must stay its account's frontier before work for the next block is generated, a newer block restarts the wait.\ntype:seconds");
+
+	return toml.get_error ();
+}
+
+nano::error wallets_config::deserialize (nano::tomlconfig & toml)
+{
+	toml.get ("work_precache", work_precache);
+	toml.get_duration ("work_precache_delay", work_precache_delay);
+
+	return toml.get_error ();
+}
+
 nano::uint128_t const wallets::generate_priority = std::numeric_limits<nano::uint128_t>::max ();
 nano::uint128_t const wallets::high_priority = std::numeric_limits<nano::uint128_t>::max () - 1;
 
@@ -2125,6 +2151,16 @@ void wallets::clear_send_ids ()
 wallet_representatives wallets::reps () const
 {
 	return *representatives.lock ();
+}
+
+bool wallets::work_precache_enabled () const
+{
+	// The node flag turns precaching off for a run whatever the config says
+	if (node.flags.disable_work_precache)
+	{
+		return false;
+	}
+	return config.wallets->work_precache;
 }
 
 bool wallets::have_voting_reps () const

@@ -2109,3 +2109,44 @@ TEST (wallet, work_precache_disabled)
 	ASSERT_EQ (0, node.wallets.delayed_work->count (nano::dev::genesis_key.pub));
 	ASSERT_EQ (0, wallet->get_work (nano::dev::genesis_key.pub).value ());
 }
+
+/*
+ * The node config decides whether and when wallets precache work for an account's next block
+ * Disabling it schedules nothing, a delay longer than the test holds the precache back and a zero delay runs it right away
+ */
+TEST (wallet, work_precache_config)
+{
+	nano::test::system system;
+
+	// One node with precaching disabled, one with a delay longer than the test and one without a delay
+	auto disabled_config = system.default_config ();
+	disabled_config.wallets->work_precache = false;
+	auto & disabled = *system.add_node (disabled_config);
+	auto delayed_config = system.default_config ();
+	delayed_config.wallets->work_precache_delay = std::chrono::seconds{ 60 };
+	auto & delayed = *system.add_node (delayed_config);
+	auto immediate_config = system.default_config ();
+	immediate_config.wallets->work_precache_delay = std::chrono::seconds{ 0 };
+	auto & immediate = *system.add_node (immediate_config);
+
+	// Each node's wallet adds its own fresh key, asking for its work to be precached
+	nano::keypair disabled_key, delayed_key, immediate_key;
+	ASSERT_TRUE (system.wallet (0)->insert_adhoc (disabled_key.prv));
+	ASSERT_TRUE (system.wallet (1)->insert_adhoc (delayed_key.prv));
+	ASSERT_TRUE (system.wallet (2)->insert_adhoc (immediate_key.prv));
+
+	// With precaching disabled nothing is scheduled
+	ASSERT_EQ (0, disabled.wallets.delayed_work->count (disabled_key.pub));
+
+	// Without a delay work for the unopened account's frontier, the account itself, is cached right away
+	ASSERT_TIMELY (5s, system.wallet (2)->get_work (immediate_key.pub).value () != 0);
+	auto const cached = system.wallet (2)->get_work (immediate_key.pub).value ();
+	ASSERT_GE (immediate.network_params.work.difficulty (nano::work_version::work_1, immediate_key.pub, cached), immediate.default_difficulty (nano::work_version::work_1));
+
+	// The long delay keeps the precache scheduled and the work uncached, past the dev network's default of one second
+	WAIT (2s);
+	ASSERT_EQ (1, delayed.wallets.delayed_work->count (delayed_key.pub));
+	ASSERT_EQ (0, system.wallet (1)->get_work (delayed_key.pub).value ());
+	ASSERT_EQ (0, disabled.wallets.delayed_work->count (disabled_key.pub));
+	ASSERT_EQ (0, system.wallet (0)->get_work (disabled_key.pub).value ());
+}
