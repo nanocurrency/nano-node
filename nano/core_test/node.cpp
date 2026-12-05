@@ -2663,6 +2663,8 @@ TEST (node, rollback_vote_self)
 		auto write_guard = node.store.write_queue.wait (nano::store::writer::testing);
 
 		ASSERT_EQ (0, election->votes_with_weight ().size ());
+		// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+		node.online_reps.observe (key.pub);
 		// Vote with key to switch the winner
 		election->vote (key.pub, 0, fork->hash (), nano::vote_source::live);
 		ASSERT_EQ (1, election->votes_with_weight ().size ());

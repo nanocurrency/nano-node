@@ -183,6 +183,8 @@ TEST (election, sealed_round_frozen)
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	auto election = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 42);
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (nano::dev::genesis_key.pub);
 	// A final vote carrying the full genesis weight reaches final quorum and confirms on the spot
 	ASSERT_EQ (nano::vote_code::vote, election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_final, nano::dev::genesis->hash (), nano::vote_source::live));
 	ASSERT_TRUE (election->confirmed ());
@@ -242,6 +244,10 @@ TEST (election, final_tally_follows_winner_switch)
 	auto election = std::make_shared<nano::election> (node, send1, nano::election_behavior::priority, 42);
 	ASSERT_TRUE (election->publish (send2));
 	ASSERT_EQ (2, election->blocks ().size ());
+
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (minor.pub);
+	node.online_reps.observe (nano::dev::genesis_key.pub);
 
 	// The minor rep commits to send1 with a final vote: send1 stays the winner with that final weight behind it, short of final quorum
 	ASSERT_EQ (nano::vote_code::vote, election->vote (minor.pub, nano::vote::timestamp_final, send1->hash (), nano::vote_source::live));
@@ -647,6 +653,8 @@ eviction_fixture setup_evicted_fork (nano::test::system & system, nano::node & n
 	});
 	nano::keypair evicted_voter;
 	fixture.evicted_voter = evicted_voter.pub;
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (evicted_voter.pub);
 	EXPECT_EQ (nano::vote_code::vote, fixture.election->vote (evicted_voter.pub, nano::vote::timestamp_min, expected_evicted->hash (), nano::vote_source::live));
 
 	// An eleventh fork backed by cached rep weight evicts the lowest-hash zero-weight fork
@@ -714,6 +722,10 @@ TEST (election, evicted_route_released_after_last_vote_moves)
 	auto fixture = setup_evicted_fork (system, node, rep_key);
 
 	ASSERT_TRUE (node.vote_router.contains (fixture.evicted->hash ()));
+
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (nano::dev::genesis_key.pub);
+
 	// Add a second current vote for the evicted hash
 	ASSERT_EQ (nano::vote_code::vote, fixture.election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_min, fixture.evicted->hash (), nano::vote_source::cache));
 
@@ -784,6 +796,7 @@ TEST (election, in_flight_vote_restores_released_route)
 
 	// A vote dispatched before the release arrives and is recorded for the evicted hash
 	nano::keypair late_voter;
+	node.online_reps.observe (late_voter.pub); // The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
 	ASSERT_EQ (nano::vote_code::vote, fixture.election->vote (late_voter.pub, nano::vote::timestamp_min, fixture.evicted->hash (), nano::vote_source::live));
 	ASSERT_EQ (fixture.evicted->hash (), fixture.election->votes ().at (late_voter.pub).hash);
 
@@ -842,6 +855,7 @@ TEST (election, in_flight_vote_restores_evicted_route)
 
 	// A vote dispatched before the eviction arrives and is recorded for the now unheld hash
 	nano::keypair late_voter;
+	node.online_reps.observe (late_voter.pub); // The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
 	ASSERT_EQ (nano::vote_code::vote, fixture.election->vote (late_voter.pub, nano::vote::timestamp_min, evicted->hash (), nano::vote_source::live));
 	ASSERT_EQ (evicted->hash (), fixture.election->votes ().at (late_voter.pub).hash);
 
@@ -1069,6 +1083,9 @@ TEST (election, voting_for_final)
 	// Genesis holds enough weight to reach quorum on its own
 	ASSERT_GE (node.ledger.weight (nano::dev::genesis_key.pub), node.online_reps.delta ());
 
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (nano::dev::genesis_key.pub);
+
 	// A normal vote from genesis puts the winner past quorum without confirming the election
 	ASSERT_EQ (nano::vote_code::vote, election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_min, nano::dev::genesis->hash (), nano::vote_source::live));
 	ASSERT_FALSE (election->confirmed ());
@@ -1098,6 +1115,9 @@ TEST (election, voting_for_not_voting)
 
 	// No vote before quorum
 	ASSERT_FALSE (election->voting_for ());
+
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (nano::dev::genesis_key.pub);
 
 	// Nor after it, and no final vote went to the generator
 	ASSERT_EQ (nano::vote_code::vote, election->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_min, nano::dev::genesis->hash (), nano::vote_source::live));
@@ -1142,6 +1162,9 @@ TEST (election, overdue_expires_on_vote)
 	auto overdue = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
 	ASSERT_TIMELY (5s, overdue->duration () > config.network_params.election.time_to_live);
 	auto current = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+
+	// The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
+	node.online_reps.observe (nano::dev::genesis_key.pub);
 
 	// A final vote carrying the full genesis weight would confirm either, the overdue one expires instead of tallying it
 	ASSERT_EQ (nano::vote_code::indeterminate, overdue->vote (nano::dev::genesis_key.pub, nano::vote::timestamp_final, nano::dev::genesis->hash (), nano::vote_source::live));

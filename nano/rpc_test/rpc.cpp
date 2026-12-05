@@ -7817,6 +7817,7 @@ TEST (rpc, confirmation_info)
 				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
 				.work (0)
 				.build ();
+	node->online_reps.observe (rep6.pub); // The vote router marks a voter online before its vote reaches an election, voting on the election directly skips it
 	ASSERT_EQ (nano::vote_code::vote, election->vote (rep6.pub, nano::vote::timestamp_final, fork->hash (), nano::vote_source::live));
 
 	// Ask for the election with representatives and blocks as JSON

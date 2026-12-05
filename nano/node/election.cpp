@@ -436,7 +436,7 @@ nano::election_ballot::round nano::election::evaluate_locked ()
 	release_assert (last_round.winner != nullptr);
 	release_assert (last_round.winner->hash () == ballot.winner ()->hash ());
 
-	// Every voter counts in the online weight too, which the quorum delta derives from
+	// Every voter counts in the online weight too, which the quorum delta derives from; a voter is marked online before its vote reaches the election
 	debug_assert (std::ranges::all_of (ballot.votes (), [this] (auto const & vote) {
 		return node.online_reps.contains (vote.first);
 	}),
@@ -511,9 +511,6 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 	{
 		return confirmed_locked () ? vote_code::late : vote_code::indeterminate;
 	}
-
-	// A representative whose vote reaches the election counts as online before the election tallies, so the quorum delta covers every voter
-	node.online_reps.observe (representative);
 
 	auto const previous_vote = ballot.find_vote (representative);
 
