@@ -12,13 +12,13 @@ using nano::bootstrap::classify_origin;
 
 /*
  * A block that entered the ledger raises the priority of its account, unless it arrived as live traffic:
- * the network delivers the rest of such an account on its own.
+ * the network delivers the rest of such an account on its own, so a live block only ends the waits it settles.
  */
 TEST (bootstrap_account_feedback, progress)
 {
 	for (auto const source : nano::enum_values<nano::block_source> ())
 	{
-		auto const expected = classify_origin (source) == block_origin::live ? account_feedback::none : account_feedback::progressed;
+		auto const expected = classify_origin (source) == block_origin::live ? account_feedback::landed : account_feedback::progressed;
 		ASSERT_EQ (classify_feedback (nano::block_status::progress, source), expected) << nano::to_string (source);
 	}
 }
@@ -104,14 +104,14 @@ TEST (bootstrap_account_feedback, origin)
 }
 
 /*
- * A block received from the node that created it gets the feedback of any other live block: its progress is no reason
- * to pull more of its account, a missing predecessor shows that the account is behind, and a missing source blocks nothing.
+ * A block received from the node that created it gets the feedback of any other live block: its progress only ends the waits
+ * it settles and is no reason to pull more of its account, a missing predecessor shows that the account is behind, and a missing source blocks nothing.
  */
 TEST (bootstrap_account_feedback, originator_as_live)
 {
 	auto const source = nano::block_source::live_originator;
 
-	ASSERT_EQ (classify_feedback (nano::block_status::progress, source), account_feedback::none);
+	ASSERT_EQ (classify_feedback (nano::block_status::progress, source), account_feedback::landed);
 	ASSERT_EQ (classify_feedback (nano::block_status::gap_previous, source), account_feedback::behind);
 	ASSERT_EQ (classify_feedback (nano::block_status::gap_source, source), account_feedback::none);
 }
