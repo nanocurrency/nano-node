@@ -58,6 +58,7 @@ class work_pool;
 
 struct bootstrap_weights;
 struct disk_space_info;
+struct env_override;
 struct limiter_result;
 struct rate_limit;
 struct signed_message;

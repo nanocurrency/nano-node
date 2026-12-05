@@ -2,6 +2,7 @@
 #include <nano/lib/config.hpp>
 #include <nano/lib/config_file.hpp>
 #include <nano/lib/config_template.hpp>
+#include <nano/lib/env.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/tomlconfig.hpp>
 
@@ -9,6 +10,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 #include <string>
 
@@ -568,6 +570,30 @@ struct sample_config
 		return toml.get_error ();
 	}
 };
+
+/** Collects what is written to std::cerr while in scope, where the loader reports */
+class cerr_capture
+{
+public:
+	cerr_capture () :
+		previous{ std::cerr.rdbuf (stream.rdbuf ()) }
+	{
+	}
+
+	~cerr_capture ()
+	{
+		std::cerr.rdbuf (previous);
+	}
+
+	std::string str () const
+	{
+		return stream.str ();
+	}
+
+private:
+	std::stringstream stream;
+	std::streambuf * previous;
+};
 }
 
 /** Deserializing on top of a config applies the keys the file has and keeps the current values for the rest */
@@ -630,4 +656,150 @@ TEST (config_file, load_or_throw)
 	ASSERT_EQ (nano::load_config_file<sample_config> ("config-test.toml", path).threads, 2);
 
 	ASSERT_THROW (nano::load_config_file (fallback, "config-test.toml", path, { "port" }), std::runtime_error);
+}
+
+/** An environment override applies when there is no config file, and the report gives the value it set */
+TEST (config_file, env_without_file)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+
+	// Only the environment sets the port
+	cerr_capture output;
+	nano::tomlconfig toml;
+	ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_PORT", "node.port", "4" } }));
+
+	uint16_t port{ 0 };
+	toml.get_required<uint16_t> ("node.port", port);
+	ASSERT_EQ (port, 4);
+
+	// With no file there is no replaced value to name
+	ASSERT_NE (output.str ().find ("Using NANO_TEST_CONFIG_PORT environment variable for node.port: 4\n"), std::string::npos) << output.str ();
+}
+
+/** An environment override takes precedence over the file, keys it does not set keep the file's values, and the report names the value it replaced */
+TEST (config_file, env_over_file)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+	{
+		std::ofstream file{ path / "config-test.toml" };
+		file << "[node]\nport = 1\nthreads = 2\n";
+	}
+
+	// The environment sets the port the file also sets
+	cerr_capture output;
+	nano::tomlconfig toml;
+	ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_PORT", "node.port", "4" } }));
+
+	// The port comes from the environment and the threads from the file
+	uint16_t port{ 0 }, threads{ 0 };
+	toml.get_required<uint16_t> ("node.port", port);
+	toml.get_required<uint16_t> ("node.threads", threads);
+	ASSERT_EQ (port, 4);
+	ASSERT_EQ (threads, 2);
+
+	ASSERT_NE (output.str ().find ("Using NANO_TEST_CONFIG_PORT environment variable for node.port: 4, instead of 1 from config-test.toml\n"), std::string::npos) << output.str ();
+}
+
+/** A command line override takes precedence over the environment, and the report says the environment value was ignored rather than used */
+TEST (config_file, overrides_over_env)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+	{
+		std::ofstream file{ path / "config-test.toml" };
+		file << "[node]\nport = 1\nthreads = 2\n";
+	}
+
+	// The environment sets both keys and the command line only the port
+	cerr_capture output;
+	nano::tomlconfig toml;
+	std::vector<nano::env_override> const env_overrides{ { "NANO_TEST_CONFIG_PORT", "node.port", "4" }, { "NANO_TEST_CONFIG_THREADS", "node.threads", "5" } };
+	ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, { "node.port=3" }, env_overrides));
+
+	// The port comes from the command line and the threads from the environment
+	uint16_t port{ 0 }, threads{ 0 };
+	toml.get_required<uint16_t> ("node.port", port);
+	toml.get_required<uint16_t> ("node.threads", threads);
+	ASSERT_EQ (port, 3);
+	ASSERT_EQ (threads, 5);
+
+	// Only the environment value that took effect is reported as used
+	ASSERT_NE (output.str ().find ("Ignoring NANO_TEST_CONFIG_PORT environment variable for node.port, a command line override sets it\n"), std::string::npos) << output.str ();
+	ASSERT_EQ (output.str ().find ("Using NANO_TEST_CONFIG_PORT"), std::string::npos) << output.str ();
+	ASSERT_NE (output.str ().find ("Using NANO_TEST_CONFIG_THREADS environment variable for node.threads: 5, instead of 2 from config-test.toml\n"), std::string::npos) << output.str ();
+}
+
+/** An environment key given more than once takes the last value and is reported once, against the file's value */
+TEST (config_file, repeated_env_last_wins)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+	{
+		std::ofstream file{ path / "config-test.toml" };
+		file << "[node]\nport = 1\n";
+	}
+
+	// The same key comes twice from the environment
+	cerr_capture output;
+	nano::tomlconfig toml;
+	std::vector<nano::env_override> const env_overrides{ { "NANO_TEST_CONFIG_PORT", "node.port", "4" }, { "NANO_TEST_CONFIG_PORT", "node.port", "5" } };
+	ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, {}, env_overrides));
+
+	uint16_t port{ 0 };
+	toml.get_required<uint16_t> ("node.port", port);
+	ASSERT_EQ (port, 5);
+
+	// The earlier value is neither reported as used nor as ignored for a command line override
+	ASSERT_NE (output.str ().find ("Using NANO_TEST_CONFIG_PORT environment variable for node.port: 5, instead of 1 from config-test.toml\n"), std::string::npos) << output.str ();
+	ASSERT_EQ (output.str ().find (": 4"), std::string::npos) << output.str ();
+	ASSERT_EQ (output.str ().find ("Ignoring"), std::string::npos) << output.str ();
+}
+
+/** Environment values and key parts reach the document as given, whatever characters they hold */
+TEST (config_file, env_value_verbatim)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+
+	// A key part outside the bare key characters and a value with quotes, a backslash and control characters
+	std::string const value{ "a \"quoted\" \\ value\nwith\ta tab" };
+	nano::tomlconfig toml;
+	ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_LEVEL", "log.levels.ledger::detail", value } }));
+
+	std::string result;
+	toml.get_required<std::string> ("log.levels.ledger::detail", result);
+	ASSERT_EQ (result, value);
+}
+
+/** Environment values deserialize like values from the file, and an invalid one fails the read */
+TEST (config_file, env_values_deserialize)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+
+	// A number given as text becomes the typed value
+	sample_config config;
+	ASSERT_FALSE (nano::read_config_file (config, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_PORT", "port", "5" } }));
+	ASSERT_EQ (config.port, 5);
+	ASSERT_EQ (config.threads, 2);
+
+	// A value that is not a number is a deserialization error naming the file
+	auto error = nano::read_config_file (config, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_PORT", "port", "not a number" } });
+	ASSERT_EQ (error.get_message (), "config-test.toml: port is not an integer between 0 and 65535");
+}
+
+/** Reading the environment yields an override for each bound variable that is set and none for the others */
+TEST (config_file, read_env_overrides)
+{
+	// PATH is set wherever the tests run, the other variable nowhere
+	auto expected = nano::env::get ("PATH");
+	ASSERT_TRUE (expected);
+	auto overrides = nano::read_env_overrides ({ { "PATH", "node.path" }, { "NANO_TEST_CONFIG_UNSET", "node.unset" } });
+
+	ASSERT_EQ (overrides.size (), 1);
+	ASSERT_EQ (overrides[0].variable, "PATH");
+	ASSERT_EQ (overrides[0].key, "node.path");
+	ASSERT_EQ (overrides[0].value, *expected);
 }
