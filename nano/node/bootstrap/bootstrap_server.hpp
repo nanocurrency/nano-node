@@ -1,8 +1,8 @@
 #pragma once
 
+#include <nano/lib/background_pacer.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/observer_set.hpp>
-#include <nano/lib/rate_limiting.hpp>
 #include <nano/messages/asc_pull.hpp>
 #include <nano/node/fair_queue_traits.hpp>
 #include <nano/node/fwd.hpp>
@@ -27,7 +27,8 @@ public:
 	size_t channel_limit{ 16 }; // Maximum queued requests per channel
 	size_t threads{ 1 }; // Threads processing queued requests
 	size_t batch_size{ 64 }; // Maximum requests processed under one read transaction
-	size_t limiter{ 500 }; // Requests processed per second, 0 for unlimited
+	size_t rate_limit{ 500 }; // Requests each thread processes per second, 0 for unlimited
+	size_t duty_limit{ 50 }; // Share of each thread's time in percent that serving requests may take, 0 for no limit
 };
 
 /**
@@ -55,8 +56,8 @@ private:
 	using request_type = std::pair<nano::messages::asc_pull_req, std::shared_ptr<nano::transport::channel>>; // <request, response channel>
 	using queue_type = nano::fair_queue<request_type, nano::no_value, std::shared_ptr<nano::transport::channel>>;
 
-	/** Main thread loop */
-	void run ();
+	/** Main thread loop, holding the thread's batches to its own pacer */
+	void run (nano::background_pacer &);
 	/** Pops the requests ready to be served, up to `batch_size` */
 	queue_type::batch next_batch ();
 	/** Serves the batch under one read transaction */
@@ -99,8 +100,9 @@ private:
 	// Pending requests, at most `channel_limit` per channel, served round robin across channels, a dead channel's requests go with it
 	queue_type queue{ nano::dead_origin_policy::discard };
 
-	// Paces batch processing to `limiter` requests per second
-	nano::rate_limiter limiter;
+	// One pacer per thread, so that both limits apply to each thread on its own
+	// A deque, so that the reference each thread holds stays valid
+	std::deque<nano::background_pacer> pacers;
 
 	std::atomic<bool> stopped{ false };
 	nano::condition_variable condition;

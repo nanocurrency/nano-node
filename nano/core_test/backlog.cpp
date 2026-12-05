@@ -5,16 +5,45 @@
 #include <nano/node/nodeconfig.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/ledger_context.hpp>
+#include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <numeric>
+#include <thread>
 #include <unordered_set>
+#include <vector>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+/**
+ * Standalone backlog scan over a ledger that holds the genesis account alone, stopped when the test ends
+ */
+struct scan_context
+{
+	explicit scan_context (nano::backlog_scan_config config_a) :
+		config{ config_a },
+		scan{ config, ledger_ctx.ledger (), ledger_ctx.stats () }
+	{
+	}
+
+	~scan_context ()
+	{
+		scan.stop ();
+	}
+
+	nano::test::ledger_context ledger_ctx{ nano::test::ledger_empty () };
+	nano::backlog_scan_config config;
+	nano::backlog_scan scan;
+};
+}
 
 /*
  * Ensures all not confirmed accounts get activated by backlog scan periodically
@@ -80,4 +109,69 @@ TEST (backlog, election_activation)
 		ASSERT_EQ (nano::block_status::progress, node.ledger.process (transaction, send));
 	}
 	ASSERT_TIMELY_EQ (5s, node.active.size (), 1);
+}
+
+/*
+ * The duty limit covers what the scan's observers do with a batch: at 10% an observer that takes 150ms overdraws the 100ms the limit starts with, so the next batch waits at least half a second for that to be earned back
+ */
+TEST (backlog, duty_limit)
+{
+	nano::test::system system;
+
+	// No rate limit, so that the duty limit alone decides when the next batch starts
+	nano::backlog_scan_config config;
+	config.rate_limit = 0;
+	config.duty_limit = 10;
+	scan_context ctx{ config };
+
+	// The observer notes when each batch reaches it, then takes its time
+	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> batches;
+	ctx.scan.batch_scanned.add ([batches] (auto const &) {
+		batches->push_back (std::chrono::steady_clock::now ());
+		std::this_thread::sleep_for (150ms);
+	});
+
+	// The ledger holds one account, so every pass over it is one batch
+	ctx.scan.start ();
+	ASSERT_TIMELY (5s, batches->size () >= 2);
+
+	// The second batch could only start once the 50ms or more overdrawn by the first were earned back
+	auto const first = batches->at (0);
+	auto const second = batches->at (1);
+	ASSERT_GE (second - first, 500ms);
+
+	// That wait is counted against the duty limit, and none against the rate limit that is off
+	ASSERT_GE (ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::duty_limited), 1u);
+	ASSERT_EQ (0, ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited));
+}
+
+/*
+ * A batch counts in full against the rate limit however few accounts it found, so passes over a small ledger stay apart: at 1000 accounts per second and batches of 1000, a ledger of one account is scanned once a second
+ */
+TEST (backlog, rate_limit_full_batches)
+{
+	nano::test::system system;
+
+	// No duty limit, so that the rate limit alone decides when the next batch starts
+	nano::backlog_scan_config config;
+	config.rate_limit = 1000;
+	config.batch_size = 1000;
+	config.duty_limit = 0;
+	scan_context ctx{ config };
+
+	// The observer notes when each batch reaches it
+	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> batches;
+	ctx.scan.batch_scanned.add ([batches] (auto const &) {
+		batches->push_back (std::chrono::steady_clock::now ());
+	});
+
+	// The first pass runs on the budget the limit starts with, the second has to wait for more
+	ctx.scan.start ();
+	ASSERT_TIMELY (5s, batches->size () >= 2);
+
+	// The second waited a second for another 1000 however little the first one used, where charging only the one account found would have let it follow at once
+	auto const first = batches->at (0);
+	auto const second = batches->at (1);
+	ASSERT_GE (second - first, 900ms);
+	ASSERT_GE (ctx.ledger_ctx.stats ().count (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited), 1u);
 }

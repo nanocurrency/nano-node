@@ -23,8 +23,7 @@ nano::bootstrap_server::bootstrap_server (bootstrap_server_config const & config
 	store{ store_a },
 	ledger{ ledger_a },
 	network_constants{ network_constants_a },
-	stats{ stats_a },
-	limiter{ config.limiter, /* allow bursts */ 3.0 } // Batches larger than the bucket capacity are granted when the bucket is full
+	stats{ stats_a }
 {
 	queue.max_size_query = [this] (auto const & origin) {
 		return config.channel_limit;
@@ -43,17 +42,27 @@ nano::bootstrap_server::~bootstrap_server ()
 void nano::bootstrap_server::start ()
 {
 	debug_assert (threads.empty ());
+	debug_assert (pacers.empty ());
 
 	if (!config.enable)
 	{
 		return;
 	}
 
-	for (auto i = 0u; i < config.threads; ++i)
+	// Each thread gets a pacer of its own, with both limits in full
 	{
-		threads.push_back (std::thread ([this] () {
+		nano::lock_guard<nano::mutex> guard{ mutex };
+		for (auto i = 0u; i < config.threads; ++i)
+		{
+			pacers.emplace_back (nano::rate_limit{ .rate = config.rate_limit, .burst_ratio = 3.0 }, nano::duty_limit{ .percent = config.duty_limit });
+		}
+	}
+
+	for (auto & pacer : pacers)
+	{
+		threads.push_back (std::thread ([this, &pacer] () {
 			nano::thread_role::set (nano::thread_role::name::bootstrap_server);
-			run ();
+			run (pacer);
 		}));
 	}
 }
@@ -219,7 +228,7 @@ void nano::bootstrap_server::respond (nano::messages::asc_pull_ack & response, s
 	});
 }
 
-void nano::bootstrap_server::run ()
+void nano::bootstrap_server::run (nano::background_pacer & pacer)
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
@@ -237,31 +246,44 @@ void nano::bootstrap_server::run ()
 		{
 			stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::loop);
 
-			// Budget is secured before the pop, so no worker holds requests it cannot serve yet while later batches pass it
+			// Budget is secured before the pop, so no thread holds requests it cannot serve yet while later batches pass it
 			auto const wanted = std::min (config.batch_size, queue.size ());
-			if (auto const cooldown = limiter.time_to_consume (wanted); cooldown > 0ms)
+			auto ticket = pacer.enter (wanted, lock, condition, [this] { return stopped.load (); });
+			if (!ticket)
+			{
+				return;
+			}
+
+			// Count the limits that held this batch back
+			if (ticket.rate_limited ())
 			{
 				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::cooldown);
-				condition.wait_for (lock, cooldown); // A stop or a new request ends the wait early
-				continue;
+			}
+			if (ticket.duty_limited ())
+			{
+				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited);
 			}
 
 			auto batch = next_batch ();
 			if (!batch.empty ())
 			{
-				// Charged for the requests actually popped, at most `wanted`, so the budget just checked covers them
-				[[maybe_unused]] auto const granted = limiter.try_consume (batch.size ());
-				debug_assert (granted);
-
 				lock.unlock ();
 				run_batch (batch);
 				lock.lock ();
+
+				ticket.leave (batch.size ());
 			}
 			else
 			{
-				// Every queued request waits on a channel with no room for a response, give the sockets time to drain before trying again
-				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::channel_full);
-				condition.wait_for (lock, nano::transport::capacity_wait); // A stop or a new request ends the wait early
+				ticket.leave (0);
+
+				// Another thread may have served the queue while this one waited for its pacer
+				if (!queue.empty ())
+				{
+					// Every queued request waits on a channel with no room for a response, give the sockets time to drain before trying again
+					stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::channel_full);
+					condition.wait_for (lock, nano::transport::capacity_wait); // A stop or a new request ends the wait early
+				}
 			}
 		}
 	}
@@ -544,8 +566,15 @@ nano::container_info nano::bootstrap_server::container_info () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
 
+	nano::container_info pacers_info;
+	for (auto i = 0u; i < pacers.size (); ++i)
+	{
+		pacers_info.add (std::to_string (i), pacers[i].container_info ());
+	}
+
 	nano::container_info info;
 	info.add ("queue", queue.container_info ());
+	info.add ("pacers", pacers_info);
 	return info;
 }
 
@@ -578,7 +607,8 @@ nano::error nano::bootstrap_server_config::serialize (nano::tomlconfig & toml) c
 	toml.put ("channel_limit", channel_limit, "Maximum number of queued requests per channel. \ntype:uint64");
 	toml.put ("threads", threads, "Number of threads to process requests. \ntype:uint64");
 	toml.put ("batch_size", batch_size, "Maximum number of requests to process in a single batch. \ntype:uint64");
-	toml.put ("limiter", limiter, "Rate limit for processing requests. Use 0 for unlimited. \ntype:uint64");
+	toml.put ("rate_limit", rate_limit, "Rate limit for processing requests, per thread. Use 0 for unlimited. \ntype:uint64");
+	toml.put ("duty_limit", duty_limit, "Share of each thread's time in percent that serving requests may take. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit. \ntype:uint64");
 
 	return toml.get_error ();
 }
@@ -589,7 +619,8 @@ nano::error nano::bootstrap_server_config::deserialize (nano::tomlconfig & toml)
 	toml.get ("channel_limit", channel_limit);
 	toml.get ("threads", threads);
 	toml.get ("batch_size", batch_size);
-	toml.get ("limiter", limiter);
+	toml.get ("rate_limit", rate_limit);
+	toml.get ("duty_limit", duty_limit);
 
 	return toml.get_error ();
 }

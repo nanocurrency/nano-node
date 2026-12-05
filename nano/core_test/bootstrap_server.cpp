@@ -10,6 +10,7 @@
 #include <nano/store/ledger_store.hpp>
 #include <nano/test_common/chains.hpp>
 #include <nano/test_common/random.hpp>
+#include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -17,10 +18,12 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <iterator>
 #include <limits>
 #include <map>
 #include <thread>
+#include <vector>
 
 using namespace std::chrono_literals;
 
@@ -1554,7 +1557,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	nano::test::system system{};
 	nano::node_config config;
 	config.bootstrap_server->threads = 2;
-	config.bootstrap_server->limiter = 100; // One request every 10 ms, the bucket starts with three seconds of budget
+	config.bootstrap_server->rate_limit = 50; // Per thread, so 100 requests a second between the two; each thread's bucket starts with three seconds of budget
 	config.bootstrap_server->channel_limit = 512;
 	auto & node = *system.add_node (config);
 
@@ -1583,7 +1586,7 @@ TEST (bootstrap_server, serve_batch_not_starved)
 	};
 	auto const last_id = std::numeric_limits<nano::messages::asc_pull_req::id_t>::max ();
 
-	// Spend the bucket's starting budget so that every later batch has to wait for refilled tokens
+	// Spend both threads' starting budget so that every later batch has to wait for refilled tokens
 	auto channel_drain = nano::test::test_channel (node, nano::account{ 1 });
 	for (int n = 1; n <= 300; ++n)
 	{
@@ -1630,4 +1633,51 @@ TEST (bootstrap_server, serve_batch_not_starved)
 
 	// The batch is served while the stream keeps flowing, instead of losing every refilled token to it
 	ASSERT_TIMELY_EQ (5s, served (1001, 1064), 64);
+}
+
+/*
+ * Serving is held to the duty limit, and what the response observers do counts as serving: at 10% a batch whose observer takes 150ms overdraws the 100ms the limit starts with, so the next batch waits at least half a second for that to be earned back
+ */
+TEST (bootstrap_server, serve_duty_limit)
+{
+	nano::test::system system{};
+	nano::node_config config;
+	config.bootstrap_server->duty_limit = 10;
+	auto & node = *system.add_node (config);
+
+	// The observer notes when each response is ready, then takes its time
+	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> responses;
+	node.bootstrap_server.on_response.add ([responses] (auto const &, auto const &) {
+		responses->push_back (std::chrono::steady_clock::now ());
+		std::this_thread::sleep_for (150ms);
+	});
+
+	auto make_request = [&] (nano::messages::asc_pull_req::id_t id) {
+		nano::messages::asc_pull_req request{ node.network_params.network };
+		request.id = id;
+		request.type = nano::messages::asc_pull_type::account_info;
+
+		nano::messages::asc_pull_req::account_info_payload request_payload{};
+		request_payload.target = nano::dev::genesis_key.pub;
+		request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
+		request.payload = request_payload;
+		request.update_header ();
+		return request;
+	};
+
+	// The first request is served at once, nothing is owed yet
+	auto channel = nano::test::test_channel (node, nano::account{ 1 });
+	ASSERT_TRUE (node.bootstrap_server.request (make_request (1), channel));
+	ASSERT_TIMELY_EQ (5s, responses->size (), 1);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited));
+
+	// The second arrives while the first batch is still with the observer and is served in a batch of its own
+	ASSERT_TRUE (node.bootstrap_server.request (make_request (2), channel));
+	ASSERT_TIMELY_EQ (5s, responses->size (), 2);
+
+	// That batch could only start once the 50ms or more overdrawn by the first were earned back
+	auto const first = responses->at (0);
+	auto const second = responses->at (1);
+	ASSERT_GE (second - first, 500ms);
+	ASSERT_GE (node.stats.count (nano::stat::type::bootstrap_server, nano::stat::detail::duty_limited), 1u);
 }
