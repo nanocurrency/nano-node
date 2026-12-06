@@ -94,7 +94,7 @@ public:
 class vote_cache_processor final
 {
 public:
-	vote_cache_processor (vote_cache_processor_config const &, nano::vote_router &, nano::vote_cache &, nano::vote_classifier const &, nano::stats &, nano::logger &);
+	vote_cache_processor (vote_cache_processor_config const &, nano::vote_router &, nano::vote_cache &, nano::stats &, nano::logger &);
 	~vote_cache_processor ();
 
 	void start ();
@@ -116,7 +116,6 @@ private: // Dependencies
 	vote_cache_processor_config const & config;
 	nano::vote_router & vote_router;
 	nano::vote_cache & vote_cache;
-	nano::vote_classifier const & vote_classifier;
 	nano::stats & stats;
 	nano::logger & logger;
 

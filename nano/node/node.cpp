@@ -206,11 +206,11 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	vote_cache{ *vote_cache_impl },
 	vote_classifier_impl{ std::make_unique<nano::vote_classifier> (ledger, online_reps, flags) },
 	vote_classifier{ *vote_classifier_impl },
-	vote_router_impl{ std::make_unique<nano::vote_router> (vote_cache, active.recently_confirmed) },
+	vote_router_impl{ std::make_unique<nano::vote_router> (vote_cache, active.recently_confirmed, vote_classifier) },
 	vote_router{ *vote_router_impl },
 	vote_processor_impl{ std::make_unique<nano::vote_processor> (config.vote_processor, vote_router, vote_classifier, observers, stats, logger) },
 	vote_processor{ *vote_processor_impl },
-	vote_cache_processor_impl{ std::make_unique<nano::vote_cache_processor> (config.vote_cache_processor, vote_router, vote_cache, vote_classifier, stats, logger) },
+	vote_cache_processor_impl{ std::make_unique<nano::vote_cache_processor> (config.vote_cache_processor, vote_router, vote_cache, stats, logger) },
 	vote_cache_processor{ *vote_cache_processor_impl },
 	voting_policy_impl{ std::make_unique<nano::voting_policy> (ledger) },
 	voting_policy{ *voting_policy_impl },
@@ -505,7 +505,7 @@ nano::vote_results nano::node::route_vote (std::shared_ptr<nano::vote> const & v
 
 nano::vote_results nano::node::route_vote (std::shared_ptr<nano::vote> const & vote, nano::vote_source source, nano::block_hash filter)
 {
-	return vote_router.vote (vote_classifier.classify (vote, source), filter);
+	return vote_router.vote (vote, source, filter);
 }
 
 [[nodiscard]] nano::block_status nano::node::process (secure::write_transaction const & transaction, std::shared_ptr<nano::block> block)

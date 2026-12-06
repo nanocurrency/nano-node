@@ -270,11 +270,10 @@ nano::container_info nano::vote_processor::container_info () const
  * vote_cache_processor
  */
 
-nano::vote_cache_processor::vote_cache_processor (vote_cache_processor_config const & config_a, nano::vote_router & vote_router_a, nano::vote_cache & vote_cache_a, nano::vote_classifier const & vote_classifier_a, nano::stats & stats_a, nano::logger & logger_a) :
+nano::vote_cache_processor::vote_cache_processor (vote_cache_processor_config const & config_a, nano::vote_router & vote_router_a, nano::vote_cache & vote_cache_a, nano::stats & stats_a, nano::logger & logger_a) :
 	config{ config_a },
 	vote_router{ vote_router_a },
 	vote_cache{ vote_cache_a },
-	vote_classifier{ vote_classifier_a },
 	stats{ stats_a },
 	logger{ logger_a }
 {
@@ -377,7 +376,7 @@ void nano::vote_cache_processor::run_batch (nano::unique_lock<nano::mutex> & loc
 		auto cached = vote_cache.find (hash);
 		for (auto const & cached_vote : cached)
 		{
-			vote_router.vote (vote_classifier.classify (cached_vote, nano::vote_source::cache), hash);
+			vote_router.vote (cached_vote, nano::vote_source::cache, hash);
 		}
 	}
 }
