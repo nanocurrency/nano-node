@@ -45,10 +45,6 @@ public:
 
 	// Queues a vote for full processing in the vote processor
 	void process_active (std::shared_ptr<nano::vote> const &);
-	// Routes a vote synchronously, skipping the vote processor's queue, signature check and observers (meant for testing)
-	nano::vote_results route_vote (std::shared_ptr<nano::vote> const &);
-	// Same with an explicit source, routing only the `filter` hash when it is set (meant for testing)
-	nano::vote_results route_vote (std::shared_ptr<nano::vote> const &, nano::vote_source, nano::block_hash filter = { 0 });
 
 	std::shared_ptr<nano::block> block (nano::block_hash const &);
 	bool block_or_pruned_exists (nano::block_hash const &) const;

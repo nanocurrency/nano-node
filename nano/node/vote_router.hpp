@@ -107,7 +107,7 @@ public:
 	 */
 	nano::vote_results vote (nano::vote_context const &, nano::block_hash filter = { 0 });
 	/** Same for a vote without a context, its representative is classified when the vote is routed */
-	nano::vote_results vote (std::shared_ptr<nano::vote> const &, nano::vote_source, nano::block_hash filter = { 0 });
+	nano::vote_results vote (std::shared_ptr<nano::vote> const &, nano::vote_source = nano::vote_source::live, nano::block_hash filter = { 0 });
 
 	bool active (nano::block_hash const & hash) const;
 	std::shared_ptr<nano::election> election (nano::block_hash const & hash) const;

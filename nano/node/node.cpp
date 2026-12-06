@@ -498,16 +498,6 @@ void nano::node::process_active (std::shared_ptr<nano::vote> const & vote)
 	vote_processor.vote (vote, loopback_channel, nano::vote_source::live);
 }
 
-nano::vote_results nano::node::route_vote (std::shared_ptr<nano::vote> const & vote)
-{
-	return route_vote (vote, nano::vote_source::live);
-}
-
-nano::vote_results nano::node::route_vote (std::shared_ptr<nano::vote> const & vote, nano::vote_source source, nano::block_hash filter)
-{
-	return vote_router.vote (vote, source, filter);
-}
-
 [[nodiscard]] nano::block_status nano::node::process (secure::write_transaction const & transaction, std::shared_ptr<nano::block> block)
 {
 	auto status = ledger.process (transaction, block);
