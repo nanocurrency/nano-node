@@ -2084,3 +2084,69 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 	ASSERT_EQ (prv[5], wallet.fetch (transaction, cipher, pub[5]).value ());
 	ASSERT_EQ (9, wallet.work_get (transaction, pub[5]).value ());
 }
+
+/*
+ * With work precaching disabled a wallet generates work only for the block that needs it
+ * Neither inserting an account nor creating a block schedules work for the account's next block
+ */
+TEST (wallet, work_precache_disabled)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_work_precache = true;
+	auto & node = *system.add_node (flags);
+	auto wallet = system.wallet (0);
+
+	// Inserting the genesis key schedules no precache
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+	ASSERT_EQ (0, node.wallets.delayed_work->count (nano::dev::genesis_key.pub));
+
+	// A send generates its own work and schedules none for the next block
+	nano::keypair destination;
+	auto send = wallet->send_action (nano::dev::genesis_key.pub, destination.pub, 1);
+	ASSERT_NE (nullptr, send);
+	ASSERT_EQ (send->hash (), node.latest (nano::dev::genesis_key.pub));
+	ASSERT_EQ (0, node.wallets.delayed_work->count (nano::dev::genesis_key.pub));
+	ASSERT_EQ (0, wallet->get_work (nano::dev::genesis_key.pub).value ());
+}
+
+/*
+ * The node config decides whether and when wallets precache work for an account's next block
+ * Disabling it schedules nothing, a delay longer than the test holds the precache back and a zero delay runs it right away
+ */
+TEST (wallet, work_precache_config)
+{
+	nano::test::system system;
+
+	// One node with precaching disabled, one with a delay longer than the test and one without a delay
+	auto disabled_config = system.default_config ();
+	disabled_config.wallets->work_precache = false;
+	auto & disabled = *system.add_node (disabled_config);
+	auto delayed_config = system.default_config ();
+	delayed_config.wallets->work_precache_delay = std::chrono::seconds{ 60 };
+	auto & delayed = *system.add_node (delayed_config);
+	auto immediate_config = system.default_config ();
+	immediate_config.wallets->work_precache_delay = std::chrono::seconds{ 0 };
+	auto & immediate = *system.add_node (immediate_config);
+
+	// Each node's wallet adds its own fresh key, asking for its work to be precached
+	nano::keypair disabled_key, delayed_key, immediate_key;
+	ASSERT_TRUE (system.wallet (0)->insert_adhoc (disabled_key.prv));
+	ASSERT_TRUE (system.wallet (1)->insert_adhoc (delayed_key.prv));
+	ASSERT_TRUE (system.wallet (2)->insert_adhoc (immediate_key.prv));
+
+	// With precaching disabled nothing is scheduled
+	ASSERT_EQ (0, disabled.wallets.delayed_work->count (disabled_key.pub));
+
+	// Without a delay work for the unopened account's frontier, the account itself, is cached right away
+	ASSERT_TIMELY (5s, system.wallet (2)->get_work (immediate_key.pub).value () != 0);
+	auto const cached = system.wallet (2)->get_work (immediate_key.pub).value ();
+	ASSERT_GE (immediate.network_params.work.difficulty (nano::work_version::work_1, immediate_key.pub, cached), immediate.default_difficulty (nano::work_version::work_1));
+
+	// The long delay keeps the precache scheduled and the work uncached, past the dev network's default of one second
+	WAIT (2s);
+	ASSERT_EQ (1, delayed.wallets.delayed_work->count (delayed_key.pub));
+	ASSERT_EQ (0, system.wallet (1)->get_work (delayed_key.pub).value ());
+	ASSERT_EQ (0, disabled.wallets.delayed_work->count (disabled_key.pub));
+	ASSERT_EQ (0, system.wallet (0)->get_work (disabled_key.pub).value ());
+}
