@@ -302,7 +302,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 
 	if (vm.count ("initialize"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		auto node_flags = nano::inactive_node_flag_defaults ();
 		node_flags.read_only = false;
@@ -519,7 +519,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	{
 		auto data_path = vm.count ("data_path") ? std::filesystem::path (vm["data_path"].as<std::string> ()) : nano::working_path ();
 
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::lmdb_config lmdb_config;
 		nano::rocksdb_config rocksdb_config;
@@ -546,7 +546,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("upgrade_database"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -659,7 +659,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("populate_topo_index"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -697,7 +697,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("drop_topo_index"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -736,7 +736,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("populate_extended_ledger_indices"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -774,7 +774,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("drop_extended_ledger_indices"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
