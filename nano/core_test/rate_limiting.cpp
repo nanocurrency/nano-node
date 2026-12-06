@@ -272,6 +272,68 @@ TEST (token_bucket, reset_with_rate_limit)
 }
 
 /*
+ * A forced request is taken even when the balance cannot cover it, and the debt it leaves holds back later requests until it has refilled
+ */
+TEST (token_bucket, force_consume_overdraws)
+{
+	auto const now = test_clock::now ();
+	nano::rate::token_bucket bucket{ 10, 1.0, now }; // Capacity 10
+
+	// With the bucket drained a regular request is refused
+	ASSERT_TRUE (bucket.consume (10, now));
+	ASSERT_FALSE (bucket.consume (5, now));
+
+	// The forced request goes through regardless, putting the balance at -5
+	bucket.force_consume (5, now);
+	ASSERT_EQ (bucket.available (now), 0);
+	ASSERT_FALSE (bucket.can_consume (1, now));
+
+	// One token needs the debt and itself refilled, 6 tokens at 10 tokens/s
+	ASSERT_EQ (bucket.time_to_consume (1, now), 600ms);
+	ASSERT_FALSE (bucket.consume (1, now + 599ms));
+	ASSERT_TRUE (bucket.consume (1, now + 600ms));
+}
+
+/*
+ * A forced request is charged against the balance as it stands at that moment, so tokens refilled since the last request count before it is subtracted
+ */
+TEST (token_bucket, force_consume_after_refill)
+{
+	auto const now = test_clock::now ();
+	nano::rate::token_bucket bucket{ 10, 1.0, now }; // Capacity 10
+
+	// Half a second after draining the bucket, 5 tokens are back
+	ASSERT_TRUE (bucket.consume (10, now));
+	ASSERT_EQ (bucket.available (now + 500ms), 5);
+
+	// Forcing 2 tokens at that point leaves 3
+	bucket.force_consume (2, now + 500ms);
+	ASSERT_EQ (bucket.available (now + 500ms), 3);
+
+	// A refill never exceeds the capacity, so a forced request long after is charged against a full bucket
+	bucket.force_consume (25, now + 60s);
+	ASSERT_EQ (bucket.time_to_consume (1, now + 60s), 1600ms);
+}
+
+/*
+ * A forced request changes nothing when limiting is disabled or when it asks for no tokens
+ */
+TEST (token_bucket, force_consume_noop)
+{
+	auto const now = test_clock::now ();
+
+	// A bucket without a limit never goes into debt
+	nano::rate::token_bucket unlimited{ 0, 1.0, now };
+	unlimited.force_consume (1000, now);
+	ASSERT_TRUE (unlimited.consume (std::numeric_limits<std::size_t>::max (), now));
+
+	// Forcing zero tokens leaves the balance untouched
+	nano::rate::token_bucket bucket{ 10, 1.0, now }; // Capacity 10
+	bucket.force_consume (0, now);
+	ASSERT_EQ (bucket.available (now), 10);
+}
+
+/*
  * rate_limiter, both threading variants
  */
 

@@ -14,7 +14,7 @@ nano::backlog_scan::backlog_scan (backlog_scan_config const & config_a, nano::le
 	config{ config_a },
 	ledger{ ledger_a },
 	stats{ stats_a },
-	limiter{ config.rate_limit }
+	pacer{ { .rate_limit = config.rate_limit, .duty_limit = config.duty_limit } }
 {
 }
 
@@ -92,14 +92,21 @@ void nano::backlog_scan::populate_backlog (nano::unique_lock<nano::mutex> & lock
 	bool done = false;
 	while (!stopped && !done)
 	{
-		// Wait for the rate limiter
-		for (auto result = limiter.consume (config.batch_size); !result; result = limiter.consume (config.batch_size))
+		// Wait for the pacer
+		auto ticket = pacer.enter (config.batch_size, lock, condition, [this] { return stopped; });
+		if (!ticket)
 		{
-			condition.wait_for (lock, result.retry_after);
-			if (stopped)
-			{
-				return;
-			}
+			return;
+		}
+
+		// Count the limits that held this batch back
+		if (ticket.rate_limited)
+		{
+			stats.inc (nano::stat::type::backlog_scan, nano::stat::detail::rate_limited);
+		}
+		if (ticket.duty_limited)
+		{
+			stats.inc (nano::stat::type::backlog_scan, nano::stat::detail::duty_limited);
 		}
 
 		lock.unlock ();
@@ -147,6 +154,10 @@ void nano::backlog_scan::populate_backlog (nano::unique_lock<nano::mutex> & lock
 		batch_activated.notify (activated);
 
 		lock.lock ();
+
+		// Ending the batch after the observers charges their work too, and the full batch size keeps passes over a small ledger apart
+		auto const elapsed = ticket.leave (config.batch_size);
+		stats.sample (nano::stat::sample::backlog_scan_batch_duration, std::chrono::duration_cast<std::chrono::milliseconds> (elapsed).count (), { 0, 1000 * 10 /* 0-10 seconds range */ });
 	}
 }
 
@@ -154,7 +165,7 @@ nano::container_info nano::backlog_scan::container_info () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
 	nano::container_info info;
-	info.put ("limiter", limiter.available ());
+	info.add ("pacer", pacer.container_info ());
 	return info;
 }
 
@@ -167,6 +178,7 @@ nano::error nano::backlog_scan_config::serialize (nano::tomlconfig & toml) const
 	toml.put ("enable", enable, "Control if ongoing backlog population is enabled. If not, backlog population can still be triggered by RPC \ntype:bool");
 	toml.put ("batch_size", batch_size, "Size of a single batch. Larger batches reduce overhead, but may put more pressure on other node components. \ntype:uint");
 	toml.put ("rate_limit", rate_limit, "Number of accounts per second to process when doing backlog population scan. Increasing this value will help unconfirmed frontiers get into election prioritization queue faster. Use 0 to process as fast as possible, but be aware that it may consume a lot of resources. \ntype:uint");
+	toml.put ("duty_limit", duty_limit, "Share of wall time in percent that the backlog population scan may take, including the activation of the accounts it finds. A scan that takes longer rests in proportion, which leaves the disk and CPU to block processing. Use 0 for no limit. \ntype:uint");
 
 	return toml.get_error ();
 }
@@ -176,6 +188,7 @@ nano::error nano::backlog_scan_config::deserialize (nano::tomlconfig & toml)
 	toml.get ("enable", enable);
 	toml.get ("batch_size", batch_size);
 	toml.get ("rate_limit", rate_limit);
+	toml.get ("duty_limit", duty_limit);
 
 	return toml.get_error ();
 }

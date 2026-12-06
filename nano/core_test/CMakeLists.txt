@@ -9,6 +9,7 @@ add_executable(
   assert.cpp
   async.cpp
   backend.cpp
+  background_pacer.cpp
   backlog.cpp
   bandwidth_limiter.cpp
   blake2b.cpp
@@ -34,6 +35,7 @@ add_executable(
   difficulty.cpp
   distributed_work.cpp
   duplicate_filter.cpp
+  duty_limiter.cpp
   ed25519.cpp
   election.cpp
   election_ballot.cpp

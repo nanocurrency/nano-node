@@ -28,6 +28,8 @@ add_library(
   asio.cpp
   assert.hpp
   assert.cpp
+  background_pacer.hpp
+  background_pacer.cpp
   blake2b.hpp
   block_sideband.hpp
   block_sideband.cpp
@@ -59,6 +61,8 @@ add_library(
   container_info.cpp
   duplicate_filter.hpp
   duplicate_filter.cpp
+  duty_limiter.hpp
+  duty_limiter.cpp
   enum_flags.hpp
   enum_flags_templ.hpp
   enum_util.hpp
