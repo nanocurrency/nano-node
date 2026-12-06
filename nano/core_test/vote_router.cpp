@@ -128,7 +128,7 @@ TEST (vote_router, vote_unmatched_is_cached)
 	nano::block_hash const hash{ 1 };
 
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1);
-	auto results = node.route_vote (vote);
+	auto results = node.vote_router.vote (vote);
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (hash));
 	ASSERT_EQ (1, node.vote_cache.find (hash).size ());
 	ASSERT_FALSE (node.vote_router.contains (hash));
@@ -144,11 +144,11 @@ TEST (vote_router, untiered_vote_not_cached)
 	nano::block_hash const hash{ 1 };
 
 	nano::keypair untiered;
-	auto results = node.route_vote (nano::test::make_vote (untiered, std::vector<nano::block_hash>{ hash }, 1));
+	auto results = node.vote_router.vote (nano::test::make_vote (untiered, std::vector<nano::block_hash>{ hash }, 1));
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (hash));
 	ASSERT_TRUE (node.vote_cache.find (hash).empty ());
 
-	node.route_vote (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1));
+	node.vote_router.vote (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1));
 	ASSERT_EQ (1, node.vote_cache.find (hash).size ());
 }
 
@@ -177,7 +177,7 @@ TEST (vote_router, non_principal_vote_never_reaches_election)
 	});
 
 	// The vote of the non-principal representative reaches neither the election nor the vote cache
-	auto results = node.route_vote (nano::test::make_vote (minor, std::vector<nano::block_hash>{ hash }, 1));
+	auto results = node.vote_router.vote (nano::test::make_vote (minor, std::vector<nano::block_hash>{ hash }, 1));
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (hash));
 	ASSERT_EQ (0, matched);
 	ASSERT_TRUE (election->votes ().empty ());
@@ -185,7 +185,7 @@ TEST (vote_router, non_principal_vote_never_reaches_election)
 	ASSERT_FALSE (node.online_reps.contains (minor.pub));
 
 	// A principal representative's vote reaches the election, which makes its representative online
-	results = node.route_vote (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1));
+	results = node.vote_router.vote (nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ hash }, 1));
 	ASSERT_EQ (nano::vote_code::vote, results.at (hash));
 	ASSERT_EQ (1, matched);
 	ASSERT_TRUE (election->votes ().contains (nano::dev::genesis_key.pub));
@@ -217,7 +217,7 @@ TEST (vote_router, vote_during_election_start)
 	ASSERT_TRUE (node.vote_router.connect (routed, voting));
 
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ routed, starting }, 1);
-	auto results = node.route_vote (vote);
+	auto results = node.vote_router.vote (vote);
 	ASSERT_EQ (nano::vote_code::vote, results.at (routed));
 	ASSERT_EQ (nano::vote_code::vote, results.at (starting));
 	ASSERT_EQ (1, matched);
@@ -261,7 +261,7 @@ TEST (vote_router, vote_during_election_start_observes_representative)
 	ASSERT_EQ (0, node.online_reps.online ());
 	ASSERT_FALSE (node.vote_router.contains (starting));
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ starting }, 1);
-	auto results = node.route_vote (vote);
+	auto results = node.vote_router.vote (vote);
 	node.vote_cache.insert_action = nullptr;
 
 	ASSERT_EQ (nano::vote_code::vote, results.at (starting));
@@ -291,7 +291,7 @@ TEST (vote_router, vote_during_election_start_already_delivered)
 	auto voting = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 0, nullptr, start_election);
 	ASSERT_TRUE (node.vote_router.connect (routed, voting));
 
-	auto results = node.route_vote (vote);
+	auto results = node.vote_router.vote (vote);
 	ASSERT_EQ (nano::vote_code::vote, results.at (routed));
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (starting));
 	ASSERT_EQ (1, started->votes ().count (nano::dev::genesis_key.pub));
@@ -310,7 +310,7 @@ TEST (vote_router, vote_repeated_hash)
 	ASSERT_TRUE (node.vote_router.connect (routed, election));
 
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ routed, unmatched, routed, unmatched }, 1);
-	auto results = node.route_vote (vote);
+	auto results = node.vote_router.vote (vote);
 	ASSERT_EQ (2, results.size ());
 	ASSERT_EQ (nano::vote_code::vote, results.at (routed));
 	ASSERT_EQ (nano::vote_code::indeterminate, results.at (unmatched));
@@ -330,7 +330,7 @@ TEST (vote_router, vote_filter)
 	ASSERT_TRUE (node.vote_router.connect (second, election));
 
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ first, second }, 1);
-	auto results = node.route_vote (vote, nano::vote_source::cache, second);
+	auto results = node.vote_router.vote (vote, nano::vote_source::cache, second);
 	ASSERT_EQ (1, results.size ());
 	ASSERT_EQ (nano::vote_code::vote, results.at (second));
 	ASSERT_THROW (results.at (first), std::out_of_range);
@@ -358,7 +358,7 @@ TEST (vote_router, vote_max_hashes)
 	}
 
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, hashes, 1);
-	auto results = node.route_vote (vote);
+	auto results = node.vote_router.vote (vote);
 	ASSERT_EQ (nano::vote::max_hashes, results.size ());
 	for (uint64_t i = 1; i <= nano::vote::max_hashes; ++i)
 	{

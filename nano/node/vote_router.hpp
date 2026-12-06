@@ -73,7 +73,7 @@ private:
 class vote_router final
 {
 public:
-	vote_router (nano::vote_cache &, nano::recently_confirmed_cache &);
+	vote_router (nano::vote_cache &, nano::recently_confirmed_cache &, nano::vote_classifier const &);
 	~vote_router ();
 
 	void start ();
@@ -106,6 +106,8 @@ public:
 	 * Only a principal representative's vote reaches elections, any other is answered per hash as unknown or late.
 	 */
 	nano::vote_results vote (nano::vote_context const &, nano::block_hash filter = { 0 });
+	/** Same for a vote without a context, its representative is classified when the vote is routed */
+	nano::vote_results vote (std::shared_ptr<nano::vote> const &, nano::vote_source = nano::vote_source::live, nano::block_hash filter = { 0 });
 
 	bool active (nano::block_hash const & hash) const;
 	std::shared_ptr<nano::election> election (nano::block_hash const & hash) const;
@@ -124,6 +126,7 @@ public: // Events
 private: // Dependencies
 	nano::vote_cache & vote_cache;
 	nano::recently_confirmed_cache & recently_confirmed;
+	nano::vote_classifier const & vote_classifier;
 
 private:
 	void run ();

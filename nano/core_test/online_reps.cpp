@@ -109,13 +109,13 @@ TEST (online_reps, vote_observed_per_election)
 
 	// A vote no election holds says nothing about its representative
 	auto unmatched = nano::test::make_vote (nano::dev::genesis_key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } }, 1024 * 1024);
-	node.route_vote (unmatched);
+	node.vote_router.vote (unmatched);
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_new));
 	ASSERT_EQ (0, node.online_reps.online ());
 
 	// One vote for all three blocks: the first election to record it adds the representative, the other two refresh it
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, hashes, 2 * 1024 * 1024);
-	auto const results = node.route_vote (vote);
+	auto const results = node.vote_router.vote (vote);
 	ASSERT_EQ (3, results.size ());
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_new));
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::online_reps, nano::stat::detail::rep_update));
@@ -522,7 +522,7 @@ TEST (online_reps, election_vote_stays_online)
 
 	// The vote reaches the election and marks its representative as online
 	auto vote = nano::test::make_vote (nano::dev::genesis_key, blocks, /* timestamp */ 1024 * 1024);
-	node.route_vote (vote);
+	node.vote_router.vote (vote);
 	auto const online = node.online_reps.online ();
 	ASSERT_GT (online, 0);
 

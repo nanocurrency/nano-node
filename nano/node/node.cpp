@@ -60,6 +60,7 @@
 #include <nano/node/transport/tcp_listener.hpp>
 #include <nano/node/unchecked_map.hpp>
 #include <nano/node/vote_cache.hpp>
+#include <nano/node/vote_classifier.hpp>
 #include <nano/node/vote_context.hpp>
 #include <nano/node/vote_generator.hpp>
 #include <nano/node/vote_processor.hpp>
@@ -203,11 +204,13 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	vote_uniquer{ *vote_uniquer_impl },
 	vote_cache_impl{ std::make_unique<nano::vote_cache> (config.vote_cache, stats) },
 	vote_cache{ *vote_cache_impl },
-	vote_router_impl{ std::make_unique<nano::vote_router> (vote_cache, active.recently_confirmed) },
+	vote_classifier_impl{ std::make_unique<nano::vote_classifier> (ledger, online_reps, flags) },
+	vote_classifier{ *vote_classifier_impl },
+	vote_router_impl{ std::make_unique<nano::vote_router> (vote_cache, active.recently_confirmed, vote_classifier) },
 	vote_router{ *vote_router_impl },
-	vote_processor_impl{ std::make_unique<nano::vote_processor> (config.vote_processor, vote_router, observers, stats, flags, logger, online_reps, rep_crawler, ledger) },
+	vote_processor_impl{ std::make_unique<nano::vote_processor> (config.vote_processor, vote_router, vote_classifier, observers, stats, logger) },
 	vote_processor{ *vote_processor_impl },
-	vote_cache_processor_impl{ std::make_unique<nano::vote_cache_processor> (config.vote_cache_processor, vote_router, vote_cache, vote_processor, stats, logger) },
+	vote_cache_processor_impl{ std::make_unique<nano::vote_cache_processor> (config.vote_cache_processor, vote_router, vote_cache, stats, logger) },
 	vote_cache_processor{ *vote_cache_processor_impl },
 	voting_policy_impl{ std::make_unique<nano::voting_policy> (ledger) },
 	voting_policy{ *voting_policy_impl },
@@ -493,16 +496,6 @@ void nano::node::process_active (std::shared_ptr<nano::block> const & incoming)
 void nano::node::process_active (std::shared_ptr<nano::vote> const & vote)
 {
 	vote_processor.vote (vote, loopback_channel, nano::vote_source::live);
-}
-
-nano::vote_results nano::node::route_vote (std::shared_ptr<nano::vote> const & vote)
-{
-	return route_vote (vote, nano::vote_source::live);
-}
-
-nano::vote_results nano::node::route_vote (std::shared_ptr<nano::vote> const & vote, nano::vote_source source, nano::block_hash filter)
-{
-	return vote_router.vote (vote_processor.context (vote, nullptr, source), filter);
 }
 
 [[nodiscard]] nano::block_status nano::node::process (secure::write_transaction const & transaction, std::shared_ptr<nano::block> block)

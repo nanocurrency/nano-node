@@ -114,6 +114,7 @@ add_executable(
   utility.cpp
   vote.cpp
   vote_cache.cpp
+  vote_classifier.cpp
   vote_generator.cpp
   voting_policy.cpp
   vote_processor.cpp

@@ -37,7 +37,7 @@ public:
 class vote_processor final
 {
 public:
-	vote_processor (vote_processor_config const &, nano::vote_router &, nano::node_observers &, nano::stats &, nano::node_flags &, nano::logger &, nano::online_reps &, nano::rep_crawler &, nano::ledger &);
+	vote_processor (vote_processor_config const &, nano::vote_router &, nano::vote_classifier const &, nano::node_observers &, nano::stats &, nano::logger &);
 	~vote_processor ();
 
 	void start ();
@@ -47,9 +47,6 @@ public:
 	bool vote (std::shared_ptr<nano::vote> const &, std::shared_ptr<nano::transport::channel> const &, nano::vote_source = nano::vote_source::live);
 	nano::vote_code vote_blocking (std::shared_ptr<nano::vote> const &, std::shared_ptr<nano::transport::channel> const &, nano::vote_source = nano::vote_source::live);
 	nano::vote_code vote_blocking (nano::vote_context const &);
-
-	/** Looks up a vote's context: its representative's weight, and its tier and principal status against the trended online stake */
-	nano::vote_context context (std::shared_ptr<nano::vote> const &, std::shared_ptr<nano::transport::channel> const &, nano::vote_source = nano::vote_source::live) const;
 
 	/** Queue hash for vote cache lookup and processing. */
 	void trigger (nano::block_hash const & hash);
@@ -64,13 +61,10 @@ public:
 private: // Dependencies
 	vote_processor_config const & config;
 	nano::vote_router & vote_router;
+	nano::vote_classifier const & vote_classifier;
 	nano::node_observers & observers;
 	nano::stats & stats;
-	nano::node_flags & flags;
 	nano::logger & logger;
-	nano::online_reps & online_reps;
-	nano::rep_crawler & rep_crawler;
-	nano::ledger & ledger;
 
 private:
 	void run ();
@@ -100,7 +94,7 @@ public:
 class vote_cache_processor final
 {
 public:
-	vote_cache_processor (vote_cache_processor_config const &, nano::vote_router &, nano::vote_cache &, nano::vote_processor &, nano::stats &, nano::logger &);
+	vote_cache_processor (vote_cache_processor_config const &, nano::vote_router &, nano::vote_cache &, nano::stats &, nano::logger &);
 	~vote_cache_processor ();
 
 	void start ();
@@ -122,7 +116,6 @@ private: // Dependencies
 	vote_cache_processor_config const & config;
 	nano::vote_router & vote_router;
 	nano::vote_cache & vote_cache;
-	nano::vote_processor & vote_processor;
 	nano::stats & stats;
 	nano::logger & logger;
 

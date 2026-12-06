@@ -3,6 +3,7 @@
 #include <nano/node/active_elections.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/vote_cache.hpp>
+#include <nano/node/vote_classifier.hpp>
 #include <nano/node/vote_context.hpp>
 #include <nano/node/vote_router.hpp>
 #include <nano/secure/vote.hpp>
@@ -62,9 +63,10 @@ bool nano::vote_results::empty () const
  * vote_router
  */
 
-nano::vote_router::vote_router (nano::vote_cache & vote_cache_a, nano::recently_confirmed_cache & recently_confirmed_a) :
+nano::vote_router::vote_router (nano::vote_cache & vote_cache_a, nano::recently_confirmed_cache & recently_confirmed_a, nano::vote_classifier const & vote_classifier_a) :
 	vote_cache{ vote_cache_a },
-	recently_confirmed{ recently_confirmed_a }
+	recently_confirmed{ recently_confirmed_a },
+	vote_classifier{ vote_classifier_a }
 {
 }
 
@@ -273,6 +275,11 @@ nano::vote_results nano::vote_router::vote (nano::vote_context const & context, 
 	vote_processed.notify (context, results);
 
 	return results;
+}
+
+nano::vote_results nano::vote_router::vote (std::shared_ptr<nano::vote> const & vote, nano::vote_source source, nano::block_hash filter)
+{
+	return this->vote (vote_classifier.classify (vote, source), filter);
 }
 
 bool nano::vote_router::active (nano::block_hash const & hash) const
