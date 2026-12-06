@@ -14,7 +14,9 @@
 #include <nano/messages/message_header.hpp>
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/messages/telemetry.hpp>
+#include <nano/messages/vote_publish.hpp>
 #include <nano/messages/vote_relay.hpp>
+#include <nano/messages/vote_request.hpp>
 
 #include <boost/endian/conversion.hpp>
 
@@ -196,6 +198,21 @@ void message_header::confirm_set_v2 (bool value)
 	flag_set (confirm_v2_flag, value);
 }
 
+nano::vote_version message_header::vote_version () const
+{
+	debug_assert (type == message_type::confirm_ack || type == message_type::confirm_req);
+	return static_cast<nano::vote_version> (((extensions & vote_version_mask) >> 8).to_ullong ());
+}
+
+void message_header::vote_version_set (nano::vote_version version)
+{
+	debug_assert (type == message_type::confirm_ack || type == message_type::confirm_req);
+	auto const value = static_cast<uint8_t> (version);
+	debug_assert (value <= 0xf); // Four bits
+	extensions &= ~vote_version_mask;
+	extensions |= (extensions_bitset_t{ value } << 8) & vote_version_mask;
+}
+
 std::size_t message_header::payload_length_bytes () const
 {
 	switch (type)
@@ -258,6 +275,18 @@ std::size_t message_header::payload_length_bytes () const
 		{
 			return vote_relay_ack::size (*this);
 		}
+		case message_type::vote_req:
+		{
+			return vote_req::size (*this);
+		}
+		case message_type::vote_ack:
+		{
+			return vote_ack::size (*this);
+		}
+		case message_type::vote_publish:
+		{
+			return vote_publish::size (*this);
+		}
 		case message_type::invalid:
 		case message_type::not_a_type:
 			break;
@@ -286,6 +315,9 @@ bool message_header::is_valid_message_type () const
 		case message_type::asc_pull_ack:
 		case message_type::vote_relay_req:
 		case message_type::vote_relay_ack:
+		case message_type::vote_req:
+		case message_type::vote_ack:
+		case message_type::vote_publish:
 		{
 			return true;
 		}

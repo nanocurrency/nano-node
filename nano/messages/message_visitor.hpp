@@ -10,7 +10,9 @@
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/messages/publish.hpp>
 #include <nano/messages/telemetry.hpp>
+#include <nano/messages/vote_publish.hpp>
 #include <nano/messages/vote_relay.hpp>
+#include <nano/messages/vote_request.hpp>
 
 namespace nano::messages
 {
@@ -76,6 +78,18 @@ public:
 		default_handler (message);
 	}
 	virtual void vote_relay_ack (vote_relay_ack const & message)
+	{
+		default_handler (message);
+	}
+	virtual void vote_req (vote_req const & message)
+	{
+		default_handler (message);
+	}
+	virtual void vote_ack (vote_ack const & message)
+	{
+		default_handler (message);
+	}
+	virtual void vote_publish (vote_publish const & message)
 	{
 		default_handler (message);
 	}

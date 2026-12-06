@@ -75,6 +75,7 @@ add_executable(
   online_reps.cpp
   optimistic_scheduler.cpp
   processing_queue.cpp
+  qualified_hash.cpp
   random.cpp
   random_pool.cpp
   rate_limiting.cpp

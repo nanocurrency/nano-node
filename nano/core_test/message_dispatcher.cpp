@@ -3,8 +3,12 @@
 #include <nano/messages/asc_pull.hpp>
 #include <nano/messages/confirm.hpp>
 #include <nano/messages/telemetry.hpp>
+#include <nano/messages/vote_publish.hpp>
+#include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/transport/message_filter.hpp>
+#include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_replier.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/vote.hpp>
@@ -12,6 +16,8 @@
 #include <nano/test_common/testutil.hpp>
 
 #include <gtest/gtest.h>
+
+#include <span>
 
 /*
  * A confirmation request the vote replier refuses is dropped and counted by its message type, next to the replier's own overfill.
@@ -224,4 +230,110 @@ TEST (message_dispatcher, confirm_ack_zero_account)
 	node.inbound (zero, channel);
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::confirm_ack_zero_account, nano::stat::dir::in));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_processor, nano::stat::detail::process));
+}
+
+/*
+ * A vote_publish hands its vote to the vote processor: one sent by the representative's node as a live vote, a rebroadcast one as a rebroadcast, which keeps the rep crawler from taking the peer for the representative
+ */
+TEST (message_dispatcher, vote_publish_source)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	auto channel = nano::test::fake_channel (node);
+
+	// A vote from the representative's node
+	nano::messages::vote_publish const live{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }, /* timestamp */ nano::vote::timestamp_min) };
+	node.inbound (live, channel);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_processor_source, nano::stat::detail::live));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_processor_source, nano::stat::detail::rebroadcast));
+
+	// Another vote a peer passes on
+	auto const rebroadcast = nano::messages::vote_publish::rebroadcast (nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }, /* timestamp */ 2 * nano::vote::timestamp_min));
+	node.inbound (rebroadcast, channel);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_processor_source, nano::stat::detail::live));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_processor_source, nano::stat::detail::rebroadcast));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+}
+
+/*
+ * A vote in the zero account's name is dropped from a vote_publish as from a confirm_ack, even when its keyless signature verifies, under a reason of its own
+ */
+TEST (message_dispatcher, vote_publish_zero_account)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	auto channel = nano::test::fake_channel (node);
+	auto const keyless = nano::test::keyless_signature ();
+	std::vector<nano::block_hash> const hashes{ nano::dev::genesis->hash () };
+
+	// Votes in the zero account's name, varied by timestamp until the keyless signature verifies for one
+	std::shared_ptr<nano::vote> forged;
+	for (uint64_t step = 1; step <= 64 && forged == nullptr; ++step)
+	{
+		auto candidate = std::make_shared<nano::vote> (nano::account{ 0 }, nano::keypair{}.prv, step * nano::vote::timestamp_min, /* duration */ 0, hashes);
+		candidate->signature = keyless; // In place of the one the constructor made with a throwaway key
+		if (!candidate->validate ())
+		{
+			forged = candidate;
+		}
+	}
+	ASSERT_NE (nullptr, forged);
+
+	// The signature passes, so the dispatcher's drop alone keeps the vote from the vote processor
+	nano::messages::vote_publish const zero{ nano::dev::network_params.network, forged };
+	node.inbound (zero, channel);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish_zero_account, nano::stat::dir::in));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_processor, nano::stat::detail::process));
+}
+
+/*
+ * A peering-only node does no vote processing, so it drops a vote_publish under its message type
+ */
+TEST (message_dispatcher, vote_publish_peering_only)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.peering_only = true;
+	auto & node = *system.add_node (flags);
+	auto channel = nano::test::fake_channel (node);
+
+	nano::messages::vote_publish const message{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
+	node.inbound (message, channel);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::vote_processor, nano::stat::detail::process));
+}
+
+/*
+ * A vote the full vote processor refuses is dropped under its message type and leaves the duplicate filter under the digest its vote_publish carries, so a resend gets another chance
+ */
+TEST (message_dispatcher, vote_publish_refused)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.vote_processor->enable = false; // Do not drain queued votes
+	config.vote_processor->max_non_pr_queue = 1;
+	config.vote_processor->max_pr_queue = 1;
+	auto & node = *system.add_node (config);
+	auto channel = nano::test::fake_channel (node);
+
+	// Delivers the vote as if it had come through the filter, returning the digest it went in under
+	auto deliver = [&] (uint64_t timestamp) {
+		nano::messages::vote_publish message{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }, timestamp) };
+		auto const bytes = message.to_bytes ();
+		message.digest = node.network.filter.hash (message.header, std::span<uint8_t const> (*bytes).subspan (nano::messages::message_header::size));
+		EXPECT_TRUE (node.network.filter.insert (message.digest));
+		node.inbound (message, channel);
+		return message.digest;
+	};
+
+	// The first vote fills the queue of one and stays in the filter
+	auto const first = deliver (/* timestamp */ 1);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_processor, nano::stat::detail::process));
+	ASSERT_TRUE (node.network.filter.contains (first));
+
+	// The second is refused, counted as dropped and cleared from the filter
+	auto const second = deliver (/* timestamp */ 2);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	ASSERT_FALSE (node.network.filter.contains (second));
+	ASSERT_TRUE (node.network.filter.contains (first));
 }
