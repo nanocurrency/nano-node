@@ -5,6 +5,7 @@
 
 #include <filesystem>
 #include <initializer_list>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -27,31 +28,60 @@ struct env_override
 	std::string value;
 };
 
+/** An environment override as it ended up in a config document */
+struct applied_env_override
+{
+	nano::env_override source;
+	std::optional<std::string> file_value; // The file's value it replaced, if the file set one
+	bool overridden{ false }; // A command line override set the same key, so the environment value is not used
+};
+
 /** Returns an override for each binding whose environment variable is set */
 std::vector<nano::env_override> read_env_overrides (std::initializer_list<nano::env_binding> bindings);
 
 /**
- * Reads the configuration file `filename` from `data_path` into `toml`, then applies `env_overrides` and `overrides` on top of it.
- * Overrides are `key=value` entries; they take precedence over the environment, which takes precedence over the file.
+ * Reads the configuration file `filename` from `data_path` into `toml` and applies `overrides` on top of it.
+ * Overrides are `key=value` entries and take precedence over the file.
  * A missing file is not an error and is never created; the result then holds only the overrides.
- * Reports on stderr whether the file was found and what became of each environment override.
+ * Reports on stderr whether the file was found.
  * A returned error names `filename` in its message.
  */
-nano::error read_config_file (nano::tomlconfig & toml, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides = {}, std::vector<nano::env_override> const & env_overrides = {});
+nano::error read_config_file (nano::tomlconfig & toml, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides = {});
+
+/**
+ * As above, with `env_overrides` applied between the file and `overrides`, so the command line takes precedence over the environment and the environment over the file.
+ * `applied` receives what became of each environment override, for reporting once the config is known to be valid.
+ */
+nano::error read_config_file (nano::tomlconfig & toml, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides, std::vector<nano::env_override> const & env_overrides, std::vector<nano::applied_env_override> & applied);
+
+/** Reports on stderr which environment overrides a config uses and which a command line override replaced */
+void report_env_overrides (std::vector<nano::applied_env_override> const & applied, std::string_view filename);
+
+/** Adds the environment overrides in effect to the message of a failed \p error, since the rejected value may be one of theirs */
+nano::error name_env_overrides (nano::error error, std::vector<nano::applied_env_override> const & applied);
 
 /** Prefixes the message of a failed \p error with \p filename, so that the report names the file it is about */
 nano::error prefix_config_error (nano::error error, std::string_view filename);
 
-/** Reads the configuration file as above and deserializes it into `config`, which keeps its current values for every key the file does not mention */
+/**
+ * Reads the configuration file as above and deserializes it into `config`, which keeps its current values for every key the file does not mention.
+ * Environment overrides are reported only when deserialization succeeds; otherwise the returned error names those in effect.
+ */
 template <typename T>
 nano::error read_config_file (T & config, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides = {}, std::vector<nano::env_override> const & env_overrides = {})
 {
 	nano::tomlconfig toml;
-	if (auto error = read_config_file (toml, filename, data_path, overrides, env_overrides))
+	std::vector<nano::applied_env_override> applied;
+	if (auto error = read_config_file (toml, filename, data_path, overrides, env_overrides, applied))
 	{
 		return error;
 	}
-	return prefix_config_error (config.deserialize_toml (toml), filename);
+	if (auto error = config.deserialize_toml (toml))
+	{
+		return prefix_config_error (name_env_overrides (error, applied), filename);
+	}
+	report_env_overrides (applied, filename);
+	return {};
 }
 
 /**

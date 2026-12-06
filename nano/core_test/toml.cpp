@@ -880,6 +880,7 @@ TEST (toml_config, daemon_read_config)
 	std::filesystem::create_directories (path);
 	nano::daemon_config config;
 	std::vector<std::string> invalid_overrides1{ "node.max_work_generate_multiplier=0" };
+	// Environment overrides such as NANO_BACKEND, if set, are named after the message
 	std::string expected_message1{ "config-node.toml: max_work_generate_multiplier must be greater than or equal to 1" };
 
 	std::vector<std::string> invalid_overrides2{ "node.websocket.enable=true", "node.foo" };
@@ -891,7 +892,7 @@ TEST (toml_config, daemon_read_config)
 	{
 		auto error = nano::read_node_config_toml (path, config, invalid_overrides1);
 		ASSERT_TRUE (error);
-		ASSERT_EQ (error.get_message (), expected_message1);
+		ASSERT_EQ (error.get_message ().find (expected_message1), 0) << error.get_message ();
 	}
 	{
 		auto error = nano::read_node_config_toml (path, config, invalid_overrides2);
@@ -910,7 +911,7 @@ TEST (toml_config, daemon_read_config)
 	{
 		auto error = nano::read_node_config_toml (path, config_from_file, invalid_overrides1);
 		ASSERT_TRUE (error);
-		ASSERT_EQ (error.get_message (), expected_message1);
+		ASSERT_EQ (error.get_message ().find (expected_message1), 0) << error.get_message ();
 	}
 	{
 		auto error = nano::read_node_config_toml (path, config_from_file, invalid_overrides2);

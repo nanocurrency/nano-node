@@ -3,7 +3,9 @@
 #include <nano/lib/files.hpp>
 #include <nano/lib/utility.hpp>
 
+#include <algorithm>
 #include <iostream>
+#include <iterator>
 #include <map>
 
 #include <fmt/format.h>
@@ -35,7 +37,7 @@ std::string quote (std::string const & text)
 }
 
 /** An environment override written into the document */
-struct applied_env_override
+struct written_env_override
 {
 	nano::env_override source;
 	std::shared_ptr<cpptoml::base> value; // The value as written, which a command line override of the key replaces
@@ -53,9 +55,9 @@ std::optional<std::string> find_value (nano::tomlconfig & toml, std::string cons
 }
 
 /** Writes each environment override into the document, the last one winning for a key given more than once */
-std::map<std::string, applied_env_override> apply_env_overrides (nano::tomlconfig & toml, std::vector<nano::env_override> const & env_overrides)
+std::map<std::string, written_env_override> write_env_overrides (nano::tomlconfig & toml, std::vector<nano::env_override> const & env_overrides)
 {
-	std::map<std::string, applied_env_override> result;
+	std::map<std::string, written_env_override> result;
 	for (auto const & item : env_overrides)
 	{
 		// A repeated key keeps the file's value found for its first occurrence
@@ -67,32 +69,22 @@ std::map<std::string, applied_env_override> apply_env_overrides (nano::tomlconfi
 			break; // The error stays on the document and fails the read
 		}
 
-		result.insert_or_assign (item.key, applied_env_override{ item, toml.get_tree ()->get_qualified (item.key), file_value });
+		result.insert_or_assign (item.key, written_env_override{ item, toml.get_tree ()->get_qualified (item.key), file_value });
 	}
 	return result;
 }
 
-/** Tells for each environment override whether it set its key or a command line override took precedence */
-void report_env_overrides (nano::tomlconfig & toml, std::map<std::string, applied_env_override> const & applied, std::string_view filename)
+/** Tells for each written environment override whether it is still in the document or a command line override replaced it */
+std::vector<nano::applied_env_override> check_env_overrides (nano::tomlconfig & toml, std::map<std::string, written_env_override> const & written)
 {
 	auto tree = toml.get_tree ();
-	for (auto const & [key, entry] : applied)
+	std::vector<nano::applied_env_override> result;
+	for (auto const & [key, entry] : written)
 	{
-		auto const & [source, value, file_value] = entry;
-		bool const overridden = !tree->contains_qualified (key) || tree->get_qualified (key) != value;
-		if (overridden)
-		{
-			std::cerr << "Ignoring " << source.variable << " environment variable for " << key << ", a command line override sets it" << std::endl;
-		}
-		else if (file_value)
-		{
-			std::cerr << "Using " << source.variable << " environment variable for " << key << ": " << source.value << ", instead of " << *file_value << " from " << filename << std::endl;
-		}
-		else
-		{
-			std::cerr << "Using " << source.variable << " environment variable for " << key << ": " << source.value << std::endl;
-		}
+		bool const overridden = !tree->contains_qualified (key) || tree->get_qualified (key) != entry.value;
+		result.push_back ({ entry.source, entry.file_value, overridden });
 	}
+	return result;
 }
 }
 
@@ -109,8 +101,14 @@ std::vector<nano::env_override> nano::read_env_overrides (std::initializer_list<
 	return result;
 }
 
+nano::error nano::read_config_file (nano::tomlconfig & toml, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides)
+{
+	std::vector<nano::applied_env_override> applied;
+	return read_config_file (toml, filename, data_path, overrides, {}, applied);
+}
+
 // Using std::cerr here, since logging may not be initialized yet
-nano::error nano::read_config_file (nano::tomlconfig & toml, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides, std::vector<nano::env_override> const & env_overrides)
+nano::error nano::read_config_file (nano::tomlconfig & toml, std::string_view filename, std::filesystem::path const & data_path, std::vector<std::string> const & overrides, std::vector<nano::env_override> const & env_overrides, std::vector<nano::applied_env_override> & applied)
 {
 	auto const path = data_path / filename;
 	auto file = nano::open_file (path);
@@ -133,15 +131,45 @@ nano::error nano::read_config_file (nano::tomlconfig & toml, std::string_view fi
 		return prefix_config_error (file.error (), filename);
 	}
 
-	auto const applied = apply_env_overrides (toml, env_overrides);
+	auto const written = write_env_overrides (toml, env_overrides);
 	if (auto error = toml.apply_overrides (overrides))
 	{
 		return prefix_config_error (error, filename);
 	}
-
-	// Reported only now that no later layer can change the values
-	report_env_overrides (toml, applied, filename);
+	applied = check_env_overrides (toml, written);
 	return {};
+}
+
+// Using std::cerr here, since logging may not be initialized yet
+void nano::report_env_overrides (std::vector<nano::applied_env_override> const & applied, std::string_view filename)
+{
+	for (auto const & [source, file_value, overridden] : applied)
+	{
+		if (overridden)
+		{
+			std::cerr << "Ignoring " << source.variable << " environment variable for " << source.key << ", a command line override sets it" << std::endl;
+		}
+		else if (file_value)
+		{
+			std::cerr << "Using " << source.variable << " environment variable for " << source.key << ": " << source.value << ", instead of " << *file_value << " from " << filename << std::endl;
+		}
+		else
+		{
+			std::cerr << "Using " << source.variable << " environment variable for " << source.key << ": " << source.value << std::endl;
+		}
+	}
+}
+
+nano::error nano::name_env_overrides (nano::error error, std::vector<nano::applied_env_override> const & applied)
+{
+	std::vector<nano::applied_env_override> in_effect;
+	std::copy_if (applied.begin (), applied.end (), std::back_inserter (in_effect), [] (auto const & item) { return !item.overridden; });
+	if (error && !in_effect.empty ())
+	{
+		auto const names = nano::util::join (in_effect, ", ", [] (auto const & item) { return item.source.variable + " for " + item.source.key; });
+		error.set_message (error.get_message () + " (environment overrides in effect: " + names + ")");
+	}
+	return error;
 }
 
 nano::error nano::prefix_config_error (nano::error error, std::string_view filename)
