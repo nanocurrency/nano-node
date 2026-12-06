@@ -102,7 +102,7 @@ std::optional<nano::vote_permit> nano::voting_policy::reply_final (nano::secure:
 	return std::nullopt;
 }
 
-std::vector<std::shared_ptr<nano::vote>> nano::voting_policy::sign (nano::vote_type type, std::vector<nano::vote_permit> const & permits, vote_signer_t const & signer, nano::millis_t timestamp) const
+std::vector<std::shared_ptr<nano::vote>> nano::voting_policy::sign (nano::vote_type type, nano::vote_version version, std::vector<nano::vote_permit> const & permits, vote_signer_t const & signer, nano::millis_t timestamp) const
 {
 	if (permits.empty ())
 	{
@@ -111,10 +111,10 @@ std::vector<std::shared_ptr<nano::vote>> nano::voting_policy::sign (nano::vote_t
 
 	release_assert (std::all_of (permits.begin (), permits.end (), [type] (auto const & p) { return p.type () == type; }), "vote permit type mismatch");
 
-	std::deque<nano::block_hash> hashes;
+	std::deque<nano::qualified_hash> hashes;
 	for (auto const & permit : permits)
 	{
-		hashes.push_back (permit.hash ());
+		hashes.push_back ({ permit.hash (), permit.qualified_root () });
 	}
 
 	auto const batches = nano::vote::batch_hashes (hashes);
@@ -126,7 +126,7 @@ std::vector<std::shared_ptr<nano::vote>> nano::voting_policy::sign (nano::vote_t
 	signer ([&] (nano::public_key const & pub, nano::raw_key const & prv) {
 		for (auto const & batch : batches)
 		{
-			votes.emplace_back (std::make_shared<nano::vote> (pub, prv, effective_timestamp, effective_duration, batch));
+			votes.emplace_back (std::make_shared<nano::vote> (pub, prv, effective_timestamp, effective_duration, batch, version));
 		}
 	});
 	return votes;

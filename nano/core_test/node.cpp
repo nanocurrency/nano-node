@@ -1109,7 +1109,7 @@ TEST (node, fork_no_vote_quorum)
 				 .build ();
 	auto key3_result = system.wallet (1)->fetch_prv (key1);
 	ASSERT_TRUE (key3_result);
-	auto vote = std::make_shared<nano::vote> (key1, key3_result.value (), 0, 0, std::vector<nano::block_hash>{ send2->hash () });
+	auto vote = std::make_shared<nano::vote> (key1, key3_result.value (), 0, 0, nano::test::unrooted ({ send2->hash () }));
 	nano::messages::confirm_ack confirm{ nano::dev::network_params.network, vote };
 	auto channel = node2.network.find_node_id (node3.get_node_id ());
 	ASSERT_NE (nullptr, channel);
@@ -1219,7 +1219,7 @@ TEST (node, DISABLED_fork_stale)
 	auto & node2 (*system2.nodes[0]);
 
 	auto channel = nano::test::establish_tcp (system1, node2, node1.network.endpoint ());
-	auto vote = std::make_shared<nano::vote> (nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, 0, 0, std::vector<nano::block_hash> ());
+	auto vote = std::make_shared<nano::vote> (nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, 0, 0, std::vector<nano::qualified_hash>{});
 	ASSERT_TRUE (node2.rep_crawler.process (vote, channel));
 	nano::keypair key1;
 	nano::keypair key2;

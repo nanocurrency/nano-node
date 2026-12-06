@@ -29,6 +29,7 @@ public:
 	void publish (nano::messages::publish const & message) override;
 	void confirm_req (nano::messages::confirm_req const & message) override;
 	void confirm_ack (nano::messages::confirm_ack const & message) override;
+	void vote_publish (nano::messages::vote_publish const & message) override;
 	void telemetry_ack (nano::messages::telemetry_ack const & message) override;
 	void asc_pull_req (nano::messages::asc_pull_req const & message) override;
 	void asc_pull_ack (nano::messages::asc_pull_ack const & message) override;
@@ -95,7 +96,7 @@ void dispatch_visitor::confirm_req (nano::messages::confirm_req const & message)
 		return;
 	}
 
-	if (!node.vote_replier.request (message.roots_hashes, channel))
+	if (!node.vote_replier.request (message.roots_hashes, channel, message.header.vote_version ()))
 	{
 		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::confirm_req, nano::stat::dir::in);
 	}
@@ -125,6 +126,33 @@ void dispatch_visitor::confirm_ack (nano::messages::confirm_ack const & message)
 		// Refused, so the vote leaves the duplicate filter for a resend to get another chance
 		node.network.filter.erase (message.digest);
 		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::confirm_ack, nano::stat::dir::in);
+	}
+}
+
+void dispatch_visitor::vote_publish (nano::messages::vote_publish const & message)
+{
+	// A peering-only node keeps no ledger and does no vote processing
+	if (node.flags.peering_only)
+	{
+		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in);
+		return;
+	}
+
+	// Nobody holds the zero account, so a vote in its name is dropped
+	if (message.vote->account.is_zero ())
+	{
+		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::vote_publish_zero_account, nano::stat::dir::in);
+		return;
+	}
+
+	debug_assert (message.digest != 0 || channel->get_type () != nano::transport::transport_type::tcp || !node.network.filter.deduplicates (message.type ())); // A deduplicated message from the network carries its digest
+
+	auto const source = message.rebroadcasted () ? nano::vote_source::rebroadcast : nano::vote_source::live;
+	if (!node.vote_processor.vote (message.vote, channel, source))
+	{
+		// Refused, so the vote leaves the duplicate filter for a resend to get another chance
+		node.network.filter.erase (message.digest);
+		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in);
 	}
 }
 

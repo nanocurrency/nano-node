@@ -370,6 +370,14 @@ namespace test
 	 */
 	std::shared_ptr<nano::vote> make_final_vote (nano::keypair key, std::vector<nano::block_hash> hashes);
 	/*
+	 * Names each hash with a zero qualified root, as a version 1 vote holds it
+	 */
+	std::vector<nano::qualified_hash> unrooted (std::vector<nano::block_hash> const & hashes);
+	/*
+	 * The block hashes a vote covers, without their roots
+	 */
+	std::vector<nano::block_hash> hashes_of (nano::vote const &);
+	/*
 	 * Converts list of blocks to list of hashes
 	 */
 	std::vector<nano::block_hash> blocks_to_hashes (std::vector<std::shared_ptr<nano::block>> blocks);

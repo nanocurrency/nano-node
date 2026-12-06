@@ -32,7 +32,11 @@ add_library(
   telemetry.hpp
   telemetry.cpp
   uniquers.hpp
+  vote_publish.hpp
+  vote_publish.cpp
   vote_relay.hpp
-  vote_relay.cpp)
+  vote_relay.cpp
+  vote_request.hpp
+  vote_request.cpp)
 
 target_link_libraries(nano_messages nano_lib secure Boost::endian)

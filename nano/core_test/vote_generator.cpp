@@ -746,7 +746,7 @@ TEST (vote_generator, basic_broadcast)
 	auto locked = votes.lock ();
 	ASSERT_EQ (nano::dev::genesis_key.pub, locked->at (0)->account);
 	ASSERT_EQ (1, locked->at (0)->hashes.size ());
-	ASSERT_EQ (block->hash (), locked->at (0)->hashes[0]);
+	ASSERT_EQ (block->hash (), locked->at (0)->hashes[0].hash);
 	ASSERT_FALSE (locked->at (0)->is_final ());
 }
 
@@ -792,7 +792,7 @@ TEST (vote_generator, multiple_representatives)
 		std::set<nano::account> signers;
 		for (auto const & vote : locked.get ())
 		{
-			if (std::find (vote->hashes.begin (), vote->hashes.end (), block->hash ()) != vote->hashes.end ())
+			if (std::ranges::find (vote->hashes, block->hash (), &nano::qualified_hash::hash) != vote->hashes.end ())
 			{
 				signers.insert (vote->account);
 			}
@@ -840,7 +840,7 @@ TEST (vote_generator, final_vote_record_visible_at_broadcast)
 		{
 			// Capture visibility at observation time without waiting for the record to appear
 			auto transaction = node.ledger.tx_begin_read ();
-			for (auto const & hash : vote->hashes)
+			for (auto const & hash : nano::test::hashes_of (*vote))
 			{
 				if (auto it = roots.find (hash); it != roots.end ())
 				{
@@ -902,7 +902,7 @@ TEST (vote_generator, normal_upgraded_to_final)
 	// The upgraded vote should also be final
 	auto locked = votes.lock ();
 	ASSERT_TRUE (locked->at (1)->is_final ());
-	ASSERT_EQ (block->hash (), locked->at (1)->hashes[0]);
+	ASSERT_EQ (block->hash (), locked->at (1)->hashes[0].hash);
 	ASSERT_EQ (nano::dev::genesis_key.pub, locked->at (1)->account);
 }
 
@@ -935,12 +935,12 @@ TEST (vote_generator, block_missing_skipped)
 
 	auto locked = votes.lock ();
 	ASSERT_EQ (1, locked->at (0)->hashes.size ());
-	ASSERT_EQ (block->hash (), locked->at (0)->hashes[0]);
+	ASSERT_EQ (block->hash (), locked->at (0)->hashes[0].hash);
 
 	// The fake hash should never appear in any vote
 	for (auto const & vote : locked.get ())
 	{
-		for (auto const & hash : vote->hashes)
+		for (auto const & hash : nano::test::hashes_of (*vote))
 		{
 			ASSERT_NE (fake_hash, hash);
 		}
@@ -969,7 +969,7 @@ TEST (vote_generator, normal_broadcast_waits_for_capacity)
 	nano::test::shared_flag received;
 	peer.observers.vote.add ([received, hash = block->hash ()] (nano::vote_context const & context, nano::vote_code) {
 		auto const & vote = context.vote;
-		if (!vote->is_final () && std::ranges::find (vote->hashes, hash) != vote->hashes.end ())
+		if (!vote->is_final () && std::ranges::find (vote->hashes, hash, &nano::qualified_hash::hash) != vote->hashes.end ())
 		{
 			received.set ();
 		}
@@ -1011,7 +1011,7 @@ TEST (vote_generator, final_broadcast_waits_for_capacity)
 	nano::test::shared_flag received;
 	peer.observers.vote.add ([received, hash = block->hash ()] (nano::vote_context const & context, nano::vote_code) {
 		auto const & vote = context.vote;
-		if (vote->is_final () && std::ranges::find (vote->hashes, hash) != vote->hashes.end ())
+		if (vote->is_final () && std::ranges::find (vote->hashes, hash, &nano::qualified_hash::hash) != vote->hashes.end ())
 		{
 			received.set ();
 		}
