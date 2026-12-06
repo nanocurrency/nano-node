@@ -5,6 +5,7 @@
 #include <nano/lib/tomlconfig.hpp>
 #include <nano/messages/asc_pull.hpp>
 #include <nano/node/backlog_scan.hpp>
+#include <nano/node/block_processor.hpp>
 #include <nano/node/bootstrap/bootstrap_config.hpp>
 #include <nano/node/bootstrap/bootstrap_server.hpp>
 #include <nano/node/bootstrap/bootstrap_service.hpp>
@@ -15,9 +16,11 @@
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/optimistic.hpp>
 #include <nano/node/scheduler/priority.hpp>
+#include <nano/node/unchecked_map.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/random.hpp>
 #include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -750,4 +753,446 @@ TEST (bootstrap, pulled_block_insufficient_work)
 	// The client keeps pulling afterwards
 	auto const replies = node_client.stats.count (nano::stat::type::bootstrap, nano::stat::detail::reply);
 	ASSERT_TIMELY (10s, node_client.stats.count (nano::stat::type::bootstrap, nano::stat::detail::reply) > replies);
+}
+
+/*
+ * A send that reaches the node live unblocks the account that was waiting for it, whether its creator pushed it or a peer relayed it.
+ * The unchecked cache keeps nothing, so the blocked receive is not replayed when its source arrives and only the send itself can unblock the account.
+ */
+TEST (bootstrap, live_send_unblocks_destination)
+{
+	for (auto const source : { nano::block_source::live, nano::block_source::live_originator })
+	{
+		SCOPED_TRACE (nano::to_string (source));
+
+		nano::test::system system;
+
+		// No strategy runs, so only processed blocks change the account sets, and the unchecked cache drops every block put into it
+		auto config = system.default_config ();
+		config.bootstrap->enable_priorities = false;
+		config.bootstrap->enable_database_scan = false;
+		config.bootstrap->enable_dependency_walker = false;
+		config.bootstrap->enable_frontier_scan = false;
+		config.bootstrap->enable_topo_scan = false;
+		config.max_unchecked_blocks = 0;
+		auto & node = *system.add_node (config);
+
+		// A send from the genesis account and the open block that receives it
+		nano::keypair key;
+		nano::state_block_builder builder;
+		auto const send = builder.make_block ()
+						  .account (nano::dev::genesis_key.pub)
+						  .previous (nano::dev::genesis->hash ())
+						  .representative (nano::dev::genesis_key.pub)
+						  .link (key.pub)
+						  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+						  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+						  .work (*system.work.generate (nano::dev::genesis->hash ()))
+						  .build ();
+		auto const open = builder.make_block ()
+						  .account (key.pub)
+						  .previous (0)
+						  .representative (key.pub)
+						  .link (send->hash ())
+						  .balance (nano::Knano_ratio)
+						  .sign (key.prv, key.pub)
+						  .work (*system.work.generate (key.pub))
+						  .build ();
+
+		// Bootstrap delivers the open block before the send, which blocks the account on the send
+		node.bootstrap.prioritize (key.pub);
+		node.block_processor.add (open, nano::block_source::bootstrap);
+		ASSERT_TIMELY (5s, node.bootstrap.blocked (key.pub));
+
+		// The open block did not stay in the unchecked cache, so nothing will replay it
+		ASSERT_EQ (0, node.unchecked.count ());
+
+		// The send arrives live
+		node.block_processor.add (send, source);
+		ASSERT_TIMELY (5s, node.block (send->hash ()) != nullptr);
+
+		// The account is no longer blocked and is back in the priority set, so bootstrap pulls its open block again
+		ASSERT_TIMELY (5s, !node.bootstrap.blocked (key.pub));
+		ASSERT_TRUE (node.bootstrap.prioritized (key.pub));
+		ASSERT_EQ (nullptr, node.block (open->hash ()));
+	}
+}
+
+/*
+ * A send that reaches the node live unblocks no destination but one blocked on that very send.
+ * One destination is blocked on another block and stays blocked, the other is not tracked and stays out of the priority set.
+ * A send from a local wallet, which does prioritize its destination, marks the point by which the live sends have been looked at.
+ */
+TEST (bootstrap, live_send_unblocks_only_its_dependents)
+{
+	for (auto const source : { nano::block_source::live, nano::block_source::live_originator })
+	{
+		SCOPED_TRACE (nano::to_string (source));
+
+		nano::test::system system;
+
+		// No strategy runs, so only processed blocks change the account sets
+		auto config = system.default_config ();
+		config.bootstrap->enable_priorities = false;
+		config.bootstrap->enable_database_scan = false;
+		config.bootstrap->enable_dependency_walker = false;
+		config.bootstrap->enable_frontier_scan = false;
+		config.bootstrap->enable_topo_scan = false;
+		auto & node = *system.add_node (config);
+
+		nano::keypair blocked_key;
+		nano::keypair untracked_key;
+		nano::keypair marker_key;
+
+		// The first account is blocked on a block that exists nowhere
+		nano::state_block_builder builder;
+		auto const blocked_open = builder.make_block ()
+								  .account (blocked_key.pub)
+								  .previous (0)
+								  .representative (blocked_key.pub)
+								  .link (nano::test::random_hash ())
+								  .balance (1)
+								  .sign (blocked_key.prv, blocked_key.pub)
+								  .work (*system.work.generate (blocked_key.pub))
+								  .build ();
+		node.bootstrap.prioritize (blocked_key.pub);
+		node.block_processor.add (blocked_open, nano::block_source::bootstrap);
+		ASSERT_TIMELY (5s, node.bootstrap.blocked (blocked_key.pub));
+
+		// Live sends to the blocked account and to an account bootstrap does not track
+		auto const send_blocked = builder.make_block ()
+								  .account (nano::dev::genesis_key.pub)
+								  .previous (nano::dev::genesis->hash ())
+								  .representative (nano::dev::genesis_key.pub)
+								  .link (blocked_key.pub)
+								  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+								  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+								  .work (*system.work.generate (nano::dev::genesis->hash ()))
+								  .build ();
+		auto const send_untracked = builder.make_block ()
+									.account (nano::dev::genesis_key.pub)
+									.previous (send_blocked->hash ())
+									.representative (nano::dev::genesis_key.pub)
+									.link (untracked_key.pub)
+									.balance (nano::dev::constants.genesis_amount - 2 * nano::Knano_ratio)
+									.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+									.work (*system.work.generate (send_blocked->hash ()))
+									.build ();
+		node.block_processor.add (send_blocked, source);
+		node.block_processor.add (send_untracked, source);
+		ASSERT_TIMELY (5s, node.block (send_untracked->hash ()) != nullptr);
+
+		// A local send queued after both live sends are in the ledger, whose destination becomes prioritized once it is looked at
+		auto const send_marker = builder.make_block ()
+								 .account (nano::dev::genesis_key.pub)
+								 .previous (send_untracked->hash ())
+								 .representative (nano::dev::genesis_key.pub)
+								 .link (marker_key.pub)
+								 .balance (nano::dev::constants.genesis_amount - 3 * nano::Knano_ratio)
+								 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+								 .work (*system.work.generate (send_untracked->hash ()))
+								 .build ();
+		node.block_processor.add (send_marker, nano::block_source::local);
+		ASSERT_TIMELY (5s, node.bootstrap.prioritized (marker_key.pub));
+
+		// Neither live send touched its destination
+		ASSERT_TRUE (node.bootstrap.blocked (blocked_key.pub));
+		ASSERT_FALSE (node.bootstrap.prioritized (untracked_key.pub));
+	}
+}
+
+/*
+ * The dependency walker asks which account holds a blocked account's missing source once, then waits out a cooldown before it asks again.
+ * The source belongs to no block anywhere, so the only peer keeps answering that it does not know it.
+ * Without the cooldown the walker would ask again as soon as each answer came back.
+ */
+TEST (bootstrap, dependency_request_cooldown)
+{
+	nano::test::system system;
+
+	// A peer to ask, which pulls nothing itself
+	auto server_config = system.default_config ();
+	server_config.bootstrap->enable = false;
+	system.add_node (server_config);
+
+	// On the node under test only the dependency walker runs, with a cooldown far longer than the test
+	auto config = system.default_config ();
+	config.bootstrap->enable_priorities = false;
+	config.bootstrap->enable_database_scan = false;
+	config.bootstrap->enable_frontier_scan = false;
+	config.bootstrap->enable_topo_scan = false;
+	config.bootstrap->account_sets.dependency_cooldown = 1h;
+	auto & node = *system.add_node (config);
+
+	// The first block of an account, receiving from a block that exists nowhere
+	nano::keypair key;
+	nano::state_block_builder builder;
+	auto const open = builder.make_block ()
+					  .account (key.pub)
+					  .previous (0)
+					  .representative (key.pub)
+					  .link (nano::test::random_hash ())
+					  .balance (1)
+					  .sign (key.prv, key.pub)
+					  .work (*system.work.generate (key.pub))
+					  .build ();
+
+	// The account is prioritized, then bootstrap delivers its open block, which blocks the account on the missing source
+	node.bootstrap.prioritize (key.pub);
+	node.block_processor.add (open, nano::block_source::bootstrap);
+	ASSERT_TIMELY (5s, node.bootstrap.blocked (key.pub));
+
+	// The walker asks once and the peer answers that it does not know the block
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::bootstrap_process, nano::stat::detail::account_info_empty));
+
+	// No further request goes out while the cooldown runs
+	ASSERT_ALWAYS_EQ (1s, 1, node.stats.count (nano::stat::type::bootstrap_request, nano::stat::detail::account_info_by_hash));
+}
+
+/*
+ * A dependency walker with nothing to ask about looks for no peer.
+ * The node has no peers at all, so a walker that reserved a peer before it had work would be counted waiting for one.
+ */
+TEST (bootstrap, dependency_walker_idle_without_peer)
+{
+	nano::test::system system;
+
+	// Only the dependency walker runs, and no account is blocked
+	auto config = system.default_config ();
+	config.bootstrap->enable_priorities = false;
+	config.bootstrap->enable_database_scan = false;
+	config.bootstrap->enable_frontier_scan = false;
+	config.bootstrap->enable_topo_scan = false;
+	auto & node = *system.add_node (config);
+
+	// The walker runs but never waits for a peer
+	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::bootstrap, nano::stat::detail::loop_dependencies) >= 1);
+	ASSERT_ALWAYS_EQ (1s, 0, node.stats.count (nano::stat::type::bootstrap_wait_channel, nano::stat::detail::dependency));
+}
+
+/*
+ * A block that reaches the node live and lands on an account bootstrap had blocked unblocks it, whether its creator pushed it or a peer relayed it.
+ * The account waits for the source of an open block, then a different open block of the account lands, so the waiting block is a fork and its source would never end the wait.
+ */
+TEST (bootstrap, live_block_unblocks_its_account)
+{
+	for (auto const source : { nano::block_source::live, nano::block_source::live_originator })
+	{
+		SCOPED_TRACE (nano::to_string (source));
+
+		nano::test::system system;
+
+		// No strategy runs, so only processed blocks change the account sets
+		auto config = system.default_config ();
+		config.bootstrap->enable_priorities = false;
+		config.bootstrap->enable_database_scan = false;
+		config.bootstrap->enable_dependency_walker = false;
+		config.bootstrap->enable_frontier_scan = false;
+		config.bootstrap->enable_topo_scan = false;
+		auto & node = *system.add_node (config);
+
+		// A send to the account lands first, while bootstrap does not track the account yet
+		nano::keypair key;
+		nano::state_block_builder builder;
+		auto const send = builder.make_block ()
+						  .account (nano::dev::genesis_key.pub)
+						  .previous (nano::dev::genesis->hash ())
+						  .representative (nano::dev::genesis_key.pub)
+						  .link (key.pub)
+						  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+						  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+						  .work (*system.work.generate (nano::dev::genesis->hash ()))
+						  .build ();
+		node.block_processor.add (send, source);
+		ASSERT_TIMELY (5s, node.block (send->hash ()) != nullptr);
+
+		// Bootstrap delivers an open block receiving from a block that exists nowhere, which blocks the account
+		auto const waiting_open = builder.make_block ()
+								  .account (key.pub)
+								  .previous (0)
+								  .representative (key.pub)
+								  .link (nano::test::random_hash ())
+								  .balance (1)
+								  .sign (key.prv, key.pub)
+								  .work (*system.work.generate (key.pub))
+								  .build ();
+		node.bootstrap.prioritize (key.pub);
+		node.block_processor.add (waiting_open, nano::block_source::bootstrap);
+		ASSERT_TIMELY (5s, node.bootstrap.blocked (key.pub));
+
+		// A different open block, receiving the send, arrives live and lands in place of the waiting one
+		auto const open = builder.make_block ()
+						  .account (key.pub)
+						  .previous (0)
+						  .representative (key.pub)
+						  .link (send->hash ())
+						  .balance (nano::Knano_ratio)
+						  .sign (key.prv, key.pub)
+						  .work (*system.work.generate (key.pub))
+						  .build ();
+		node.block_processor.add (open, source);
+		ASSERT_TIMELY (5s, node.block (open->hash ()) != nullptr);
+
+		// The account is no longer blocked and is back in the priority set
+		ASSERT_TIMELY (5s, !node.bootstrap.blocked (key.pub));
+		ASSERT_TRUE (node.bootstrap.prioritized (key.pub));
+	}
+}
+
+/*
+ * A block that reaches the node live and lands on an account bootstrap does not track leaves the account out of the priority set, whether its creator pushed it or a peer relayed it.
+ * A send from a local wallet, which does prioritize its destination, marks the point by which the live blocks have been looked at.
+ */
+TEST (bootstrap, live_block_ignores_untracked_account)
+{
+	for (auto const source : { nano::block_source::live, nano::block_source::live_originator })
+	{
+		SCOPED_TRACE (nano::to_string (source));
+
+		nano::test::system system;
+
+		// No strategy runs, so only processed blocks change the account sets
+		auto config = system.default_config ();
+		config.bootstrap->enable_priorities = false;
+		config.bootstrap->enable_database_scan = false;
+		config.bootstrap->enable_dependency_walker = false;
+		config.bootstrap->enable_frontier_scan = false;
+		config.bootstrap->enable_topo_scan = false;
+		auto & node = *system.add_node (config);
+
+		nano::keypair key;
+		nano::keypair marker_key;
+
+		// A send to an account bootstrap does not track lands live
+		nano::state_block_builder builder;
+		auto const send = builder.make_block ()
+						  .account (nano::dev::genesis_key.pub)
+						  .previous (nano::dev::genesis->hash ())
+						  .representative (nano::dev::genesis_key.pub)
+						  .link (key.pub)
+						  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+						  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+						  .work (*system.work.generate (nano::dev::genesis->hash ()))
+						  .build ();
+		node.block_processor.add (send, source);
+		ASSERT_TIMELY (5s, node.block (send->hash ()) != nullptr);
+
+		// The account's open block, receiving the send, lands live after it, so it is never replayed from the unchecked cache
+		auto const open = builder.make_block ()
+						  .account (key.pub)
+						  .previous (0)
+						  .representative (key.pub)
+						  .link (send->hash ())
+						  .balance (nano::Knano_ratio)
+						  .sign (key.prv, key.pub)
+						  .work (*system.work.generate (key.pub))
+						  .build ();
+		node.block_processor.add (open, source);
+		ASSERT_TIMELY (5s, node.block (open->hash ()) != nullptr);
+
+		// A local send queued after both live blocks are in the ledger, whose destination becomes prioritized once it is looked at
+		auto const send_marker = builder.make_block ()
+								 .account (nano::dev::genesis_key.pub)
+								 .previous (send->hash ())
+								 .representative (nano::dev::genesis_key.pub)
+								 .link (marker_key.pub)
+								 .balance (nano::dev::constants.genesis_amount - 2 * nano::Knano_ratio)
+								 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+								 .work (*system.work.generate (send->hash ()))
+								 .build ();
+		node.block_processor.add (send_marker, nano::block_source::local);
+		ASSERT_TIMELY (5s, node.bootstrap.prioritized (marker_key.pub));
+
+		// The account's own live block did not prioritize it
+		ASSERT_FALSE (node.bootstrap.prioritized (key.pub));
+	}
+}
+
+/*
+ * A send pulled by bootstrap raises its sender before it restores the destination that waited for it, so a full priority set keeps the sender.
+ * The dependency walker adds the sender at the lowest priority; restoring the destination first would evict it, and it would come back as the newest entry at the lowest priority left, the first to go again.
+ */
+TEST (bootstrap, pulled_send_keeps_sender_in_full_priority_set)
+{
+	nano::test::system system;
+
+	// A peer that holds the sender's chain and answers which account holds a block, pulling nothing itself
+	auto server_config = system.default_config ();
+	server_config.bootstrap->enable = false;
+	auto & server = *system.add_node (server_config);
+
+	// Only the dependency walker runs on the node under test, its priority set holds four accounts, and its unchecked cache keeps no block to replay
+	auto config = system.default_config ();
+	config.bootstrap->enable_priorities = false;
+	config.bootstrap->enable_database_scan = false;
+	config.bootstrap->enable_frontier_scan = false;
+	config.bootstrap->enable_topo_scan = false;
+	config.bootstrap->account_sets.priorities_max = 4;
+	config.max_unchecked_blocks = 0;
+	auto & node = *system.add_node (config);
+
+	// The genesis account funds the sender, which opens and sends everything to the destination
+	nano::keypair sender;
+	nano::keypair destination;
+	nano::state_block_builder builder;
+	auto const fund = builder.make_block ()
+					  .account (nano::dev::genesis_key.pub)
+					  .previous (nano::dev::genesis->hash ())
+					  .representative (nano::dev::genesis_key.pub)
+					  .link (sender.pub)
+					  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+					  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+					  .work (*system.work.generate (nano::dev::genesis->hash ()))
+					  .build ();
+	auto const sender_open = builder.make_block ()
+							 .account (sender.pub)
+							 .previous (0)
+							 .representative (sender.pub)
+							 .link (fund->hash ())
+							 .balance (nano::Knano_ratio)
+							 .sign (sender.prv, sender.pub)
+							 .work (*system.work.generate (sender.pub))
+							 .build ();
+	auto const send = builder.make_block ()
+					  .account (sender.pub)
+					  .previous (sender_open->hash ())
+					  .representative (sender.pub)
+					  .link (destination.pub)
+					  .balance (0)
+					  .sign (sender.prv, sender.pub)
+					  .work (*system.work.generate (sender_open->hash ()))
+					  .build ();
+	auto const destination_open = builder.make_block ()
+								  .account (destination.pub)
+								  .previous (0)
+								  .representative (destination.pub)
+								  .link (send->hash ())
+								  .balance (nano::Knano_ratio)
+								  .sign (destination.prv, destination.pub)
+								  .work (*system.work.generate (destination.pub))
+								  .build ();
+	ASSERT_TRUE (nano::test::process (server, { fund, sender_open, send }));
+
+	// The destination is prioritized, then bootstrap delivers its open block, which blocks it on the send the node lacks
+	node.bootstrap.prioritize (destination.pub);
+	node.block_processor.add (destination_open, nano::block_source::bootstrap);
+	ASSERT_TIMELY (5s, node.bootstrap.blocked (destination.pub));
+
+	// The walker learns the sender from the peer and adds it at the lowest priority
+	ASSERT_TIMELY (5s, node.bootstrap.prioritized (sender.pub));
+
+	// Two more accounts fill the priority set next to the genesis account and the sender
+	node.bootstrap.prioritize (nano::test::random_account ());
+	node.bootstrap.prioritize (nano::test::random_account ());
+	ASSERT_EQ (4, node.bootstrap.priority_size ());
+
+	// The sender's chain lands live up to the send, which bootstrap then delivers
+	node.block_processor.add (fund, nano::block_source::live);
+	node.block_processor.add (sender_open, nano::block_source::live);
+	ASSERT_TIMELY (5s, node.block (sender_open->hash ()) != nullptr);
+	node.block_processor.add (send, nano::block_source::bootstrap);
+
+	// The destination's wait ends in the same step that raises the sender, and the sender is still in the priority set
+	ASSERT_TIMELY (5s, !node.bootstrap.blocked (destination.pub));
+	ASSERT_TRUE (node.bootstrap.prioritized (sender.pub));
 }
