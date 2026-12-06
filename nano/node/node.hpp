@@ -189,6 +189,8 @@ public:
 	nano::vote_uniquer & vote_uniquer;
 	std::unique_ptr<nano::vote_cache> vote_cache_impl;
 	nano::vote_cache & vote_cache;
+	std::unique_ptr<nano::vote_classifier> vote_classifier_impl;
+	nano::vote_classifier & vote_classifier;
 	std::unique_ptr<nano::vote_router> vote_router_impl;
 	nano::vote_router & vote_router;
 	std::unique_ptr<nano::vote_processor> vote_processor_impl;

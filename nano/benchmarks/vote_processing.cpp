@@ -31,6 +31,7 @@
 #include <nano/node/scheduler/priority.hpp>
 #include <nano/node/transport/inproc.hpp>
 #include <nano/node/vote_cache.hpp>
+#include <nano/node/vote_classifier.hpp>
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_router.hpp>
 #include <nano/secure/election_behavior.hpp>
@@ -216,7 +217,7 @@ void deliver (vote_fixture & fixture, entry_point entry, std::shared_ptr<nano::v
 {
 	if (entry == entry_point::router)
 	{
-		benchmark::DoNotOptimize (fixture.node->vote_router.vote (fixture.node->vote_processor.context (vote, fixture.channel)));
+		benchmark::DoNotOptimize (fixture.node->vote_router.vote (fixture.node->vote_classifier.classify (vote, nano::vote_source::live, fixture.channel)));
 	}
 	else
 	{
@@ -289,7 +290,7 @@ static void BM_vote_replay (benchmark::State & state, entry_point entry)
 		fixture.restart_elections ();
 		for (auto const & vote : votes)
 		{
-			fixture.node->vote_router.vote (fixture.node->vote_processor.context (vote, fixture.channel));
+			fixture.node->vote_router.vote (fixture.node->vote_classifier.classify (vote, nano::vote_source::live, fixture.channel));
 		}
 	}
 	nano::benchmarks::allocation_counter allocations{ "vote" };

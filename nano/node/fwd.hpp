@@ -75,6 +75,7 @@ class vote_cache;
 class vote_cache_config;
 class vote_cache_processor;
 class vote_cache_processor_config;
+class vote_classifier;
 struct vote_context;
 class vote_generator;
 class vote_generator_config;

@@ -1,18 +1,16 @@
+#include <nano/lib/config.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/lib/thread_roles.hpp>
 #include <nano/lib/timer.hpp>
 #include <nano/lib/tomlconfig.hpp>
 #include <nano/node/node_observers.hpp>
-#include <nano/node/nodeconfig.hpp>
-#include <nano/node/online_reps.hpp>
 #include <nano/node/rep_tiers.hpp>
-#include <nano/node/repcrawler.hpp>
 #include <nano/node/vote_cache.hpp>
+#include <nano/node/vote_classifier.hpp>
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_router.hpp>
 #include <nano/secure/common.hpp>
-#include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
 
 #include <boost/unordered/unordered_flat_set.hpp>
@@ -25,16 +23,13 @@ using namespace std::chrono_literals;
  * vote_processor
  */
 
-nano::vote_processor::vote_processor (vote_processor_config const & config_a, nano::vote_router & vote_router, nano::node_observers & observers_a, nano::stats & stats_a, nano::node_flags & flags_a, nano::logger & logger_a, nano::online_reps & online_reps_a, nano::rep_crawler & rep_crawler_a, nano::ledger & ledger_a) :
+nano::vote_processor::vote_processor (vote_processor_config const & config_a, nano::vote_router & vote_router, nano::vote_classifier const & vote_classifier_a, nano::node_observers & observers_a, nano::stats & stats_a, nano::logger & logger_a) :
 	config{ config_a },
 	vote_router{ vote_router },
+	vote_classifier{ vote_classifier_a },
 	observers{ observers_a },
 	stats{ stats_a },
-	flags{ flags_a },
-	logger{ logger_a },
-	online_reps{ online_reps_a },
-	rep_crawler{ rep_crawler_a },
-	ledger{ ledger_a }
+	logger{ logger_a }
 {
 	queue.max_size_query = [this] (auto const & origin) {
 		switch (origin.source)
@@ -105,27 +100,11 @@ void nano::vote_processor::stop ()
 	threads.clear ();
 }
 
-nano::vote_context nano::vote_processor::context (std::shared_ptr<nano::vote> const & vote, std::shared_ptr<nano::transport::channel> const & channel, nano::vote_source source) const
-{
-	auto const weight = ledger.weight (vote->account);
-	// Tier and principal status come from one reading of the online stake, so they never disagree about the same weight
-	auto const stake = online_reps.online_stake ();
-	bool const principal = flags.all_reps_principal || stake.principal (weight);
-	return {
-		.vote = vote,
-		.source = source,
-		.channel = channel,
-		.tier = stake.tier (weight),
-		.weight = weight,
-		.principal = principal,
-	};
-}
-
 bool nano::vote_processor::vote (std::shared_ptr<nano::vote> const & vote, std::shared_ptr<nano::transport::channel> const & channel, nano::vote_source source)
 {
 	debug_assert (channel != nullptr);
 
-	auto const entry = context (vote, channel, source);
+	auto const entry = vote_classifier.classify (vote, source, channel);
 
 	bool added = false;
 	{
@@ -209,7 +188,7 @@ void nano::vote_processor::run_batch (nano::unique_lock<nano::mutex> & lock)
 
 nano::vote_code nano::vote_processor::vote_blocking (std::shared_ptr<nano::vote> const & vote, std::shared_ptr<nano::transport::channel> const & channel, nano::vote_source source)
 {
-	return vote_blocking (context (vote, channel, source));
+	return vote_blocking (vote_classifier.classify (vote, source, channel));
 }
 
 nano::vote_code nano::vote_processor::vote_blocking (nano::vote_context const & context)
@@ -291,11 +270,11 @@ nano::container_info nano::vote_processor::container_info () const
  * vote_cache_processor
  */
 
-nano::vote_cache_processor::vote_cache_processor (vote_cache_processor_config const & config_a, nano::vote_router & vote_router_a, nano::vote_cache & vote_cache_a, nano::vote_processor & vote_processor_a, nano::stats & stats_a, nano::logger & logger_a) :
+nano::vote_cache_processor::vote_cache_processor (vote_cache_processor_config const & config_a, nano::vote_router & vote_router_a, nano::vote_cache & vote_cache_a, nano::vote_classifier const & vote_classifier_a, nano::stats & stats_a, nano::logger & logger_a) :
 	config{ config_a },
 	vote_router{ vote_router_a },
 	vote_cache{ vote_cache_a },
-	vote_processor{ vote_processor_a },
+	vote_classifier{ vote_classifier_a },
 	stats{ stats_a },
 	logger{ logger_a }
 {
@@ -398,7 +377,7 @@ void nano::vote_cache_processor::run_batch (nano::unique_lock<nano::mutex> & loc
 		auto cached = vote_cache.find (hash);
 		for (auto const & cached_vote : cached)
 		{
-			vote_router.vote (vote_processor.context (cached_vote, nullptr, nano::vote_source::cache), hash);
+			vote_router.vote (vote_classifier.classify (cached_vote, nano::vote_source::cache), hash);
 		}
 	}
 }

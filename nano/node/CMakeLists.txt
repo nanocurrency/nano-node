@@ -231,6 +231,8 @@ add_library(
   unchecked_map.hpp
   vote_cache.hpp
   vote_cache.cpp
+  vote_classifier.hpp
+  vote_classifier.cpp
   vote_generator.hpp
   vote_generator.cpp
   vote_processor.hpp
