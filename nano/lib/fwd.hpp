@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <iosfwd>
 
@@ -61,6 +62,9 @@ struct disk_space_info;
 struct limiter_result;
 struct rate_limit;
 struct signed_message;
+
+template <std::size_t Size>
+class blake2b;
 
 template <typename Key, typename Value>
 class uniquer;

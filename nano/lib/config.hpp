@@ -75,6 +75,16 @@ consteval bool is_debug_build ()
 	return true;
 #endif
 }
+
+/** Checks if the build is instrumented for the fuzzers in nano/fuzzer_test */
+consteval bool is_fuzzer_build ()
+{
+#ifdef NANO_FUZZER_TEST
+	return true;
+#else
+	return false;
+#endif
+}
 }
 
 /*

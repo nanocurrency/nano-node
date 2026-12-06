@@ -931,3 +931,15 @@ TEST (block, representative_field)
 	ASSERT_FALSE (receive.representative_field ().has_value ());
 	ASSERT_EQ (key.pub, change.representative_field ().value ());
 }
+
+/*
+ * The full hash keeps its known value: the BLAKE2b-256 digest of the block hash, the signature and the work in little-endian byte order
+ */
+TEST (block, full_hash_known_answer)
+{
+	// The dev genesis block has a fixed signature, and its work, 0x7b42a00ee91d5810, has eight different bytes, so another byte order changes the digest
+	auto const & genesis = *nano::dev::genesis;
+
+	// The digest computed outside the node
+	ASSERT_EQ ("CD5B9687268136AE07C9D9681423E2FFE4B9F43F30FB2ACE140FEB527A91685F", genesis.full_hash ().to_string ());
+}
