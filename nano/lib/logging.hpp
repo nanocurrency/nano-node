@@ -59,6 +59,9 @@ public:
 	nano::error serialize_toml (nano::tomlconfig &) const;
 	nano::error deserialize_toml (nano::tomlconfig &);
 
+	/** Keys of the log config file that environment variables set, see read_config_file */
+	static std::vector<nano::env_override> env_overrides ();
+
 private:
 	void serialize (nano::tomlconfig &) const;
 	void deserialize (nano::tomlconfig &);

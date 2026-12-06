@@ -79,7 +79,7 @@ uint16_t nano::test_node_port ()
 	static auto const test_env = [] () -> std::optional<uint16_t> {
 		if (auto value = nano::env::get<uint16_t> ("NANO_TEST_NODE_PORT"))
 		{
-			std::cerr << "Node port overridden by NANO_TEST_NODE_PORT environment variable: " << *value << std::endl;
+			std::cerr << "Test network default node port set by NANO_TEST_NODE_PORT environment variable: " << *value << std::endl;
 			return *value;
 		}
 		return std::nullopt;
@@ -92,7 +92,7 @@ uint16_t nano::test_rpc_port ()
 	static auto const test_env = [] () -> std::optional<uint16_t> {
 		if (auto value = nano::env::get<uint16_t> ("NANO_TEST_RPC_PORT"))
 		{
-			std::cerr << "RPC port overridden by NANO_TEST_RPC_PORT environment variable: " << *value << std::endl;
+			std::cerr << "Test network default RPC port set by NANO_TEST_RPC_PORT environment variable: " << *value << std::endl;
 			return *value;
 		}
 		return std::nullopt;
@@ -105,7 +105,7 @@ uint16_t nano::test_ipc_port ()
 	static auto const test_env = [] () -> std::optional<uint16_t> {
 		if (auto value = nano::env::get<uint16_t> ("NANO_TEST_IPC_PORT"))
 		{
-			std::cerr << "IPC port overridden by NANO_TEST_IPC_PORT environment variable: " << *value << std::endl;
+			std::cerr << "Test network default IPC port set by NANO_TEST_IPC_PORT environment variable: " << *value << std::endl;
 			return *value;
 		}
 		return std::nullopt;
@@ -118,7 +118,7 @@ uint16_t nano::test_websocket_port ()
 	static auto const test_env = [] () -> std::optional<uint16_t> {
 		if (auto value = nano::env::get<uint16_t> ("NANO_TEST_WEBSOCKET_PORT"))
 		{
-			std::cerr << "Websocket port overridden by NANO_TEST_WEBSOCKET_PORT environment variable: " << *value << std::endl;
+			std::cerr << "Test network default websocket port set by NANO_TEST_WEBSOCKET_PORT environment variable: " << *value << std::endl;
 			return *value;
 		}
 		return std::nullopt;
@@ -218,10 +218,10 @@ nano::database_backend nano::default_database_backend ()
 	static auto const env_override = [] () -> std::optional<nano::database_backend> {
 		if (auto value = nano::env::get<std::string> ("NANO_BACKEND"))
 		{
+			// Reading the node config file reports the backend in use, so only an unusable value is reported here
 			auto backend = parse_database_backend (*value);
 			if (backend.has_value ())
 			{
-				std::cerr << "Default database backend overridden by NANO_BACKEND environment variable: " << to_string (*backend) << std::endl;
 				return *backend;
 			}
 			else

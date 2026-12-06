@@ -191,7 +191,7 @@ nano::error nano::node_config::serialize_toml (nano::tomlconfig & toml) const
 		work_peers_l->push_back (boost::str (boost::format ("%1%:%2%") % i->first % i->second));
 	}
 
-	auto preconfigured_peers_l (toml.create_array ("preconfigured_peers", "A list of \"address\" (hostname or ipv6 notation ip address) entries to identify preconfigured peers.\nThe contents of the NANO_DEFAULT_PEER environment variable are added to preconfigured_peers."));
+	auto preconfigured_peers_l (toml.create_array ("preconfigured_peers", "A list of \"address\" (hostname or ipv6 notation ip address) entries to identify preconfigured peers.\nDefaults to the network's peering host, which the NANO_DEFAULT_PEER environment variable replaces."));
 	for (auto i (preconfigured_peers.begin ()), n (preconfigured_peers.end ()); i != n; ++i)
 	{
 		preconfigured_peers_l->push_back (*i);
@@ -781,17 +781,4 @@ nano::account nano::node_config::random_representative () const
 	std::size_t index (nano::random_pool::generate_word32 (0, static_cast<CryptoPP::word32> (preconfigured_representatives.size () - 1)));
 	auto result (preconfigured_representatives[index]);
 	return result;
-}
-
-std::optional<unsigned> nano::node_config::env_io_threads ()
-{
-	static auto const value = [] () {
-		auto value = nano::env::get<unsigned> ("NANO_IO_THREADS");
-		if (value)
-		{
-			std::cerr << "IO threads overridden by NANO_IO_THREADS environment variable: " << *value << std::endl;
-		}
-		return value;
-	}();
-	return value;
 }

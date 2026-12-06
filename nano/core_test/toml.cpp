@@ -873,12 +873,14 @@ TEST (toml_config, daemon_config_deserialize_errors)
 	}
 }
 
+/** Reading the node config succeeds with valid overrides and reports invalid ones, with and without a config file */
 TEST (toml_config, daemon_read_config)
 {
 	auto path (nano::unique_path ());
 	std::filesystem::create_directories (path);
 	nano::daemon_config config;
 	std::vector<std::string> invalid_overrides1{ "node.max_work_generate_multiplier=0" };
+	// Environment overrides such as NANO_BACKEND, if set, are named after the message
 	std::string expected_message1{ "config-node.toml: max_work_generate_multiplier must be greater than or equal to 1" };
 
 	std::vector<std::string> invalid_overrides2{ "node.websocket.enable=true", "node.foo" };
@@ -890,7 +892,7 @@ TEST (toml_config, daemon_read_config)
 	{
 		auto error = nano::read_node_config_toml (path, config, invalid_overrides1);
 		ASSERT_TRUE (error);
-		ASSERT_EQ (error.get_message (), expected_message1);
+		ASSERT_EQ (error.get_message ().find (expected_message1), 0) << error.get_message ();
 	}
 	{
 		auto error = nano::read_node_config_toml (path, config, invalid_overrides2);
@@ -902,16 +904,17 @@ TEST (toml_config, daemon_read_config)
 	nano::tomlconfig toml;
 	toml.write (nano::get_node_toml_config_path (path));
 
-	// Reading when there is a config file
+	// Reading when there is a config file, into a fresh config since a failed read keeps the values it got to
 	ASSERT_TRUE (std::filesystem::exists (nano::get_node_toml_config_path (path)));
-	ASSERT_FALSE (nano::read_node_config_toml (path, config));
+	nano::daemon_config config_from_file;
+	ASSERT_FALSE (nano::read_node_config_toml (path, config_from_file));
 	{
-		auto error = nano::read_node_config_toml (path, config, invalid_overrides1);
+		auto error = nano::read_node_config_toml (path, config_from_file, invalid_overrides1);
 		ASSERT_TRUE (error);
-		ASSERT_EQ (error.get_message (), expected_message1);
+		ASSERT_EQ (error.get_message ().find (expected_message1), 0) << error.get_message ();
 	}
 	{
-		auto error = nano::read_node_config_toml (path, config, invalid_overrides2);
+		auto error = nano::read_node_config_toml (path, config_from_file, invalid_overrides2);
 		ASSERT_TRUE (error);
 		ASSERT_EQ (error.get_message (), expected_message2);
 	}

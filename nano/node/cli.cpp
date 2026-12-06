@@ -1,5 +1,6 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/cli.hpp>
+#include <nano/lib/config_file.hpp>
 #include <nano/lib/config_template.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/logging.hpp>
@@ -301,7 +302,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 
 	if (vm.count ("initialize"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		auto node_flags = nano::inactive_node_flag_defaults ();
 		node_flags.read_only = false;
@@ -518,7 +519,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	{
 		auto data_path = vm.count ("data_path") ? std::filesystem::path (vm["data_path"].as<std::string> ()) : nano::working_path ();
 
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::lmdb_config lmdb_config;
 		nano::rocksdb_config rocksdb_config;
@@ -545,7 +546,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("upgrade_database"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -658,7 +659,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("populate_topo_index"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -696,7 +697,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("drop_topo_index"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -735,7 +736,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("populate_extended_ledger_indices"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -773,7 +774,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 	}
 	else if (vm.count ("drop_extended_ledger_indices"))
 	{
-		nano::logger::initialize (nano::log_config::daemon_default (), data_path);
+		nano::logger::initialize (nano::log_config::daemon_default (), data_path, nano::config_overrides (vm));
 
 		nano::network_params network_params{ nano::get_active_network () };
 		nano::daemon_config daemon_config{ data_path, network_params };
@@ -1102,8 +1103,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 		nano::daemon_config default_config{ data_path, network_params };
 		nano::daemon_config current_config{ data_path, network_params };
 
-		// Command line overrides are deliberately left out so that the printed config reflects the file only
-		auto error = nano::read_node_config_toml (data_path, current_config);
+		// Environment variables and command line overrides are deliberately left out so that the printed config reflects the file only
+		auto error = nano::read_config_file (current_config, nano::node_config_filename, data_path);
 		if (error)
 		{
 			std::cerr << "Could not read existing config file: " << error.get_message () << std::endl;
