@@ -492,15 +492,21 @@ std::vector<nano::env_override> nano::log_config::env_overrides ()
 	{
 		for (auto const & entry : nano::util::split (*levels, ","))
 		{
-			auto parts = nano::util::split (entry, "=");
-			bool const valid = parts.size () == 2 && parts[0].find ('.') == std::string::npos;
-			if (valid)
+			// Checked here, since deserializing skips an invalid entry that would otherwise be reported as used
+			try
 			{
-				result.push_back ({ "NANO_LOG_LEVELS", "log.levels." + parts[0], parts[1] });
+				auto parts = nano::util::split (entry, "=");
+				if (parts.size () != 2)
+				{
+					throw std::invalid_argument ("Invalid entry: " + entry);
+				}
+				auto logger_id = nano::log::parse_logger_id (parts[0]);
+				auto level = nano::log::parse_level (parts[1]);
+				result.push_back ({ "NANO_LOG_LEVELS", "log.levels." + nano::log::to_string (logger_id), std::string{ nano::log::to_string (level) } });
 			}
-			else
+			catch (std::invalid_argument const & ex)
 			{
-				std::cerr << "Invalid entry in NANO_LOG_LEVELS environment variable: " << entry << std::endl;
+				std::cerr << "Invalid log level from NANO_LOG_LEVELS environment variable: " << ex.what () << std::endl;
 			}
 		}
 	}
