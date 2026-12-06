@@ -76,8 +76,8 @@ public:
 	};
 
 public:
-	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
-	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
+	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::logger &, nano::account representative, unsigned fanout, std::string const & wallet_path);
+	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::logger &, unsigned fanout, std::string const & wallet_path, std::string const & json);
 
 	// Returns a cipher if the password decrypts the wallet key correctly.
 	// The cipher is the only way to encrypt/decrypt account data.
@@ -156,9 +156,12 @@ private:
 	nano::raw_key seed_decrypt (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
 	// Writes a signing entry unless the wallet can already sign for the account, in which case its entry is kept
 	nano::wallet::wallet_store::put_outcome entry_put_signing (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub, nano::wallet::wallet_value const & entry);
+	// Warns when the entry about to be replaced holds key data that does not yield the account's key, given what fetching it returned
+	void warn_if_unusable (nano::account const & pub, nano::result<nano::raw_key> const & existing) const;
 
 private:
 	nano::wallet::wallets_backend & backend;
+	nano::logger & logger;
 
 public:
 	static unsigned const version_1 = 1;
