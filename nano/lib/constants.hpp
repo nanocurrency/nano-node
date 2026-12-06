@@ -63,10 +63,9 @@ public:
 		default_rpc_port (45000),
 		default_ipc_port (46000),
 		default_websocket_port (47000),
-		cleanup_period (60s),
+		channel_purge_cutoff (300s),
 		merge_period (std::chrono::milliseconds (250)),
 		keepalive_period (std::chrono::seconds (15)),
-		idle_timeout (120s),
 		silent_connection_tolerance_time (std::chrono::seconds (120)),
 		bootstrap_interval (std::chrono::seconds (15 * 60)),
 		ipv6_subnetwork_prefix_for_limiting (64), // Equivalent to network prefix /64.
@@ -95,10 +94,9 @@ public:
 		}
 		else if (is_dev_network ())
 		{
-			cleanup_period = std::chrono::seconds (1);
+			channel_purge_cutoff = 5s;
 			merge_period = std::chrono::milliseconds (10);
 			keepalive_period = std::chrono::seconds (1);
-			idle_timeout = cleanup_period * 15;
 			peer_dump_interval = std::chrono::seconds (1);
 			telemetry_request_cooldown = 500ms;
 			telemetry_cache_cutoff = 2000ms;
@@ -121,22 +119,12 @@ public:
 	uint16_t default_ipc_port;
 	uint16_t default_websocket_port;
 
-	std::chrono::seconds cleanup_period;
-	std::chrono::milliseconds cleanup_period_half () const
-	{
-		return std::chrono::duration_cast<std::chrono::milliseconds> (cleanup_period) / 2;
-	}
-	std::chrono::seconds cleanup_cutoff () const
-	{
-		return cleanup_period * 5;
-	}
-
+	/** How long a channel may go without sending before it is purged */
+	std::chrono::seconds channel_purge_cutoff;
 	/** How often to connect to other peers */
 	std::chrono::milliseconds merge_period;
 	/** How often to send keepalive messages */
 	std::chrono::seconds keepalive_period;
-	/** Default maximum idle time for a socket before it's automatically closed */
-	std::chrono::seconds idle_timeout;
 	std::chrono::seconds silent_connection_tolerance_time;
 	std::chrono::seconds bootstrap_interval;
 	size_t ipv6_subnetwork_prefix_for_limiting;
