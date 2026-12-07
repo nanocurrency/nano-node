@@ -124,6 +124,7 @@ public: // Subsystem configs
 	nano::indirect<nano::vote_rebroadcaster_config> vote_rebroadcaster;
 	nano::indirect<nano::block_rebroadcaster_config> block_rebroadcaster;
 	nano::indirect<nano::fork_cache_config> fork_cache;
+	nano::indirect<nano::wallet::wallets_config> wallets;
 
 public:
 	/** Entry is ignored if it cannot be parsed as a valid address:port */
@@ -153,6 +154,7 @@ public:
 	bool disable_max_peers_per_subnetwork{ false };
 	bool disable_non_loopback_peers{ false }; // Reject all non-loopback peer addresses
 	bool disable_search_pending{ false };
+	bool disable_work_precache{ false }; // Wallets generate work only when a block needs it, never ahead of an account's next block
 	bool disable_bounded_backlog{ false };
 	bool enable_pruning{ false };
 	bool peering_only{ false };

@@ -33,6 +33,7 @@
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_rebroadcaster.hpp>
 #include <nano/node/vote_replier.hpp>
+#include <nano/node/wallet.hpp>
 #include <nano/node/websocket.hpp>
 #include <nano/store/txn_tracking.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -295,6 +296,9 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.network->duplicate_filter_size, defaults.node.network->duplicate_filter_size);
 	ASSERT_EQ (conf.node.network->duplicate_filter_cutoff, defaults.node.network->duplicate_filter_cutoff);
 	ASSERT_EQ (conf.node.network->minimum_fanout, defaults.node.network->minimum_fanout);
+
+	ASSERT_EQ (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
+	ASSERT_EQ (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
 }
 
 /** Deserialize a node config with non-default values */
@@ -539,6 +543,10 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	duplicate_filter_cutoff = 999
 	minimum_fanout = 99
 
+	[node.wallets]
+	work_precache = false
+	work_precache_delay = 999
+
 	[node.vote_generator]
 	delay = 999
 
@@ -741,6 +749,9 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.network->duplicate_filter_size, defaults.node.network->duplicate_filter_size);
 	ASSERT_NE (conf.node.network->duplicate_filter_cutoff, defaults.node.network->duplicate_filter_cutoff);
 	ASSERT_NE (conf.node.network->minimum_fanout, defaults.node.network->minimum_fanout);
+
+	ASSERT_NE (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
+	ASSERT_NE (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
 }
 
 /** There should be no required values **/

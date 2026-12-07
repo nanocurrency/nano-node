@@ -59,6 +59,7 @@ std::vector<nano::env_override> nano::daemon_config::env_overrides ()
 {
 	return nano::read_env_overrides ({
 	{ "NANO_IO_THREADS", "node.io_threads" },
+	{ "NANO_WORK_PRECACHE", "node.wallets.work_precache" },
 	{ "NANO_BACKEND", "node.database_backend" },
 	});
 }

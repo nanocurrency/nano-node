@@ -35,6 +35,7 @@
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_rebroadcaster.hpp>
 #include <nano/node/vote_replier.hpp>
+#include <nano/node/wallet.hpp>
 #include <nano/node/websocketconfig.hpp>
 #include <nano/store/txn_tracking.hpp>
 
@@ -99,7 +100,8 @@ nano::node_config::node_config (nano::network_params const & network_params) :
 	peer_history{ network_params.network },
 	tcp{ network_params.network },
 	network{ network_params.network },
-	local_block_broadcaster{ network_params.network }
+	local_block_broadcaster{ network_params.network },
+	wallets{ network_params.network }
 {
 	switch (network_params.network.network ())
 	{
@@ -331,6 +333,10 @@ nano::error nano::node_config::serialize_toml (nano::tomlconfig & toml) const
 	fork_cache->serialize (fork_cache_l);
 	toml.put_child ("fork_cache", fork_cache_l);
 
+	nano::tomlconfig wallets_l;
+	wallets->serialize (wallets_l);
+	toml.put_child ("wallets", wallets_l);
+
 	nano::tomlconfig vote_rebroadcaster_l;
 	vote_rebroadcaster->serialize (vote_rebroadcaster_l);
 	toml.put_child ("vote_rebroadcaster", vote_rebroadcaster_l);
@@ -518,6 +524,12 @@ nano::error nano::node_config::deserialize_toml (nano::tomlconfig & toml)
 		{
 			auto config_l = toml.get_required_child ("fork_cache");
 			fork_cache->deserialize (config_l);
+		}
+
+		if (toml.has_key ("wallets"))
+		{
+			auto config_l = toml.get_required_child ("wallets");
+			wallets->deserialize (config_l);
 		}
 
 		if (toml.has_key ("vote_rebroadcaster"))
