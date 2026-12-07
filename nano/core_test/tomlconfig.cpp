@@ -859,3 +859,31 @@ TEST (config_file, env_not_reported_when_rejected)
 	ASSERT_TRUE (error);
 	ASSERT_EQ (output.str ().find ("Using"), std::string::npos) << output.str ();
 }
+
+/** A boolean environment value takes the spellings of boolean environment variables in any case, and other text is not a boolean */
+TEST (config_file, env_boolean_values)
+{
+	auto path = nano::unique_path ();
+	std::filesystem::create_directories (path);
+
+	// Each spelling reads as the boolean it names
+	std::vector<std::pair<std::string, bool>> const spellings{ { "1", true }, { "true", true }, { "On", true }, { "0", false }, { "FALSE", false }, { "off", false } };
+	for (auto const & [text, expected] : spellings)
+	{
+		nano::tomlconfig toml;
+		std::vector<nano::applied_env_override> applied;
+		ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_SWITCH", "switch", text } }, applied));
+		bool value{ !expected };
+		toml.get ("switch", value);
+		ASSERT_FALSE (toml.get_error ()) << text;
+		ASSERT_EQ (expected, value) << text;
+	}
+
+	// Any other text is an invalid value
+	nano::tomlconfig toml;
+	std::vector<nano::applied_env_override> applied;
+	ASSERT_FALSE (nano::read_config_file (toml, "config-test.toml", path, {}, { { "NANO_TEST_CONFIG_SWITCH", "switch", "yes" } }, applied));
+	bool value{ false };
+	toml.get ("switch", value);
+	ASSERT_TRUE (toml.get_error ());
+}

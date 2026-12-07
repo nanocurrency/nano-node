@@ -1,4 +1,5 @@
 #include <nano/boost/asio/ip/address_v6.hpp>
+#include <nano/lib/env.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/tomlconfig.hpp>
 
@@ -238,13 +239,10 @@ nano::tomlconfig & nano::tomlconfig::get_config (bool optional, std::string cons
 nano::tomlconfig & nano::tomlconfig::get_config (bool optional, std::string const & key, bool & target, bool default_value)
 {
 	auto bool_conv = [this, &target, &key, optional] (std::string val) {
-		if (val == "true")
+		// Takes the spellings of boolean environment variables, whose values reach the config as text
+		if (auto const parsed = nano::env::parse_bool (val))
 		{
-			target = true;
-		}
-		else if (val == "false")
-		{
-			target = false;
+			target = parsed.value ();
 		}
 		else if (!*error)
 		{

@@ -39,4 +39,9 @@ std::optional<T> get (std::string_view name)
  */
 template <>
 std::optional<bool> get (std::string_view name);
+
+/**
+ * Parses a boolean written as 1, true or on, or as 0, false or off, in any case, or none if it is none of these.
+ */
+std::optional<bool> parse_bool (std::string_view value);
 }
