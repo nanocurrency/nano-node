@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nano/lib/error_codes.hpp>
+#include <nano/lib/error.hpp>
 
 namespace nano
 {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nano/lib/configbase.hpp>
+#include <nano/lib/error.hpp>
 #include <nano/lib/error_codes.hpp>
 #include <nano/lib/utility.hpp>
 

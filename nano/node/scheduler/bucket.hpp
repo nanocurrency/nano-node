@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/error_codes.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
 #include <nano/node/fwd.hpp>

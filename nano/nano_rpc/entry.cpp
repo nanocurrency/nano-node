@@ -1,5 +1,4 @@
 #include <nano/lib/cli.hpp>
-#include <nano/lib/error_codes.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/networks.hpp>

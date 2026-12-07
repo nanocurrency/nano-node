@@ -1,7 +1,7 @@
 #pragma once
 
 #include <nano/lib/config.hpp>
-#include <nano/lib/error_codes.hpp>
+#include <nano/lib/error.hpp>
 #include <nano/lib/fwd.hpp>
 
 #include <string>

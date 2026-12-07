@@ -1,4 +1,5 @@
 #include <nano/ipc_flatbuffers_lib/generated/flatbuffers/nanoapi_generated.h>
+#include <nano/lib/error.hpp>
 #include <nano/lib/error_codes.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/node/ipc/action_handler.hpp>

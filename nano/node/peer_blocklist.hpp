@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nano/lib/error_codes.hpp>
+#include <nano/lib/error.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>

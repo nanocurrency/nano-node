@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nano/lib/error_codes.hpp>
+#include <nano/lib/error.hpp>
 #include <nano/lib/fwd.hpp>
 #include <nano/node/node_rpc_config.hpp>
 #include <nano/node/nodeconfig.hpp>

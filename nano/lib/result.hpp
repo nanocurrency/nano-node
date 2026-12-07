@@ -1,7 +1,7 @@
 #pragma once
 
 #include <nano/boost/outcome.hpp>
-#include <nano/lib/error_codes.hpp>
+#include <nano/lib/error.hpp>
 
 namespace nano
 {
