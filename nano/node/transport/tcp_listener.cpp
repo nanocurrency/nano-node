@@ -1,6 +1,6 @@
 #include <nano/lib/config.hpp>
 #include <nano/lib/enum_util.hpp>
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/interval.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/network_formatting.hpp>

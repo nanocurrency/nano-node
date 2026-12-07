@@ -1,4 +1,4 @@
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/node/ipc/action_handler.hpp>
 #include <nano/node/ipc/flatbuffers_handler.hpp>
 #include <nano/node/ipc/ipc_config.hpp>

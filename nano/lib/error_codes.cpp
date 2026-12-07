@@ -1,4 +1,4 @@
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/utility.hpp>
 
 #include <boost/system/error_code.hpp>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <nano/lib/configbase.hpp>
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/utility.hpp>
 
 #include <boost/lexical_cast.hpp>

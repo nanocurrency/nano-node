@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 
 #include <thread>
 

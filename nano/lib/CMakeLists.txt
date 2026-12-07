@@ -68,8 +68,8 @@ add_library(
   epoch.cpp
   epochs.cpp
   epochs.hpp
-  errors.hpp
-  errors.cpp
+  error_codes.hpp
+  error_codes.cpp
   fan.hpp
   fan.cpp
   files.hpp

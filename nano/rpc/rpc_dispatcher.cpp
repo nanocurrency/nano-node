@@ -1,5 +1,5 @@
 #include <nano/crypto_lib/random_pool.hpp>
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/json_error_response.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/numbers.hpp>

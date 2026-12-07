@@ -1,5 +1,5 @@
 #include <nano/boost/asio/ip/address_v6.hpp>
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/nodeconfig.hpp>
