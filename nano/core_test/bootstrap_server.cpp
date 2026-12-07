@@ -1739,3 +1739,57 @@ TEST (bootstrap_server, serve_wakes_thread_with_budget)
 		ASSERT_TIMELY_EQ (5s, responses.size (), 64 + n);
 	}
 }
+
+/*
+ * A thread waiting for the budget of a batch asks again how much there is to serve: once the other thread has served the queue, a lone request that arrives is served at once by the thread that can afford it, instead of once that thread has the budget for the batch it waited for
+ */
+TEST (bootstrap_server, serve_follows_demand)
+{
+	nano::test::system system{};
+	nano::node_config config;
+	config.bootstrap_server->threads = 2;
+	config.bootstrap_server->rate_limit = 1; // Each thread's bucket holds 3 requests and refills one a second
+	config.bootstrap_server->channel_limit = 512;
+	auto & node = *system.add_node (config);
+
+	// The observer notes when each response goes out
+	nano::test::shared_locked<std::map<nano::messages::asc_pull_req::id_t, std::chrono::steady_clock::time_point>> served;
+	node.bootstrap_server.on_response.add ([served] (auto const & response, auto const &) {
+		served->emplace (response.id, std::chrono::steady_clock::now ());
+	});
+
+	auto make_request = [&] (nano::messages::asc_pull_req::id_t id) {
+		nano::messages::asc_pull_req request{ node.network_params.network };
+		request.id = id;
+		request.type = nano::messages::asc_pull_type::account_info;
+
+		nano::messages::asc_pull_req::account_info_payload request_payload{};
+		request_payload.target = nano::dev::genesis_key.pub;
+		request_payload.target_type = nano::messages::asc_pull_req::hash_type::account;
+		request.payload = request_payload;
+		return request;
+	};
+
+	// Two requests become ready at once and one thread serves both, which leaves it the budget of one
+	auto channel = nano::test::test_channel (node, nano::account{ 1 });
+	channel->saturate (nano::transport::traffic_type::bootstrap_server);
+	ASSERT_TRUE (node.bootstrap_server.request (make_request (1), channel));
+	ASSERT_TRUE (node.bootstrap_server.request (make_request (2), channel));
+	channel->unsaturate (nano::transport::traffic_type::bootstrap_server);
+	ASSERT_TIMELY_EQ (5s, served->size (), 2);
+
+	// Three more become ready at once: that thread can only wait for their budget, so the other one serves them and spends its own
+	channel->saturate (nano::transport::traffic_type::bootstrap_server);
+	for (nano::messages::asc_pull_req::id_t id = 3; id <= 5; ++id)
+	{
+		ASSERT_TRUE (node.bootstrap_server.request (make_request (id), channel));
+	}
+	channel->unsaturate (nano::transport::traffic_type::bootstrap_server);
+	ASSERT_TIMELY_EQ (5s, served->size (), 5);
+
+	// A lone request is served at once by the thread that still has the budget of one, not a second later by the other one once it has refilled
+	auto const sent = std::chrono::steady_clock::now ();
+	ASSERT_TRUE (node.bootstrap_server.request (make_request (6), channel));
+	ASSERT_TIMELY_EQ (5s, served->size (), 6);
+	ASSERT_LT (served->at (6) - sent, 500ms);
+}

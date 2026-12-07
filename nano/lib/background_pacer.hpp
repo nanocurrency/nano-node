@@ -5,6 +5,7 @@
 #include <nano/lib/fwd.hpp>
 #include <nano/lib/rate_limiting.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <utility>
@@ -43,6 +44,9 @@ public:
 	std::chrono::nanoseconds leave (std::size_t items, clock::time_point now = clock::now ());
 
 public:
+	// Items the batch may process; zero when it may not run
+	std::size_t const count{ 0 };
+
 	// Time until retry is worthwhile; zero when the batch may run or when the pacer did the waiting
 	std::chrono::milliseconds const retry_after{ 0 };
 
@@ -69,7 +73,6 @@ private:
 
 	bool entered{ false }; // Whether the batch may run
 	clock::time_point enter_timestamp{}; // When the batch was let in
-	std::size_t count{ 0 }; // Items asked for, charged when the ticket is dropped without leaving
 };
 
 /**
@@ -89,9 +92,9 @@ public:
 
 	explicit background_pacer (pacer_params const &, clock::time_point now = clock::now ());
 
-	// Waits on the condition until a batch of up to `count` items may run; the ticket is false once `stop` holds, the batch must not run then
-	template <typename Lock, typename Condition, typename Stop>
-	pacer_ticket enter (std::size_t count, Lock & lock, Condition & condition, Stop stop);
+	// Waits on the condition until a batch of up to `demand ()` items may run, taking a lower demand whenever a notification finds one; the ticket is false once `stop` holds or the demand is zero, the batch must not run then
+	template <typename Demand, typename Lock, typename Condition, typename Stop>
+	pacer_ticket enter (Demand demand, Lock & lock, Condition & condition, Stop stop);
 
 	// Attempts to enter a batch of up to `count` items without waiting; a false ticket says how long until retry is worthwhile
 	pacer_ticket try_enter (std::size_t count, clock::time_point now = clock::now ());
@@ -112,14 +115,16 @@ private:
 };
 }
 
-template <typename Lock, typename Condition, typename Stop>
-auto nano::background_pacer::enter (std::size_t count, Lock & lock, Condition & condition, Stop stop) -> pacer_ticket
+template <typename Demand, typename Lock, typename Condition, typename Stop>
+auto nano::background_pacer::enter (Demand demand, Lock & lock, Condition & condition, Stop stop) -> pacer_ticket
 {
 	// Which limits held the batch back, more than one may over the retries
 	bool rate_limited = false;
 	bool duty_limited = false;
 
-	while (!stop ())
+	// The batch waits for no more than it first asked for, work that arrives meanwhile is left to a later batch
+	auto count = demand ();
+	while (!stop () && count > 0)
 	{
 		auto ticket = try_enter (count);
 		if (ticket)
@@ -130,8 +135,11 @@ auto nano::background_pacer::enter (std::size_t count, Lock & lock, Condition & 
 		rate_limited |= ticket.rate_limited;
 		duty_limited |= ticket.duty_limited;
 
-		// Only a stop ends the wait early
-		condition.wait_for (lock, ticket.retry_after, stop);
+		// A stop, or a notification that finds less work than the batch waits for, ends the wait early
+		condition.wait_for (lock, ticket.retry_after, [&] {
+			return stop () || demand () < count;
+		});
+		count = std::min (count, demand ());
 	}
 
 	return pacer_ticket{ std::chrono::milliseconds{ 0 }, rate_limited, duty_limited };

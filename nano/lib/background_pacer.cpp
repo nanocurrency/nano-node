@@ -10,10 +10,10 @@ using namespace std::chrono_literals;
  */
 
 nano::pacer_ticket::pacer_ticket (background_pacer & pacer_a, std::size_t count_a, clock::time_point now) :
+	count{ count_a },
 	pacer{ &pacer_a },
 	entered{ true },
-	enter_timestamp{ now },
-	count{ count_a }
+	enter_timestamp{ now }
 {
 }
 
@@ -25,24 +25,24 @@ nano::pacer_ticket::pacer_ticket (std::chrono::milliseconds retry_after_a, bool 
 }
 
 nano::pacer_ticket::pacer_ticket (pacer_ticket && entered_a, bool rate_limited_a, bool duty_limited_a) :
+	count{ entered_a.count },
 	retry_after{ entered_a.retry_after },
 	rate_limited{ rate_limited_a },
 	duty_limited{ duty_limited_a },
 	pacer{ std::exchange (entered_a.pacer, nullptr) },
 	entered{ entered_a.entered },
-	enter_timestamp{ entered_a.enter_timestamp },
-	count{ entered_a.count }
+	enter_timestamp{ entered_a.enter_timestamp }
 {
 }
 
 nano::pacer_ticket::pacer_ticket (pacer_ticket && other) noexcept :
+	count{ other.count },
 	retry_after{ other.retry_after },
 	rate_limited{ other.rate_limited },
 	duty_limited{ other.duty_limited },
 	pacer{ std::exchange (other.pacer, nullptr) },
 	entered{ other.entered },
-	enter_timestamp{ other.enter_timestamp },
-	count{ other.count }
+	enter_timestamp{ other.enter_timestamp }
 {
 }
 

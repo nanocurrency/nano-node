@@ -404,7 +404,7 @@ void nano::bounded_backlog::run_scan ()
 		while (!stopped)
 		{
 			// Wait for the pacer
-			auto ticket = scan_pacer.enter (config.bounded_backlog->batch_size, lock, condition, [this] { return stopped.load (); });
+			auto ticket = scan_pacer.enter ([this] { return config.bounded_backlog->batch_size; }, lock, condition, [this] { return stopped.load (); });
 			if (!ticket)
 			{
 				return;

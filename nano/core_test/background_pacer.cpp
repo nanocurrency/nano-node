@@ -13,6 +13,12 @@ using namespace std::chrono_literals;
 namespace
 {
 using test_clock = nano::background_pacer::clock;
+
+// A demand for the blocking enter that never changes
+auto fixed_demand (std::size_t count)
+{
+	return [count] { return count; };
+}
 }
 
 /*
@@ -214,14 +220,14 @@ TEST (background_pacer, enter_waits)
 	// 1000 items per second, all of them processed by a first batch that nothing holds back
 	auto const before = test_clock::now ();
 	nano::background_pacer by_rate{ { .rate_limit = 1000 } };
-	auto first = by_rate.enter (1000, lock, condition, stop);
+	auto first = by_rate.enter (fixed_demand (1000), lock, condition, stop);
 	ASSERT_TRUE (first);
 	ASSERT_FALSE (first.rate_limited);
 	ASSERT_FALSE (first.duty_limited);
 	first.leave (1000);
 
 	// The second batch needs 100 items, which take 100ms to refill
-	auto second = by_rate.enter (100, lock, condition, stop);
+	auto second = by_rate.enter (fixed_demand (100), lock, condition, stop);
 	ASSERT_TRUE (second);
 	ASSERT_TRUE (second.rate_limited);
 	ASSERT_FALSE (second.duty_limited);
@@ -239,7 +245,7 @@ TEST (background_pacer, enter_waits)
 	earlier.leave (1, now);
 
 	// The next batch waits for that and names the duty limit
-	auto rested = by_duty.enter (1, lock, condition, stop);
+	auto rested = by_duty.enter (fixed_demand (1), lock, condition, stop);
 	ASSERT_TRUE (rested);
 	ASSERT_TRUE (rested.duty_limited);
 	ASSERT_FALSE (rested.rate_limited);
@@ -271,7 +277,7 @@ TEST (background_pacer, enter_stopped)
 		stopped = true;
 		condition.notify_all ();
 	} };
-	auto const ticket = pacer.enter (1, lock, condition, stop);
+	auto const ticket = pacer.enter (fixed_demand (1), lock, condition, stop);
 	stopper.join ();
 	ASSERT_FALSE (ticket);
 
@@ -281,7 +287,7 @@ TEST (background_pacer, enter_stopped)
 
 	// With the stop holding, a pacer that would let the batch in refuses it too
 	nano::background_pacer idle{ {} };
-	ASSERT_FALSE (idle.enter (1, lock, condition, stop));
+	ASSERT_FALSE (idle.enter (fixed_demand (1), lock, condition, stop));
 }
 
 /*
@@ -311,4 +317,69 @@ TEST (background_pacer, rate_refills_during_batch)
 	ASSERT_EQ (refused.retry_after, 500ms);
 	ASSERT_TRUE (refused.rate_limited);
 	ASSERT_FALSE (refused.duty_limited);
+}
+
+/*
+ * The blocking enter takes a lower demand when a notification finds one: a batch waiting for more items than the pacer holds enters at once for a demand that has fallen to what it holds, gives up without running once the demand has fallen to nothing, and does not wait for a demand that has grown
+ */
+TEST (background_pacer, enter_follows_demand)
+{
+	std::mutex mutex;
+	std::condition_variable condition;
+	std::size_t demand{ 100 };
+	auto const current = [&demand] { return demand; };
+	auto const stop = [] { return false; };
+
+	// 10 items per second with room for 100, of which a first batch processes 95, so a batch of 100 would wait 9.5s
+	nano::background_pacer pacer{ { .rate_limit = 10, .burst_ratio = 10.0 } };
+	auto first = pacer.try_enter (95);
+	ASSERT_TRUE (first);
+	first.leave (95);
+
+	// The other thread gets the mutex only while this one waits inside enter, and lowers the demand to the 5 items left
+	std::unique_lock lock{ mutex };
+	std::thread lower{ [&] {
+		std::lock_guard guard{ mutex };
+		demand = 5;
+		condition.notify_all ();
+	} };
+	auto const before = test_clock::now ();
+	auto ticket = pacer.enter (current, lock, condition, stop);
+	lower.join ();
+
+	// The batch entered for the lower demand, long before the higher one could have been met, and knows it was held back
+	ASSERT_TRUE (ticket);
+	ASSERT_EQ (ticket.count, 5u);
+	ASSERT_TRUE (ticket.rate_limited);
+	ASSERT_LT (test_clock::now () - before, 5s);
+	ticket.leave (5);
+
+	// Waiting again for 100, the demand falls to nothing and the batch does not run
+	demand = 100;
+	std::thread drain{ [&] {
+		std::lock_guard guard{ mutex };
+		demand = 0;
+		condition.notify_all ();
+	} };
+	auto const nothing = pacer.enter (current, lock, condition, stop);
+	drain.join ();
+	ASSERT_FALSE (nothing);
+	ASSERT_TRUE (nothing.rate_limited);
+	ASSERT_EQ (nothing.count, 0u);
+
+	// With no demand from the start there is nothing to wait for
+	ASSERT_FALSE (pacer.enter (fixed_demand (0), lock, condition, stop));
+
+	// Waiting for 5 items, which take half a second, the demand grows to 50 and the batch still enters for the 5 it asked for
+	demand = 5;
+	std::thread raise{ [&] {
+		std::lock_guard guard{ mutex };
+		demand = 50;
+		condition.notify_all ();
+	} };
+	auto grown = pacer.enter (current, lock, condition, stop);
+	raise.join ();
+	ASSERT_TRUE (grown);
+	ASSERT_EQ (grown.count, 5u);
+	grown.leave (5);
 }

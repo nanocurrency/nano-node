@@ -244,11 +244,14 @@ void nano::bootstrap_server::run (nano::background_pacer & pacer)
 			stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::loop);
 
 			// Budget is secured before the pop, so no thread holds requests it cannot serve yet while later batches pass it
-			auto const wanted = std::min (config.batch_size, queue.size ());
-			auto ticket = pacer.enter (wanted, lock, condition, [this] { return stopped.load (); });
+			auto const demand = [this] () {
+				return std::min (config.batch_size, queue.size ());
+			};
+			auto ticket = pacer.enter (demand, lock, condition, [this] { return stopped.load (); });
 			if (!ticket)
 			{
-				return;
+				// Stopped, or other threads served the queue meanwhile
+				continue;
 			}
 
 			// Count the limits that held this batch back
@@ -262,7 +265,7 @@ void nano::bootstrap_server::run (nano::background_pacer & pacer)
 			}
 
 			// No more than the pacer let in, however many arrived while this thread waited for it
-			auto batch = next_batch (wanted);
+			auto batch = next_batch (ticket.count);
 			if (!batch.empty ())
 			{
 				lock.unlock ();
@@ -275,13 +278,9 @@ void nano::bootstrap_server::run (nano::background_pacer & pacer)
 			{
 				ticket.leave (0);
 
-				// Another thread may have served the queue while this one waited for its pacer
-				if (!queue.empty ())
-				{
-					// Every queued request waits on a channel with no room for a response, give the sockets time to drain before trying again
-					stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::channel_full);
-					condition.wait_for (lock, nano::transport::capacity_wait); // A stop or a new request ends the wait early
-				}
+				// Every queued request waits on a channel with no room for a response, give the sockets time to drain before trying again
+				stats.inc (nano::stat::type::bootstrap_server, nano::stat::detail::channel_full);
+				condition.wait_for (lock, nano::transport::capacity_wait); // A stop or a new request ends the wait early
 			}
 		}
 	}

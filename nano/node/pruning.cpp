@@ -66,7 +66,7 @@ void nano::pruning::run ()
 		while (more)
 		{
 			// Wait for the pacer
-			auto ticket = pacer.enter (batch_size, lock, condition, [this] { return stopped; });
+			auto ticket = pacer.enter ([batch_size] { return batch_size; }, lock, condition, [this] { return stopped; });
 			if (!ticket)
 			{
 				return;

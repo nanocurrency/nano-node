@@ -93,7 +93,7 @@ void nano::backlog_scan::populate_backlog (nano::unique_lock<nano::mutex> & lock
 	while (!stopped && !done)
 	{
 		// Wait for the pacer
-		auto ticket = pacer.enter (config.batch_size, lock, condition, [this] { return stopped; });
+		auto ticket = pacer.enter ([this] { return config.batch_size; }, lock, condition, [this] { return stopped; });
 		if (!ticket)
 		{
 			return;
