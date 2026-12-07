@@ -176,10 +176,12 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.backlog_scan->enable, defaults.node.backlog_scan->enable);
 	ASSERT_EQ (conf.node.backlog_scan->batch_size, defaults.node.backlog_scan->batch_size);
 	ASSERT_EQ (conf.node.backlog_scan->rate_limit, defaults.node.backlog_scan->rate_limit);
+	ASSERT_EQ (conf.node.backlog_scan->duty_limit, defaults.node.backlog_scan->duty_limit);
 
 	ASSERT_EQ (conf.node.bounded_backlog->enable, defaults.node.bounded_backlog->enable);
 	ASSERT_EQ (conf.node.bounded_backlog->batch_size, defaults.node.bounded_backlog->batch_size);
-	ASSERT_EQ (conf.node.bounded_backlog->scan_rate, defaults.node.bounded_backlog->scan_rate);
+	ASSERT_EQ (conf.node.bounded_backlog->scan_rate_limit, defaults.node.bounded_backlog->scan_rate_limit);
+	ASSERT_EQ (conf.node.bounded_backlog->scan_duty_limit, defaults.node.bounded_backlog->scan_duty_limit);
 
 	ASSERT_EQ (conf.node.websocket_config->enabled, defaults.node.websocket_config->enabled);
 	ASSERT_EQ (conf.node.websocket_config->address, defaults.node.websocket_config->address);
@@ -265,6 +267,8 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.bootstrap_server->channel_limit, defaults.node.bootstrap_server->channel_limit);
 	ASSERT_EQ (conf.node.bootstrap_server->threads, defaults.node.bootstrap_server->threads);
 	ASSERT_EQ (conf.node.bootstrap_server->batch_size, defaults.node.bootstrap_server->batch_size);
+	ASSERT_EQ (conf.node.bootstrap_server->rate_limit, defaults.node.bootstrap_server->rate_limit);
+	ASSERT_EQ (conf.node.bootstrap_server->duty_limit, defaults.node.bootstrap_server->duty_limit);
 
 	ASSERT_EQ (conf.node.vote_replier->channel_limit, defaults.node.vote_replier->channel_limit);
 	ASSERT_EQ (conf.node.vote_replier->threads, defaults.node.vote_replier->threads);
@@ -342,12 +346,14 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	enable = false
 	batch_size = 999
 	rate_limit = 999
+	duty_limit = 99
 
 	[node.bounded_backlog]
 	enable = false
 	batch_size = 999
 	max_queued_notifications = 999
-	scan_rate = 999
+	scan_rate_limit = 999
+	scan_duty_limit = 99
 
 	[node.block_processor]
 	verification_threads = 999
@@ -467,6 +473,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	secondary_work_peers = ["dev.org:998"]
 	max_pruning_age = 999
 	max_pruning_depth = 999
+	pruning_duty_limit = 99
 
 	[node.vote_cache]
 	enable = false
@@ -499,6 +506,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	channel_limit = 999
 	threads = 999
 	batch_size = 999
+	rate_limit = 999
+	duty_limit = 99
 
 	[node.vote_replier]
 	channel_limit = 999
@@ -588,6 +597,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.secondary_work_peers, defaults.node.secondary_work_peers);
 	ASSERT_NE (conf.node.max_pruning_age, defaults.node.max_pruning_age);
 	ASSERT_NE (conf.node.max_pruning_depth, defaults.node.max_pruning_depth);
+	ASSERT_NE (conf.node.pruning_duty_limit, defaults.node.pruning_duty_limit);
 	ASSERT_NE (conf.node.online_weight_minimum, defaults.node.online_weight_minimum);
 	ASSERT_NE (conf.node.representative_vote_weight_minimum, defaults.node.representative_vote_weight_minimum);
 	ASSERT_NE (conf.node.rep_crawler_weight_minimum, defaults.node.rep_crawler_weight_minimum);
@@ -609,10 +619,12 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.backlog_scan->enable, defaults.node.backlog_scan->enable);
 	ASSERT_NE (conf.node.backlog_scan->batch_size, defaults.node.backlog_scan->batch_size);
 	ASSERT_NE (conf.node.backlog_scan->rate_limit, defaults.node.backlog_scan->rate_limit);
+	ASSERT_NE (conf.node.backlog_scan->duty_limit, defaults.node.backlog_scan->duty_limit);
 
 	ASSERT_NE (conf.node.bounded_backlog->enable, defaults.node.bounded_backlog->enable);
 	ASSERT_NE (conf.node.bounded_backlog->batch_size, defaults.node.bounded_backlog->batch_size);
-	ASSERT_NE (conf.node.bounded_backlog->scan_rate, defaults.node.bounded_backlog->scan_rate);
+	ASSERT_NE (conf.node.bounded_backlog->scan_rate_limit, defaults.node.bounded_backlog->scan_rate_limit);
+	ASSERT_NE (conf.node.bounded_backlog->scan_duty_limit, defaults.node.bounded_backlog->scan_duty_limit);
 
 	ASSERT_NE (conf.node.websocket_config->enabled, defaults.node.websocket_config->enabled);
 	ASSERT_NE (conf.node.websocket_config->address, defaults.node.websocket_config->address);
@@ -701,6 +713,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.bootstrap_server->channel_limit, defaults.node.bootstrap_server->channel_limit);
 	ASSERT_NE (conf.node.bootstrap_server->threads, defaults.node.bootstrap_server->threads);
 	ASSERT_NE (conf.node.bootstrap_server->batch_size, defaults.node.bootstrap_server->batch_size);
+	ASSERT_NE (conf.node.bootstrap_server->rate_limit, defaults.node.bootstrap_server->rate_limit);
+	ASSERT_NE (conf.node.bootstrap_server->duty_limit, defaults.node.bootstrap_server->duty_limit);
 
 	ASSERT_NE (conf.node.vote_replier->channel_limit, defaults.node.vote_replier->channel_limit);
 	ASSERT_NE (conf.node.vote_replier->threads, defaults.node.vote_replier->threads);

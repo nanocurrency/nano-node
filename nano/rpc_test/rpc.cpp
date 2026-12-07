@@ -6638,7 +6638,9 @@ TEST (rpc, memory_stats)
 TEST (rpc, stats_samples)
 {
 	nano::test::system system;
-	auto node = add_ipc_enabled_node (system);
+	nano::node_config config;
+	config.backlog_scan->enable = false; // Keeps its batch duration samples out of the response
+	auto node = add_ipc_enabled_node (system, config);
 	auto const rpc_ctx = add_rpc (system, node);
 
 	node->stats.sample (nano::stat::sample::active_election_duration, 1, { 0, 10 });

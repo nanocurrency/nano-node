@@ -52,6 +52,18 @@ bool nano::rate::token_bucket::consume (std::size_t tokens, clock::time_point no
 	return granted;
 }
 
+void nano::rate::token_bucket::force_consume (std::size_t tokens, clock::time_point now)
+{
+	// Rate 0 means limiting is disabled; consuming nothing changes nothing
+	if (limit_m.rate == 0 || tokens == 0)
+	{
+		return;
+	}
+	balance = projected (now) - static_cast<double> (tokens);
+	// Never rewind; `now` may be stale when default arguments are evaluated before the caller's lock
+	last_refill = std::max (last_refill, now);
+}
+
 bool nano::rate::token_bucket::can_consume (std::size_t tokens, clock::time_point now) const
 {
 	// Rate 0 means limiting is disabled; consuming nothing always succeeds
