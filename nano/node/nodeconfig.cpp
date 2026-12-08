@@ -796,3 +796,12 @@ nano::account nano::node_config::random_representative () const
 	auto result (preconfigured_representatives[index]);
 	return result;
 }
+
+nano::database_backend nano::node_config::effective_database_backend () const
+{
+	if (rocksdb_config->enable)
+	{
+		return nano::database_backend::rocksdb;
+	}
+	return database_backend;
+}
