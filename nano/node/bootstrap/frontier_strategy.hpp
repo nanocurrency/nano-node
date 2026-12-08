@@ -27,7 +27,10 @@ public:
 private:
 	void run ();
 
-	nano::account wait_frontier ();
+	// Waits until a head is due, false once stopped
+	bool wait_frontier ();
+	// Picks the head due now and starts its cooldown, or gives the reserved peer back if none is
+	nano::account next_frontier (std::shared_ptr<nano::transport::channel> const & channel);
 	bool request_frontiers (nano::account start, std::shared_ptr<nano::transport::channel> const & channel);
 	void process_frontiers (std::deque<std::pair<nano::account, nano::block_hash>> const & frontiers);
 

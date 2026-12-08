@@ -33,6 +33,8 @@ public:
 
 	// Hands out the cursor of the head that is due at 'now' and starts its cooldown, or zero when no head is due
 	nano::account next (clock::time_point now = clock::now ());
+	// Whether next () would hand out a head at 'now', without handing it out; a check that finds none is counted as next_none
+	bool ready (clock::time_point now = clock::now ()) const;
 	// Feeds a reply to the request that started at 'start' to its head and returns true once the head advances; a reply to a cursor the head has since left is ignored
 	bool process (nano::account start, std::deque<std::pair<nano::account, nano::block_hash>> const & response);
 
@@ -83,6 +85,9 @@ private:
 			processed = 0;
 		}
 	};
+
+	// A head is due while it has room for another request or once its cooldown is over
+	bool due (frontier_head const &, clock::time_point cutoff) const;
 
 	// clang-format off
 	class tag_sequenced {};

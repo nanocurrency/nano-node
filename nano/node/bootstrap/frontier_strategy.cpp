@@ -61,9 +61,8 @@ void frontier_strategy::run_one ()
 		return workers.queued_tasks () < ctx.config.frontier_scan.max_pending;
 	});
 
-	// Pick the range to scan before reserving a peer, so that no peer is held while every head is on cooldown
-	auto frontier = wait_frontier ();
-	if (frontier.is_zero ())
+	// Wait for a head that is due before reserving a peer, so that no peer is held while every head is on cooldown
+	if (!wait_frontier ())
 	{
 		return;
 	}
@@ -74,23 +73,39 @@ void frontier_strategy::run_one ()
 		return;
 	}
 
+	// Pick the head only now, so that its cooldown starts when the request goes out and its cursor reflects the replies that came in meanwhile; this thread is the only one picking heads
+	auto frontier = next_frontier (channel);
+	if (frontier.is_zero ())
+	{
+		return;
+	}
+
 	request_frontiers (frontier, channel);
 }
 
-nano::account frontier_strategy::wait_frontier ()
+bool frontier_strategy::wait_frontier ()
 {
-	nano::account result{ 0 };
-	ctx.wait ([this, &result] () {
+	return ctx.wait_result ([this] () {
 		debug_assert (!ctx.mutex.try_lock ());
-		result = ctx.frontiers.next ();
-		if (!result.is_zero ())
-		{
-			ctx.stats.inc (nano::stat::type::bootstrap_next, nano::stat::detail::next_frontier);
-			return true;
-		}
-		return false;
+		return ctx.frontiers.ready ();
 	});
-	return result;
+}
+
+nano::account frontier_strategy::next_frontier (std::shared_ptr<nano::transport::channel> const & channel)
+{
+	nano::lock_guard<nano::mutex> lock{ ctx.mutex };
+
+	auto frontier = ctx.frontiers.next ();
+	if (frontier.is_zero ())
+	{
+		// A head that was due stays due while this thread, the only one picking heads, waits for the peer
+		debug_assert (false);
+		ctx.peers.release (channel);
+		return { 0 };
+	}
+
+	ctx.stats.inc (nano::stat::type::bootstrap_next, nano::stat::detail::next_frontier);
+	return frontier;
 }
 
 bool frontier_strategy::request_frontiers (nano::account start, std::shared_ptr<nano::transport::channel> const & channel)

@@ -43,7 +43,7 @@ nano::account frontier_scan_index::next (clock::time_point now)
 	{
 		auto const & head = *it;
 
-		if (head.requests < config.consideration_count || head.timestamp < cutoff)
+		if (due (head, cutoff))
 		{
 			stats.inc (nano::stat::type::bootstrap_frontier_scan, (head.requests < config.consideration_count) ? nano::stat::detail::next_by_requests : nano::stat::detail::next_by_timestamp);
 
@@ -63,6 +63,28 @@ nano::account frontier_scan_index::next (clock::time_point now)
 
 	stats.inc (nano::stat::type::bootstrap_frontier_scan, nano::stat::detail::next_none);
 	return { 0 };
+}
+
+bool frontier_scan_index::ready (clock::time_point now) const
+{
+	auto const cutoff = now - config.cooldown;
+
+	auto const result = std::any_of (heads.begin (), heads.end (), [this, cutoff] (frontier_head const & head) {
+		return due (head, cutoff);
+	});
+
+	// The strategy waits on this check rather than on next (), so it is where waiting for a head is counted
+	if (!result)
+	{
+		stats.inc (nano::stat::type::bootstrap_frontier_scan, nano::stat::detail::next_none);
+	}
+
+	return result;
+}
+
+bool frontier_scan_index::due (frontier_head const & head, clock::time_point cutoff) const
+{
+	return head.requests < config.consideration_count || head.timestamp < cutoff;
 }
 
 bool frontier_scan_index::process (nano::account start, std::deque<std::pair<nano::account, nano::block_hash>> const & response)

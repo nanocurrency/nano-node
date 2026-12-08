@@ -1348,3 +1348,37 @@ TEST (bootstrap, dependency_released_during_peer_wait)
 	system.add_node (server_config);
 	ASSERT_ALWAYS_EQ (1s, 0, node.stats.count (nano::stat::type::bootstrap_request, nano::stat::detail::account_info_by_hash));
 }
+
+/*
+ * The frontier scan hands out a head, which is what starts the head's cooldown, only once it has a peer to send the request to.
+ * Handed out while the scan still waited for a peer, the cooldown could run out before the request left, and the head would be asked again at once.
+ * The test checks the order directly, so it needs no timing: nothing is handed out while the scan waits, and the head is handed out with the request.
+ * The peer drops every request, so no answer moves the head on and the long cooldown keeps it to one request.
+ */
+TEST (bootstrap, frontier_cooldown_starts_with_request)
+{
+	nano::test::system system;
+
+	// On the node under test only the frontier scan runs, over one head that waits an hour after its request, and it has no peer to ask yet
+	auto config = system.default_config ();
+	config.bootstrap->enable_priorities = false;
+	config.bootstrap->enable_database_scan = false;
+	config.bootstrap->enable_dependency_walker = false;
+	config.bootstrap->enable_topo_scan = false;
+	config.bootstrap->frontier_scan.head_parallelism = 1;
+	config.bootstrap->frontier_scan.consideration_count = 1;
+	config.bootstrap->frontier_scan.cooldown = 1h;
+	auto & node = *system.add_node (config);
+
+	// The scan sees a head that is due and waits for a peer, without having handed it out
+	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::bootstrap_wait_channel, nano::stat::detail::frontier) >= 1);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::bootstrap_next, nano::stat::detail::next_frontier));
+
+	// A peer joins that drops every bootstrap request, and the scan hands the head out for the one request that goes out
+	auto server_config = system.default_config ();
+	server_config.bootstrap->enable = false;
+	server_config.bootstrap_server->enable = false;
+	system.add_node (server_config);
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::bootstrap_request, nano::stat::detail::frontiers));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::bootstrap_next, nano::stat::detail::next_frontier));
+}
