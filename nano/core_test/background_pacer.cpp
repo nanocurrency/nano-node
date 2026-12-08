@@ -185,29 +185,6 @@ TEST (background_pacer, dropped_ticket)
 }
 
 /*
- * Batches may overlap, each is charged for its own time when it leaves: at 10% two batches of 100ms that ran side by side owe 90ms between them, 900ms of rest
- */
-TEST (background_pacer, batches_overlap)
-{
-	auto const start = test_clock::now ();
-	nano::background_pacer pacer{ { .duty_limit = 10 }, start };
-
-	// Both enter before either leaves
-	auto first = pacer.try_enter (1, start);
-	auto second = pacer.try_enter (1, start);
-	ASSERT_TRUE (first);
-	ASSERT_TRUE (second);
-
-	// Together they took 200ms against the 100ms allowance and the 10ms it earned meanwhile
-	auto const end = start + 100ms;
-	first.leave (1, end);
-	second.leave (1, end);
-	auto const refused = pacer.try_enter (1, end);
-	ASSERT_FALSE (refused);
-	ASSERT_EQ (refused.retry_after, 901ms);
-}
-
-/*
  * The blocking enter waits out a limit on the caller's condition variable, then lets the batch run with the lock held again and reports which limit it waited for
  */
 TEST (background_pacer, enter_waits)

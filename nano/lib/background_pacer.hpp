@@ -80,7 +80,7 @@ private:
  * Two limits apply together: how many items are processed per second and what share of wall time the batches take.
  * A batch runs from enter until its ticket leaves, and is charged then for its time and the items it processed.
  * Both count from when the batch entered, so what refills while it runs is not lost.
- * The item check at enter reserves nothing, so batches that overlap can together exceed the rate until they leave.
+ * One batch runs at a time; a batch must leave before the next one asks to enter.
  * Not thread-safe; the lock its user waits with guards it.
  */
 class background_pacer final
@@ -112,6 +112,9 @@ private:
 
 	// Share of wall time spent inside batches
 	nano::duty_limiter duty;
+
+	// Whether a batch has entered and not left yet
+	bool running{ false };
 };
 }
 

@@ -83,6 +83,9 @@ nano::background_pacer::background_pacer (pacer_params const & params, clock::ti
 
 auto nano::background_pacer::try_enter (std::size_t count, clock::time_point now) -> pacer_ticket
 {
+	// Batches are charged as of when they entered, which loses refill unless they leave in the order they entered
+	debug_assert (!running);
+
 	// The rest owed for earlier batches comes first, the items keep refilling meanwhile
 	auto const rested = duty.ready (now);
 	if (!rested)
@@ -97,11 +100,14 @@ auto nano::background_pacer::try_enter (std::size_t count, clock::time_point now
 		return pacer_ticket{ wait, /* rate limited */ true, /* duty limited */ false };
 	}
 
+	running = true;
 	return pacer_ticket{ *this, count, now };
 }
 
 void nano::background_pacer::charge (std::size_t items, std::chrono::nanoseconds elapsed, clock::time_point now)
 {
+	running = false;
+
 	auto const entered = now - elapsed;
 
 	// Charged as of when the batch entered, so the items that refilled while it ran count in full
