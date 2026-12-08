@@ -360,3 +360,26 @@ TEST (background_pacer, enter_follows_demand)
 	ASSERT_EQ (grown.count, 5u);
 	grown.leave (5);
 }
+
+/*
+ * The blocking enter without a demand is for a batch of one item: it lets one item in, and refuses once the stop holds like the enter with a demand
+ */
+TEST (background_pacer, enter_single)
+{
+	std::mutex mutex;
+	std::condition_variable condition;
+	std::unique_lock lock{ mutex };
+	bool stopped{ false };
+	auto const stop = [&stopped] { return stopped; };
+
+	// Nothing holds the batch back, and it is let in for one item
+	nano::background_pacer pacer{ {} };
+	auto single = pacer.enter (lock, condition, stop);
+	ASSERT_TRUE (single);
+	ASSERT_EQ (single.count, 1u);
+	single.leave (1);
+
+	// With the stop holding there is no batch
+	stopped = true;
+	ASSERT_FALSE (pacer.enter (lock, condition, stop));
+}

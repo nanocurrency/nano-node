@@ -96,6 +96,10 @@ public:
 	template <typename Demand, typename Lock, typename Condition, typename Stop>
 	pacer_ticket enter (Demand demand, Lock & lock, Condition & condition, Stop stop);
 
+	// Waits on the condition until a batch of one item may run; the ticket is false once `stop` holds, the batch must not run then
+	template <typename Lock, typename Condition, typename Stop>
+	pacer_ticket enter (Lock & lock, Condition & condition, Stop stop);
+
 	// Attempts to enter a batch of up to `count` items without waiting; a false ticket says how long until retry is worthwhile
 	pacer_ticket try_enter (std::size_t count, clock::time_point now = clock::now ());
 
@@ -146,4 +150,10 @@ auto nano::background_pacer::enter (Demand demand, Lock & lock, Condition & cond
 	}
 
 	return pacer_ticket{ std::chrono::milliseconds{ 0 }, rate_limited, duty_limited };
+}
+
+template <typename Lock, typename Condition, typename Stop>
+auto nano::background_pacer::enter (Lock & lock, Condition & condition, Stop stop) -> pacer_ticket
+{
+	return enter ([] { return std::size_t{ 1 }; }, lock, condition, std::move (stop));
 }
