@@ -71,6 +71,7 @@ add_executable(
   network_functions.cpp
   network_reachout.cpp
   node.cpp
+  node_config.cpp
   numbers.cpp
   object_stream.cpp
   observer_set.cpp

@@ -34,6 +34,9 @@ public:
 
 	nano::account random_representative () const;
 
+	/** Backend the ledger is kept in: database_backend, or RocksDB when the deprecated `[node.rocksdb] enable` is set */
+	nano::database_backend effective_database_backend () const;
+
 public:
 	nano::network_params network_params;
 

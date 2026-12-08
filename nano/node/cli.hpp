@@ -17,7 +17,8 @@ enum class error_cli
 	database_write_error = 5,
 	reading_config = 6,
 	ambiguous_pruning_voting_options = 7,
-	ambiguous_peering_only_options = 8
+	ambiguous_peering_only_options = 8,
+	unsupported_database_backend = 9
 };
 
 void add_node_options (boost::program_options::options_description &);
