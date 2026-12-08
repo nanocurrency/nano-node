@@ -138,7 +138,17 @@ void account_sets_index::block (nano::account const & account, nano::block_hash 
 		stats.inc (nano::stat::type::bootstrap_account_sets, nano::stat::detail::block);
 
 		debug_assert (blocking.get<tag_account> ().count (account) == 0);
-		blocking.get<tag_account> ().insert ({ account, dependency, now });
+		blocking_entry entry{ account, dependency, now };
+
+		// Accounts blocked on one dependency share its request schedule, but not the account a peer named for it: that answer is unverified, so a late waiter asks again
+		auto const existing = blocking.get<tag_dependency> ().find (dependency);
+		if (existing != blocking.get<tag_dependency> ().end ())
+		{
+			entry.requests = existing->requests;
+			entry.due = existing->due;
+		}
+
+		blocking.get<tag_account> ().insert (entry);
 		trim_overflow ();
 	}
 	else

@@ -471,3 +471,77 @@ TEST (account_sets, dependency_update_and_sync)
 	ASSERT_TRUE (sets.prioritized (dependency_account));
 	ASSERT_EQ (sets.sync_dependencies (), 0);
 }
+
+/*
+ * An account blocked on a dependency that is already on cooldown joins that cooldown, so the dependency is not asked for again early and keeps doubling on one schedule.
+ */
+TEST (account_sets, dependency_request_late_waiter)
+{
+	nano::test::system system;
+	nano::account_sets_config config;
+	config.dependency_cooldown = 1s;
+	nano::bootstrap::account_sets_index sets{ config, system.stats };
+
+	auto const any = [] (nano::block_hash const &) { return true; };
+	auto const now = std::chrono::steady_clock::now ();
+
+	// The first account's dependency is asked for and goes on cooldown
+	nano::account account1{ 1 };
+	auto const dependency = random_hash ();
+	sets.priority_up (account1);
+	sets.block (account1, dependency, now);
+	sets.dependency_requested (dependency, now);
+
+	// A second account blocked on the same dependency during the cooldown does not make it due early
+	nano::account account2{ 2 };
+	sets.priority_up (account2);
+	sets.block (account2, dependency, now + 100ms);
+	ASSERT_TRUE (sets.next_blocking (any, now + 100ms).is_zero ());
+	ASSERT_EQ (sets.next_blocking (any, now + 1s), dependency);
+
+	// The next request doubles the wait for both accounts
+	sets.dependency_requested (dependency, now + 1s);
+	ASSERT_TRUE (sets.next_blocking (any, now + 1s + 2s - 1ms).is_zero ());
+	ASSERT_EQ (sets.next_blocking (any, now + 1s + 2s), dependency);
+}
+
+/*
+ * An account blocked on a dependency whose account a peer has already named does not take that answer over, since nothing verified it.
+ * The dependency is asked for again once its shared cooldown is over, and the new answer replaces the old one for every account waiting on it.
+ */
+TEST (account_sets, dependency_update_late_waiter)
+{
+	nano::test::system system;
+	nano::account_sets_config config;
+	config.dependency_cooldown = 1s;
+	nano::bootstrap::account_sets_index sets{ config, system.stats };
+
+	auto const any = [] (nano::block_hash const &) { return true; };
+	auto const now = std::chrono::steady_clock::now ();
+
+	// The first account's dependency is asked for and a peer names its account, which leaves nothing to ask
+	nano::account account1{ 1 };
+	nano::account first_answer{ 100 };
+	auto const dependency = random_hash ();
+	sets.priority_up (account1);
+	sets.block (account1, dependency, now);
+	sets.dependency_requested (dependency, now);
+	sets.dependency_update (dependency, first_answer);
+	ASSERT_TRUE (sets.next_blocking (any, now + 1s).is_zero ());
+
+	// A second account blocked on the same dependency has it asked for again, but not before the cooldown is over
+	nano::account account2{ 2 };
+	sets.priority_up (account2);
+	sets.block (account2, dependency, now + 100ms);
+	ASSERT_TRUE (sets.next_blocking (any, now + 1s - 1ms).is_zero ());
+	ASSERT_EQ (sets.next_blocking (any, now + 1s), dependency);
+
+	// The second answer names another account and reaches both waiters: nothing is left to ask, and syncing prioritizes that account alone
+	nano::account second_answer{ 200 };
+	sets.dependency_requested (dependency, now + 1s);
+	sets.dependency_update (dependency, second_answer);
+	ASSERT_TRUE (sets.next_blocking (any, now + 1s + 2s).is_zero ());
+	ASSERT_EQ (sets.sync_dependencies (), 1);
+	ASSERT_TRUE (sets.prioritized (second_answer));
+	ASSERT_FALSE (sets.prioritized (first_answer));
+}
