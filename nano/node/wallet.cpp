@@ -1630,6 +1630,9 @@ std::optional<uint32_t> wallet::deterministic_check_impl (nano::store::transacti
 	std::optional<uint32_t> result;
 	for (uint32_t i (index), n (index + deterministic_check_gap); i < n; ++i)
 	{
+		// Replaces a transaction that has grown old, the scan goes on for as long as it finds accounts in use
+		ledger_txn.refresh_if_needed ();
+
 		auto prv = store.deterministic_key (transaction, cipher, i);
 		auto const pub = nano::pub_key (prv);
 		// Check if account received at least 1 block
