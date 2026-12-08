@@ -25,6 +25,7 @@ public:
 	std::chrono::milliseconds cooldown{ 1000 * 3 }; // Minimum time before a prioritized account is requested again
 	std::chrono::seconds blocking_decay{ 15min }; // Blocked accounts older than this are dropped from the blocking set
 	std::chrono::milliseconds dependency_cooldown{ 1000 }; // Minimum time before the account of a blocked account's dependency is asked for again; doubles with every request
+	std::chrono::milliseconds max_backoff{ 1000 * 60 }; // Longest the doubled dependency cooldown grows to; at or below the base cooldown, the wait stays at the base
 };
 
 class frontier_scan_config final

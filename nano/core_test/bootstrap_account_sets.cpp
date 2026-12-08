@@ -285,14 +285,14 @@ TEST (account_sets, dependency_request_cooldown)
 }
 
 /*
- * The cooldown stops growing once it is as long as a blocked account stays in the set.
+ * The cooldown stops growing at the configured longest wait, also when that is not a power of two of the base cooldown.
  */
 TEST (account_sets, dependency_request_cooldown_limit)
 {
 	nano::test::system system;
 	nano::account_sets_config config;
 	config.dependency_cooldown = 1s;
-	config.blocking_decay = 4s;
+	config.max_backoff = 3s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
 	auto const any = [] (nano::block_hash const &) { return true; };
@@ -303,8 +303,8 @@ TEST (account_sets, dependency_request_cooldown_limit)
 	sets.priority_up (account);
 	sets.block (account, dependency, now);
 
-	// The first three requests wait 1, 2 and 4 seconds
-	for (auto const wait : { 1s, 2s, 4s })
+	// The first three requests wait 1, 2 and 3 seconds, the last one capped short of 4
+	for (auto const wait : { 1s, 2s, 3s })
 	{
 		sets.dependency_requested (dependency, now);
 		ASSERT_TRUE (sets.next_blocking (any, now + wait - 1ms).is_zero ());
@@ -312,13 +312,13 @@ TEST (account_sets, dependency_request_cooldown_limit)
 		now += wait;
 	}
 
-	// Every later one waits 4 seconds as well
+	// Every later one waits 3 seconds as well
 	for (int n = 0; n < 5; ++n)
 	{
 		sets.dependency_requested (dependency, now);
-		ASSERT_TRUE (sets.next_blocking (any, now + 4s - 1ms).is_zero ());
-		ASSERT_EQ (sets.next_blocking (any, now + 4s), dependency);
-		now += 4s;
+		ASSERT_TRUE (sets.next_blocking (any, now + 3s - 1ms).is_zero ());
+		ASSERT_EQ (sets.next_blocking (any, now + 3s), dependency);
+		now += 3s;
 	}
 }
 
@@ -544,4 +544,33 @@ TEST (account_sets, dependency_update_late_waiter)
 	ASSERT_EQ (sets.sync_dependencies (), 1);
 	ASSERT_TRUE (sets.prioritized (second_answer));
 	ASSERT_FALSE (sets.prioritized (first_answer));
+}
+
+/*
+ * A longest wait at or below the base cooldown, zero included, keeps every wait at the base: the cooldown never grows, and never shrinks below the base.
+ */
+TEST (account_sets, dependency_request_cooldown_max_below_base)
+{
+	nano::test::system system;
+	nano::account_sets_config config;
+	config.dependency_cooldown = 2s;
+	config.max_backoff = 0ms;
+	nano::bootstrap::account_sets_index sets{ config, system.stats };
+
+	auto const any = [] (nano::block_hash const &) { return true; };
+	auto now = std::chrono::steady_clock::now ();
+
+	nano::account account{ 1 };
+	auto const dependency = random_hash ();
+	sets.priority_up (account);
+	sets.block (account, dependency, now);
+
+	// Every request waits the base 2 seconds
+	for (int n = 0; n < 4; ++n)
+	{
+		sets.dependency_requested (dependency, now);
+		ASSERT_TRUE (sets.next_blocking (any, now + 2s - 1ms).is_zero ());
+		ASSERT_EQ (sets.next_blocking (any, now + 2s), dependency);
+		now += 2s;
+	}
 }

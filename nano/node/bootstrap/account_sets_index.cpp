@@ -251,13 +251,13 @@ std::chrono::milliseconds account_sets_index::request_cooldown (unsigned request
 	// The wait doubles with every request after the first
 	for (unsigned n = 1; n < requests; ++n)
 	{
-		// A wait as long as a blocked entry lives needs no further growth
-		if (cooldown >= config.blocking_decay)
+		// The doubling stops at the configured longest wait, and never shrinks a base cooldown already past it
+		if (cooldown >= config.max_backoff)
 		{
 			break;
 		}
 
-		cooldown *= 2;
+		cooldown = std::min (cooldown * 2, config.max_backoff);
 	}
 
 	return cooldown;
