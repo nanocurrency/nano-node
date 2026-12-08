@@ -267,6 +267,131 @@ TEST (cli, deprecated_node_flags)
 	}
 }
 
+/*
+ * Snapshot refuses a ledger in RocksDB, here chosen through database_backend rather than the deprecated rocksdb.enable.
+ * A copy of a RocksDB ledger opened read only would miss the writes not yet flushed from its log.
+ */
+TEST (cli, snapshot_rocksdb_backend)
+{
+	// A ledger in RocksDB, chosen through --config so that it takes precedence over NANO_BACKEND
+	auto const path = nano::unique_path ();
+	std::vector<std::string> const rocksdb_override{ "node.database_backend=\"rocksdb\"" };
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		flags.config_overrides = rocksdb_override;
+		nano::inactive_node node (path, flags);
+	}
+	auto options = cli_options ({ { "snapshot", "" }, { "data_path", path.string () } });
+	options.emplace ("config", boost::program_options::variable_value (std::vector<nano::config_key_value_pair>{ { "node.database_backend", "rocksdb" } }, false));
+
+	auto const result = run_cli_command (options);
+	ASSERT_EQ (std::error_code (nano::error_cli::unsupported_database_backend), result.error);
+
+	// No copy was made, at the RocksDB path or the LMDB one
+	ASSERT_FALSE (std::filesystem::exists (path / "rocksdb" / "backup"));
+	ASSERT_FALSE (std::filesystem::exists (path / "snapshot.ldb"));
+}
+
+/*
+ * Snapshot copies a ledger in LMDB next to it, and the copy opens as a ledger holding the genesis block.
+ */
+TEST (cli, snapshot_lmdb_backend)
+{
+	// A ledger in LMDB, chosen through --config so that it takes precedence over NANO_BACKEND
+	auto const path = nano::unique_path ();
+	std::vector<std::string> const lmdb_override{ "node.database_backend=\"lmdb\"" };
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		flags.config_overrides = lmdb_override;
+		nano::inactive_node node (path, flags);
+	}
+	auto options = cli_options ({ { "snapshot", "" }, { "data_path", path.string () } });
+	options.emplace ("config", boost::program_options::variable_value (std::vector<nano::config_key_value_pair>{ { "node.database_backend", "lmdb" } }, false));
+
+	auto const result = run_cli_command (options);
+	ASSERT_FALSE (result.error);
+	ASSERT_NE (std::string::npos, result.output.find ("Snapshot completed"));
+	ASSERT_TRUE (std::filesystem::exists (path / "data.ldb"));
+	ASSERT_TRUE (std::filesystem::exists (path / "snapshot.ldb"));
+
+	// The snapshot, put in place of the ledger of a fresh data directory, opens and holds the genesis block
+	auto const restore_path = nano::unique_path ();
+	std::filesystem::copy_file (path / "snapshot.ldb", restore_path / "data.ldb");
+	auto flags = nano::inactive_node_flag_defaults ();
+	flags.read_only = false;
+	flags.config_overrides = lmdb_override;
+	nano::inactive_node node (restore_path, flags);
+	ASSERT_NE (nullptr, node.node->block (node.node->network_params.ledger.genesis->hash ()));
+}
+
+/*
+ * Vacuum refuses a ledger in RocksDB, here chosen through database_backend rather than the deprecated rocksdb.enable.
+ * RocksDB compacts its own data, and copying a ledger opened read only would leave out writes not yet flushed from its log.
+ */
+TEST (cli, vacuum_rocksdb_backend)
+{
+	// A ledger in RocksDB, chosen through --config so that it takes precedence over NANO_BACKEND
+	auto const path = nano::unique_path ();
+	std::vector<std::string> const rocksdb_override{ "node.database_backend=\"rocksdb\"" };
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		flags.config_overrides = rocksdb_override;
+		nano::inactive_node node (path, flags);
+	}
+	auto options = cli_options ({ { "vacuum", "" }, { "data_path", path.string () } });
+	options.emplace ("config", boost::program_options::variable_value (std::vector<nano::config_key_value_pair>{ { "node.database_backend", "rocksdb" } }, false));
+
+	auto const result = run_cli_command (options);
+	ASSERT_EQ (std::error_code (nano::error_cli::unsupported_database_backend), result.error);
+
+	// Nothing was copied or moved, at the RocksDB path or the LMDB ones
+	ASSERT_FALSE (std::filesystem::exists (path / "rocksdb" / "backup"));
+	ASSERT_FALSE (std::filesystem::exists (path / "data.ldb"));
+	ASSERT_FALSE (std::filesystem::exists (path / "vacuumed.ldb"));
+
+	// The ledger still opens and holds its genesis block
+	auto flags = nano::inactive_node_flag_defaults ();
+	flags.config_overrides = rocksdb_override;
+	nano::inactive_node node (path, flags);
+	ASSERT_NE (nullptr, node.node->block (node.node->network_params.ledger.genesis->hash ()));
+}
+
+/*
+ * Vacuum replaces a ledger in LMDB with a compacted copy and keeps the old one as a backup.
+ */
+TEST (cli, vacuum_lmdb_backend)
+{
+	// A ledger in LMDB, chosen through --config so that it takes precedence over NANO_BACKEND
+	auto const path = nano::unique_path ();
+	std::vector<std::string> const lmdb_override{ "node.database_backend=\"lmdb\"" };
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		flags.config_overrides = lmdb_override;
+		nano::inactive_node node (path, flags);
+	}
+	auto options = cli_options ({ { "vacuum", "" }, { "data_path", path.string () } });
+	options.emplace ("config", boost::program_options::variable_value (std::vector<nano::config_key_value_pair>{ { "node.database_backend", "lmdb" } }, false));
+
+	auto const result = run_cli_command (options);
+	ASSERT_FALSE (result.error);
+	ASSERT_NE (std::string::npos, result.output.find ("Vacuum completed"));
+
+	// The compacted copy took the ledger's place and the old ledger is the backup
+	ASSERT_TRUE (std::filesystem::exists (path / "data.ldb"));
+	ASSERT_TRUE (std::filesystem::exists (path / "backup.vacuum.ldb"));
+	ASSERT_FALSE (std::filesystem::exists (path / "vacuumed.ldb"));
+
+	// The vacuumed ledger opens and holds the genesis block
+	auto flags = nano::inactive_node_flag_defaults ();
+	flags.config_overrides = lmdb_override;
+	nano::inactive_node node (path, flags);
+	ASSERT_NE (nullptr, node.node->block (node.node->network_params.ledger.genesis->hash ()));
+}
+
 namespace
 {
 std::string call_cli_command (boost::program_options::variables_map const & vm)

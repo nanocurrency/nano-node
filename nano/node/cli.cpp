@@ -61,6 +61,8 @@ std::string nano::error_cli_messages::message (int ev) const
 			return "Flag --enable_pruning and --enable_voting in node config cannot be used together";
 		case nano::error_cli::ambiguous_peering_only_options:
 			return "Flag --peering_only cannot be used together with --enable_voting or --enable_pruning";
+		case nano::error_cli::unsupported_database_backend:
+			return "Command only works on the LMDB backend";
 	}
 
 	return "Invalid error code";
@@ -74,8 +76,8 @@ void nano::add_node_options (boost::program_options::options_description & descr
 	("account_create", "Insert next deterministic key in to <wallet>")
 	("account_get", "Get account number for the <key>")
 	("account_key", "Get the public key for <account>")
-	("vacuum", "Compact database. If data_path is missing, the database in data directory is compacted.")
-	("snapshot", "Compact database and create snapshot, functions similar to vacuum but does not replace the existing database")
+	("vacuum", "Compact database. If data_path is missing, the database in data directory is compacted. LMDB only.")
+	("snapshot", "Compact database and create snapshot, functions similar to vacuum but does not replace the existing database. LMDB only.")
 	("data_path", boost::program_options::value<std::string> (), "Use the supplied path as the data directory")
 	("network", boost::program_options::value<std::string> (), "Use the supplied network (live, test, beta or dev)")
 	("clear_send_ids", "Remove all send IDs from the database (dangerous: not intended for production use)")
@@ -403,55 +405,27 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 		try
 		{
 			auto using_rocksdb = is_using_rocksdb (data_path, vm, ec);
+			if (!ec && using_rocksdb)
+			{
+				std::cerr << "Vacuum only works on the LMDB backend" << std::endl;
+				ec = nano::error_cli::unsupported_database_backend;
+			}
 			if (!ec)
 			{
-				std::cout << "Vacuuming database copy in ";
-				std::filesystem::path source_path;
-				std::filesystem::path backup_path;
-				std::filesystem::path vacuum_path;
-				if (using_rocksdb)
-				{
-					source_path = data_path / "rocksdb";
-					backup_path = source_path / "backup";
-					vacuum_path = backup_path / "vacuumed";
-					if (!std::filesystem::exists (vacuum_path))
-					{
-						std::filesystem::create_directories (vacuum_path);
-					}
-
-					std::cout << source_path << "\n";
-				}
-				else
-				{
-					source_path = data_path / "data.ldb";
-					backup_path = data_path / "backup.vacuum.ldb";
-					vacuum_path = data_path / "vacuumed.ldb";
-					std::cout << data_path << "\n";
-				}
+				auto const source_path = data_path / "data.ldb";
+				auto const backup_path = data_path / "backup.vacuum.ldb";
+				auto const vacuum_path = data_path / "vacuumed.ldb";
+				std::cout << "Vacuuming database copy in " << data_path << "\n";
 				std::cout << "This may take a while..." << std::endl;
 
 				copy_database (data_path, vm, vacuum_path);
 
 				// Note that these throw on failure
 				std::cout << "Finalizing" << std::endl;
-				if (using_rocksdb)
-				{
-					nano::remove_all_files_in_dir (backup_path);
-					nano::move_all_files_to_dir (source_path, backup_path);
-					nano::move_all_files_to_dir (vacuum_path, source_path);
-					std::filesystem::remove_all (vacuum_path);
-				}
-				else
-				{
-					std::filesystem::remove (backup_path);
-					std::filesystem::rename (source_path, backup_path);
-					std::filesystem::rename (vacuum_path, source_path);
-				}
+				std::filesystem::remove (backup_path);
+				std::filesystem::rename (source_path, backup_path);
+				std::filesystem::rename (vacuum_path, source_path);
 				std::cout << "Vacuum completed" << std::endl;
-			}
-			else
-			{
-				std::cerr << "Vacuum failed. RocksDB is enabled but the node has not been built with RocksDB support" << std::endl;
 			}
 		}
 		catch (std::filesystem::filesystem_error const & ex)
@@ -475,30 +449,21 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 		try
 		{
 			auto using_rocksdb = is_using_rocksdb (data_path, vm, ec);
+			if (!ec && using_rocksdb)
+			{
+				std::cerr << "Snapshot only works on the LMDB backend, for RocksDB copy the rocksdb directory of a stopped node" << std::endl;
+				ec = nano::error_cli::unsupported_database_backend;
+			}
 			if (!ec)
 			{
-				std::filesystem::path source_path;
-				std::filesystem::path snapshot_path;
-				if (using_rocksdb)
-				{
-					source_path = data_path / "rocksdb";
-					snapshot_path = source_path / "backup";
-				}
-				else
-				{
-					source_path = data_path / "data.ldb";
-					snapshot_path = data_path / "snapshot.ldb";
-				}
+				auto const source_path = data_path / "data.ldb";
+				auto const snapshot_path = data_path / "snapshot.ldb";
 
 				std::cout << "Database snapshot of " << source_path << " to " << snapshot_path << " in progress" << std::endl;
 				std::cout << "This may take a while..." << std::endl;
 
 				copy_database (data_path, vm, snapshot_path);
 				std::cout << "Snapshot completed, This can be found at " << snapshot_path << std::endl;
-			}
-			else
-			{
-				std::cerr << "Snapshot failed. RocksDB is enabled but the node has not been built with RocksDB support" << std::endl;
 			}
 		}
 		catch (std::filesystem::filesystem_error const & ex)
@@ -1760,10 +1725,11 @@ bool is_using_rocksdb (std::filesystem::path const & data_path, boost::program_o
 	auto error = nano::read_node_config_toml (data_path, config, nano::config_overrides (vm));
 	if (!error)
 	{
-		return config.node.rocksdb_config->enable;
+		return config.node.effective_database_backend () == nano::database_backend::rocksdb;
 	}
 	else
 	{
+		std::cerr << "Error reading config: " << error.get_message () << std::endl;
 		ec = nano::error_cli::reading_config;
 	}
 
