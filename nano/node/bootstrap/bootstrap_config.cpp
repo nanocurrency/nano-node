@@ -104,6 +104,26 @@ nano::error nano::topo_scan_config::serialize (nano::tomlconfig & toml) const
 }
 
 /*
+ * database_scan_config
+ */
+
+nano::error nano::database_scan_config::deserialize (nano::tomlconfig & toml)
+{
+	toml.get ("batch_size", batch_size);
+	toml.get ("pull_count", pull_count);
+
+	return toml.get_error ();
+}
+
+nano::error nano::database_scan_config::serialize (nano::tomlconfig & toml) const
+{
+	toml.put ("batch_size", batch_size, "Number of accounts the database scan reads from each ledger table at a time.\ntype:uint64");
+	toml.put ("pull_count", pull_count, "Number of blocks requested in each database scan pull, including the block the pull starts from.\ntype:uint64");
+
+	return toml.get_error ();
+}
+
+/*
  * bootstrap_config
  */
 
@@ -150,6 +170,12 @@ nano::error nano::bootstrap_config::deserialize (nano::tomlconfig & toml)
 		topo_scan.deserialize (config_l);
 	}
 
+	if (toml.has_key ("database_scan"))
+	{
+		auto config_l = toml.get_required_child ("database_scan");
+		database_scan.deserialize (config_l);
+	}
+
 	return toml.get_error ();
 }
 
@@ -189,6 +215,10 @@ nano::error nano::bootstrap_config::serialize (nano::tomlconfig & toml) const
 	nano::tomlconfig topo_scan_l;
 	topo_scan.serialize (topo_scan_l);
 	toml.put_child ("topo_scan", topo_scan_l);
+
+	nano::tomlconfig database_scan_l;
+	database_scan.serialize (database_scan_l);
+	toml.put_child ("database_scan", database_scan_l);
 
 	return toml.get_error ();
 }

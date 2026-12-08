@@ -30,6 +30,7 @@ class bootstrap_server_config;
 class bootstrap_service;
 class cementing_set;
 class cementing_set_config;
+class database_scan_config;
 class distributed_work_factory;
 class election;
 struct election_snapshot;
