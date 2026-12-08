@@ -1980,11 +1980,6 @@ nano::result<nano::raw_key> wallet::fetch_prv (nano::account const & pub_a) cons
 	return store.fetch (transaction, pub_a);
 }
 
-bool wallet::live ()
-{
-	return !closed;
-}
-
 std::unordered_set<nano::account> wallet::reps () const
 {
 	return *representatives.lock ();
@@ -2166,12 +2161,15 @@ void wallets::start ()
 
 void wallets::stop ()
 {
-	decltype (actions) pending;
 	{
 		// The scan threads check stopped under mutex right before they wait, setting it under the same mutex keeps the notify below from being lost
 		nano::lock_guard<nano::mutex> lock{ mutex };
-		nano::lock_guard<nano::mutex> action_lock{ action_mutex };
 		stopped = true;
+	}
+	decltype (actions) pending;
+	{
+		// The action thread checks stopped under action_mutex right before it waits, so taking that mutex once the flag is set does the same for it
+		nano::lock_guard<nano::mutex> action_lock{ action_mutex };
 		pending.swap (actions);
 	}
 	condition.notify_all ();
@@ -2278,8 +2276,6 @@ bool wallets::destroy (nano::wallet_id const & id_a)
 {
 	auto transaction (tx_begin_write ());
 	nano::lock_guard<nano::mutex> lock{ mutex };
-	// action_mutex should be after transactions to prevent deadlocks in deterministic_insert () & insert_adhoc ()
-	nano::lock_guard<nano::mutex> action_lock{ action_mutex };
 	auto existing (items.find (id_a));
 	if (existing == items.end ())
 	{
@@ -2350,7 +2346,7 @@ void wallets::queue_wallet_action (nano::uint128_t const & amount_a, std::shared
 {
 	{
 		nano::lock_guard<nano::mutex> action_lock{ action_mutex };
-		if (!stopped && wallet_a->live ())
+		if (!stopped && !wallet_a->closed)
 		{
 			actions.emplace (amount_a, queued_action{ wallet_a, std::move (action_a), std::move (cancel) });
 			condition.notify_all ();
@@ -2677,12 +2673,8 @@ void wallets::do_wallet_actions ()
 			auto first (actions.begin ());
 			auto current = std::move (first->second);
 			actions.erase (first);
-			// `wallets::destroy()` takes `action_mutex` before clearing `store.handle`,
-			// so while we hold `action_lock` the handle is stable. The subsequent
-			// action runs with `action_lock` released; anything inside the
-			// action that touches `store.handle` must rely on its own synchronization
-			// (e.g. LMDB's single-writer rule for `work_cache_blocking`).
-			auto const live = current.target->live ();
+			// Skips a wallet destroyed by now, one destroyed later is found out by the operations of the action itself
+			auto const live = !current.target->closed;
 			action_lock.unlock ();
 			if (live)
 			{

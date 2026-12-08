@@ -272,9 +272,6 @@ public:
 	void serialize_json (std::string & json);
 	void write_backup (std::filesystem::path const & path);
 
-	// Status
-	bool live ();
-
 public:
 	std::function<void (bool, bool)> lock_observer;
 	nano::wallet::wallet_store store;
@@ -448,7 +445,10 @@ public:
 
 	// Guards items and keeps a wallet from being destroyed under an operation reading it, taken after a wallet write transaction and before a wallet read transaction
 	mutable nano::mutex mutex;
+
+	// Guards actions, taken last: nothing is locked or begun while it is held
 	mutable nano::mutex action_mutex;
+
 	nano::condition_variable condition;
 	nano::condition_variable reps_condition;
 	nano::condition_variable receivable_condition;
