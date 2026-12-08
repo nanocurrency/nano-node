@@ -1,7 +1,7 @@
 #pragma once
 
+#include <nano/lib/background_pacer.hpp>
 #include <nano/lib/interval.hpp>
-#include <nano/lib/rate_limiting.hpp>
 #include <nano/lib/thread_pool.hpp>
 #include <nano/messages/fwd.hpp>
 #include <nano/node/bootstrap/bootstrap_context.hpp>
@@ -66,6 +66,9 @@ private:
 	// Worker-pool task: drop already-present blocks, hand the rest to the fetch engine
 	void precheck (head_index head, std::deque<nano::topo_key> entries);
 
+	// Repair pool task: the pre-check of a repair page, held to the repair pacer
+	void precheck_paced (head_index head, std::deque<nano::topo_key> entries);
+
 private:
 	bootstrap_context & ctx;
 
@@ -82,9 +85,9 @@ private:
 	nano::thread_pool spearhead_workers;
 	nano::thread_pool repair_workers;
 
-	// Paces repair-head page scans: the repair sweep re-verifies the discovered range indefinitely, and each page is a
+	// Paces the pre-checks of repair pages: the repair sweep re-verifies the discovered range indefinitely, and each page is a
 	// ledger read, so it must not run at line rate like the spearhead does
-	nano::rate_limiter repair_limiter;
+	nano::background_pacer repair_pacer;
 
 	// Rate-limits the "not enough peers" warning while discovery is starved
 	nano::interval starvation_warning_interval;
