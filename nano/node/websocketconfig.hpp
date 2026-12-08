@@ -1,7 +1,7 @@
 #pragma once
 
 #include <nano/lib/constants.hpp>
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error.hpp>
 
 #include <memory>
 

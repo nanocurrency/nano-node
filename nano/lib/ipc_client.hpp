@@ -2,7 +2,7 @@
 
 #include <nano/ipc_flatbuffers_lib/flatbuffer_producer.hpp>
 #include <nano/lib/asio.hpp>
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error.hpp>
 #include <nano/lib/ipc.hpp>
 #include <nano/lib/utility.hpp>
 

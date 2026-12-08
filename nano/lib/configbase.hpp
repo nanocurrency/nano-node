@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error.hpp>
 
 #include <boost/lexical_cast.hpp>
 #include <boost/type_traits.hpp>

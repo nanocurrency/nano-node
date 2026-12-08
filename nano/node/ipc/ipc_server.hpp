@@ -1,6 +1,6 @@
 #pragma once
 
-#include <nano/lib/errors.hpp>
+#include <nano/lib/error.hpp>
 #include <nano/lib/ipc.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/node/ipc/ipc_access_config.hpp>
