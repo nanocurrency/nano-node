@@ -388,7 +388,8 @@ public:
 	// Receivable
 	bool search_receivable (nano::wallet_id const &);
 	void search_receivable_all ();
-	void receive_confirmed (nano::block_hash const & hash, nano::account const & destination);
+	// Receives a cemented send into every local wallet that holds its destination
+	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
 
 	// Wallet actions queue
 	void do_wallet_actions ();

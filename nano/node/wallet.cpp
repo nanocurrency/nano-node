@@ -2348,32 +2348,32 @@ void wallets::run_receivable_scan ()
 	}
 }
 
-void wallets::receive_confirmed (nano::block_hash const & hash_a, nano::account const & destination_a)
+void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination)
 {
 	auto wallets_l = all_wallets ();
 	auto wallet_transaction = tx_begin_read ();
 	for ([[maybe_unused]] auto const & [id, wallet] : wallets_l)
 	{
-		if (wallet->store.exists (wallet_transaction, destination_a))
+		if (wallet->store.exists (wallet_transaction, destination))
 		{
 			nano::account representative;
 			representative = wallet->store.representative (wallet_transaction);
-			auto pending = ledger.any.pending_get (ledger.tx_begin_read (), nano::pending_key (destination_a, hash_a));
+			auto pending = ledger.any.pending_get (ledger.tx_begin_read (), nano::pending_key (destination, send_hash));
 			if (pending)
 			{
 				auto amount (pending->amount.number ());
-				wallet->receive_async (hash_a, representative, amount, destination_a, [] (std::shared_ptr<nano::block> const &) {});
+				wallet->receive_async (send_hash, representative, amount, destination, [] (std::shared_ptr<nano::block> const &) {});
 			}
 			else
 			{
-				if (!ledger.cemented.block_exists_or_pruned (ledger.tx_begin_read (), hash_a))
+				if (!ledger.cemented.block_exists_or_pruned (ledger.tx_begin_read (), send_hash))
 				{
-					logger.warn (nano::log::type::wallet, "Confirmed block is missing: {}", hash_a);
+					logger.warn (nano::log::type::wallet, "Confirmed block is missing: {}", send_hash);
 					debug_assert (false, "confirmed block is missing");
 				}
 				else
 				{
-					logger.warn (nano::log::type::wallet, "Block has already been received: {}", hash_a);
+					logger.warn (nano::log::type::wallet, "Block has already been received: {}", send_hash);
 				}
 			}
 		}

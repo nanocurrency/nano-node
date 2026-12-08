@@ -472,7 +472,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 		if (block->is_send ())
 		{
 			wallet_workers.post ([this, hash = block->hash (), destination = block->destination ()] () {
-				wallets.receive_confirmed (hash, destination);
+				wallets.receive_cemented_send (hash, destination);
 			});
 		}
 	});
