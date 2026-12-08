@@ -21,8 +21,12 @@ private:
 	void run ();
 	void run_sync ();
 
-	nano::block_hash next_blocking ();
-	nano::block_hash wait_blocking ();
+	// The dependency due to be asked about, if any, without picking it
+	nano::block_hash due_blocking (std::chrono::steady_clock::time_point now);
+	// Waits until a dependency is due, false once stopped
+	bool wait_blocking ();
+	// Picks the dependency due now and starts its cooldown, or gives the reserved peer back if none is due any more
+	nano::block_hash next_blocking (std::shared_ptr<nano::transport::channel> const & channel);
 	bool request_info (nano::block_hash hash, std::shared_ptr<nano::transport::channel> const & channel);
 
 	bootstrap_context & ctx;

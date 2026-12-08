@@ -1243,3 +1243,108 @@ TEST (bootstrap, pulled_send_keeps_sender_in_full_priority_set)
 	ASSERT_TIMELY (5s, !node.bootstrap.blocked (destination.pub));
 	ASSERT_TRUE (node.bootstrap.prioritized (sender.pub));
 }
+
+/*
+ * The walker picks a dependency, which is what starts its cooldown, only once it has a peer to send the request to.
+ * Picked while the walker still waited for a peer, the cooldown could run out before the request left, and an answer that the peer does not know the block would be followed by another request at once.
+ * The test checks the order directly, so it needs no timing: nothing is picked while the walker waits, and the pick comes with the request.
+ */
+TEST (bootstrap, dependency_cooldown_starts_with_request)
+{
+	nano::test::system system;
+
+	// On the node under test only the dependency walker runs, and it has no peer to ask yet
+	auto config = system.default_config ();
+	config.bootstrap->enable_priorities = false;
+	config.bootstrap->enable_database_scan = false;
+	config.bootstrap->enable_frontier_scan = false;
+	config.bootstrap->enable_topo_scan = false;
+	config.bootstrap->account_sets.dependency_cooldown = 1h;
+	auto & node = *system.add_node (config);
+
+	// The first block of an account, receiving from a block that exists nowhere
+	nano::keypair key;
+	nano::state_block_builder builder;
+	auto const open = builder.make_block ()
+					  .account (key.pub)
+					  .previous (0)
+					  .representative (key.pub)
+					  .link (nano::test::random_hash ())
+					  .balance (1)
+					  .sign (key.prv, key.pub)
+					  .work (*system.work.generate (key.pub))
+					  .build ();
+
+	// The account is prioritized, then bootstrap delivers its open block, which blocks the account on the missing source
+	node.bootstrap.prioritize (key.pub);
+	node.block_processor.add (open, nano::block_source::bootstrap);
+	ASSERT_TIMELY (5s, node.bootstrap.blocked (key.pub));
+
+	// The walker sees the dependency and waits for a peer, without having picked it
+	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::bootstrap_wait_channel, nano::stat::detail::dependency) >= 1);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::bootstrap_next, nano::stat::detail::next_blocking));
+
+	// A peer that pulls nothing itself joins, and the walker picks the dependency for the one request that goes out
+	auto server_config = system.default_config ();
+	server_config.bootstrap->enable = false;
+	system.add_node (server_config);
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::bootstrap_request, nano::stat::detail::account_info_by_hash));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::bootstrap_next, nano::stat::detail::next_blocking));
+}
+
+/*
+ * A dependency whose waiting account is released while the walker waits for a peer is not asked about once a peer is there.
+ * The walker picks what to ask only once it has a peer, and gives the peer back when nothing is due any more.
+ */
+TEST (bootstrap, dependency_released_during_peer_wait)
+{
+	nano::test::system system;
+
+	// On the node under test only the dependency walker runs, and it has no peer to ask yet
+	auto config = system.default_config ();
+	config.bootstrap->enable_priorities = false;
+	config.bootstrap->enable_database_scan = false;
+	config.bootstrap->enable_frontier_scan = false;
+	config.bootstrap->enable_topo_scan = false;
+	auto & node = *system.add_node (config);
+
+	// A send from the genesis account and the open block that receives it
+	nano::keypair key;
+	nano::state_block_builder builder;
+	auto const send = builder.make_block ()
+					  .account (nano::dev::genesis_key.pub)
+					  .previous (nano::dev::genesis->hash ())
+					  .representative (nano::dev::genesis_key.pub)
+					  .link (key.pub)
+					  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+					  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+					  .work (*system.work.generate (nano::dev::genesis->hash ()))
+					  .build ();
+	auto const open = builder.make_block ()
+					  .account (key.pub)
+					  .previous (0)
+					  .representative (key.pub)
+					  .link (send->hash ())
+					  .balance (nano::Knano_ratio)
+					  .sign (key.prv, key.pub)
+					  .work (*system.work.generate (key.pub))
+					  .build ();
+
+	// Bootstrap delivers the open block before the send, which blocks the account on the send
+	node.bootstrap.prioritize (key.pub);
+	node.block_processor.add (open, nano::block_source::bootstrap);
+	ASSERT_TIMELY (5s, node.bootstrap.blocked (key.pub));
+
+	// The walker sees the dependency and waits for a peer to ask
+	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::bootstrap_wait_channel, nano::stat::detail::dependency) >= 1);
+
+	// The send arrives while the walker waits for a peer, which releases the account
+	node.block_processor.add (send, nano::block_source::live);
+	ASSERT_TIMELY (5s, !node.bootstrap.blocked (key.pub));
+
+	// A peer that pulls nothing itself joins, and the walker has nothing left to ask it
+	auto server_config = system.default_config ();
+	server_config.bootstrap->enable = false;
+	system.add_node (server_config);
+	ASSERT_ALWAYS_EQ (1s, 0, node.stats.count (nano::stat::type::bootstrap_request, nano::stat::detail::account_info_by_hash));
+}
