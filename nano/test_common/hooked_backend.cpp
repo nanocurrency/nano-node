@@ -135,6 +135,11 @@ nano::store::write_transaction nano::test::hooked_backend::tx_begin_write ()
 	return inner->tx_begin_write ();
 }
 
+nano::database_backend nano::test::hooked_backend::get_type () const
+{
+	return inner->get_type ();
+}
+
 std::string nano::test::hooked_backend::get_vendor () const
 {
 	return inner->get_vendor ();

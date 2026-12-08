@@ -1,3 +1,4 @@
+#include <nano/lib/common.hpp>
 #include <nano/store/lmdb/backend_lmdb.hpp>
 #include <nano/store/lmdb/common.hpp>
 #include <nano/store/lmdb/iterator.hpp>
@@ -279,6 +280,11 @@ void backend_lmdb::copy_with_compaction (std::filesystem::path const & destinati
 	{
 		throw std::runtime_error ("Database copy with compaction failed: " + error_string (status));
 	}
+}
+
+nano::database_backend backend_lmdb::get_type () const
+{
+	return nano::database_backend::lmdb;
 }
 
 std::string backend_lmdb::get_vendor () const

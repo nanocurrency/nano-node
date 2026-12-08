@@ -1,3 +1,4 @@
+#include <nano/lib/common.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/store/rocksdb/backend_rocksdb.hpp>
@@ -641,6 +642,11 @@ void backend_rocksdb::copy_with_compaction (std::filesystem::path const & destin
 	// Open it so that it flushes all WAL files
 	backend_rocksdb temp_backend (destination_path, config, nano::default_logger ());
 	// Opening a database causes WAL to be flushed
+}
+
+nano::database_backend backend_rocksdb::get_type () const
+{
+	return nano::database_backend::rocksdb;
 }
 
 std::string backend_rocksdb::get_vendor () const
