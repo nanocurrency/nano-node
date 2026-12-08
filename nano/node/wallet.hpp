@@ -90,6 +90,8 @@ public:
 	bool attempt_password (nano::store::transaction const &, std::string const & password);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::store::transaction const &, std::string const & password) const;
+	// The same for a key already derived from the password and the wallet's salt
+	bool unlocked_with (nano::store::transaction const &, nano::raw_key const & password_key) const;
 	// Atomically clears the password, locking the wallet; serialized against rekey and attempt_password
 	void password_clear ();
 	nano::raw_key seed (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
@@ -123,7 +125,10 @@ public:
 	iterator begin (nano::store::transaction const &, nano::account const & key) const;
 	iterator begin (nano::store::transaction const &) const;
 	iterator end (nano::store::transaction const &) const;
+	// Derives the password key with the wallet's salt, read through the transaction
 	nano::raw_key derive_key (nano::store::transaction const &, std::string const & password) const;
+	// Derives the password key from a salt read earlier, so that the slow derivation needs no transaction
+	nano::raw_key derive_key (nano::uint256_union const & salt, std::string const & password) const;
 	void serialize_json (nano::store::transaction const &, std::string & json) const;
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
@@ -181,6 +186,7 @@ public:
 
 /**
  * A wallet is a set of account keys encrypted by a common encryption key
+ * It may be destroyed while it is still held. Its operations then leave the store alone and fail, with wallet_not_found where they return an error code, or read as empty
  */
 class wallet final : public std::enable_shared_from_this<wallet>
 {
@@ -300,6 +306,9 @@ private: // Internal implementation methods (accept transactions for batching sc
 
 private:
 	nano::locked<std::unordered_set<nano::account>> representatives;
+
+	// Set once the wallet is destroyed or a reload finds it gone. Changes only with the wallet write transaction and wallets::mutex both held, so an operation that holds either can rely on it and on the store staying usable
+	std::atomic<bool> closed{ false };
 
 public:
 	// Consecutive unused accounts scanned past the last used one before a seed scan gives up
@@ -437,7 +446,7 @@ public:
 
 	nano::kdf kdf;
 
-	// Guards items, taken after a wallet write transaction and before a wallet read transaction
+	// Guards items and keeps a wallet from being destroyed under an operation reading it, taken after a wallet write transaction and before a wallet read transaction
 	mutable nano::mutex mutex;
 	mutable nano::mutex action_mutex;
 	nano::condition_variable condition;

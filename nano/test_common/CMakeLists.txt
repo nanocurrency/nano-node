@@ -6,6 +6,8 @@ add_library(
   common.cpp
   hooked_backend.hpp
   hooked_backend.cpp
+  hooked_wallets_backend.hpp
+  hooked_wallets_backend.cpp
   ledger_context.hpp
   ledger_context.cpp
   make_store.hpp
