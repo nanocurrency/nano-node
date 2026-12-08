@@ -24,8 +24,10 @@ using namespace std::chrono_literals;
 
 namespace
 {
-// Per-pool cap on pre-check pages in flight; the scan loop back-pressures each head class on this so pages are never dropped
-constexpr std::size_t max_precheck_tasks = 64;
+// Cap on spearhead pre-check pages in flight; the scan loop back-pressures the spearhead on this so pages are never dropped
+constexpr std::size_t max_spearhead_precheck_tasks = 64;
+// Cap on repair pre-check pages in flight, short so that the scan loop stays in step with the repair pacer
+constexpr std::size_t max_repair_precheck_tasks = 4;
 // Maximum blocks released to the block processor per submit iteration
 constexpr std::size_t max_submit_batch = 256;
 }
@@ -131,9 +133,9 @@ void topo_strategy::scan_one ()
 	// band is a few pages per spearhead fast-forward and heals what the jump skipped, so it stays on either way.
 	std::optional<topo_scan::request> req;
 	ctx.wait ([this, &req] () {
-		bool const repair_open = repair_workers.queued_tasks () < max_precheck_tasks;
+		bool const repair_open = repair_workers.queued_tasks () < max_repair_precheck_tasks;
 		topo_scan::head_gates gates{
-			.include_spearhead = gaps.count () < ctx.config.topo_scan.max_gaps && spearhead_workers.queued_tasks () < max_precheck_tasks,
+			.include_spearhead = gaps.count () < ctx.config.topo_scan.max_gaps && spearhead_workers.queued_tasks () < max_spearhead_precheck_tasks,
 			.include_trailing_repair = repair_open,
 			.include_broad_repair = repair_open && ctx.ledger.flags.topo_index,
 		};
@@ -443,6 +445,10 @@ void topo_strategy::precheck_paced (head_index head, std::deque<nano::topo_key> 
 	lock.lock ();
 
 	ticket.leave (/* pages */ 1, finished);
+
+	lock.unlock ();
+
+	ctx.condition.notify_all (); // Wake the scan loop, this page leaves the repair queue
 }
 
 void topo_strategy::precheck (head_index head, std::deque<nano::topo_key> entries)
