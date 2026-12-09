@@ -718,3 +718,32 @@ TEST (priority_scheduler, vacancy_without_notification)
 	// The run loop finds the vacancy on its next periodic check
 	ASSERT_TIMELY (5s, node.active.active (queued->qualified_root ()));
 }
+
+/*
+ * Verifies that a periodic check which finds nothing to start stays silent.
+ *
+ * Focus:
+ * - The run loop wakes up every check interval even without a notification. With nothing to activate it has to go
+ *   back to waiting, without counting a loop pass or reporting an empty batch of activations.
+ *
+ * Test outline:
+ * - Use a short check interval and leave the pool empty.
+ * - Let many check intervals pass.
+ * - Assert that no loop pass was counted, a pass is what activates blocks and reports the batch.
+ */
+TEST (priority_scheduler, idle_check)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	// Short enough for many periodic checks to fit into the wait below
+	config.priority_scheduler->check_interval = 10ms;
+	auto & node = *system.add_node (config);
+
+	// Nothing is queued, so every check in this time comes back empty
+	WAIT (200ms);
+
+	// None of them counted as a loop pass
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::election_scheduler, nano::stat::detail::loop));
+}
