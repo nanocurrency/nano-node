@@ -160,7 +160,7 @@ auto nano::transport::tcp_channels::create (const std::shared_ptr<nano::transpor
 	auto [_, inserted] = index.emplace (channel, socket, server);
 	release_assert (inserted, "channel endpoint already registered");
 
-	attempts.get<endpoint_tag> ().erase (endpoint);
+	reachouts.erase (endpoint);
 
 	node.stats.inc (nano::stat::type::tcp_channels, nano::stat::detail::channel_accepted);
 	node.logger.debug (nano::log::type::tcp_channels, "Accepted channel: {} ({}) ({})",
@@ -299,7 +299,7 @@ bool nano::transport::tcp_channels::max_ip_connections (nano::tcp_endpoint const
 	result = channels.get<ip_address_tag> ().count (address) >= node.config.network->max_peers_per_ip;
 	if (!result)
 	{
-		result = attempts.get<ip_address_tag> ().count (address) >= node.config.network->max_peers_per_ip;
+		result = reachouts.count_per_ip (endpoint_a.address ()) >= node.config.network->max_peers_per_ip;
 	}
 	if (result)
 	{
@@ -320,7 +320,7 @@ bool nano::transport::tcp_channels::max_subnetwork_connections (nano::tcp_endpoi
 	result = channels.get<subnetwork_tag> ().count (subnet) >= node.config.network->max_peers_per_subnetwork;
 	if (!result)
 	{
-		result = attempts.get<subnetwork_tag> ().count (subnet) >= node.config.network->max_peers_per_subnetwork;
+		result = reachouts.count_per_subnetwork (endpoint_a.address ()) >= node.config.network->max_peers_per_subnetwork;
 	}
 	if (result)
 	{
@@ -363,8 +363,13 @@ bool nano::transport::tcp_channels::track_reachout (nano::endpoint const & endpo
 	}
 
 	nano::lock_guard<nano::mutex> lock{ mutex };
-	auto [it, inserted] = attempts.emplace (tcp_endpoint);
-	return inserted;
+	return reachouts.track (tcp_endpoint, std::chrono::steady_clock::now ());
+}
+
+void nano::transport::tcp_channels::release_reachout (nano::endpoint const & endpoint)
+{
+	nano::lock_guard<nano::mutex> lock{ mutex };
+	reachouts.erase (nano::transport::map_endpoint_to_tcp (endpoint));
 }
 
 void nano::transport::tcp_channels::purge (std::chrono::steady_clock::time_point cutoff_deadline)
@@ -413,8 +418,7 @@ void nano::transport::tcp_channels::purge (std::chrono::steady_clock::time_point
 	nano::unique_lock<nano::mutex> lock{ mutex };
 
 	// Remove keepalive attempt tracking for attempts older than cutoff
-	auto attempts_cutoff (attempts.get<last_attempt_tag> ().lower_bound (cutoff_deadline));
-	attempts.get<last_attempt_tag> ().erase (attempts.get<last_attempt_tag> ().begin (), attempts_cutoff);
+	reachouts.purge (cutoff_deadline);
 
 	// Erase dead channels from list, but close them outside of the lock
 	auto erased_connections = erase_if_and_collect (channels, [this] (auto const & entry) {
@@ -539,6 +543,6 @@ nano::container_info nano::transport::tcp_channels::container_info () const
 
 	nano::container_info info;
 	info.put ("channels", channels.size ());
-	info.put ("attempts", attempts.size ());
+	info.put ("attempts", reachouts.size ());
 	return info;
 }

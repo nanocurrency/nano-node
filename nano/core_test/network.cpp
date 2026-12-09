@@ -165,9 +165,9 @@ TEST (network, send_valid_publish)
 TEST (network, peer_max_tcp_attempts)
 {
 	nano::test::system system;
-	// Cleanup off, so the channels counted against the cap stay as they are
+	// Purge off, so the channels counted against the cap stay as they are
 	nano::node_flags node_flags;
-	node_flags.disable_connection_cleanup = true;
+	node_flags.disable_connection_purge = true;
 	nano::node_config node_config = system.default_config ();
 	node_config.network->max_peers_per_ip = 3;
 	auto & node = *system.add_node (node_config, node_flags);
@@ -407,7 +407,7 @@ TEST (network, duplicate_revert_rejected_fork)
 }
 
 /*
- * The network's cleanup loop advances the duplicate filter, so a message it caught gets through again once the configured cutoff has passed
+ * The network's maintenance loop advances the duplicate filter, so a message it caught gets through again once the configured cutoff has passed
  * Before the cutoff a resend is still caught as a duplicate, after it the resend is dispatched like a new message
  */
 TEST (network, expire_duplicate_filter)
@@ -481,9 +481,9 @@ TEST (network, tcp_no_accept_excluded_peers)
 }
 
 /*
- * A cleanup closes the channels that have not sent since its cutoff and leaves the ones that have
+ * A purge closes the channels that have not sent since its cutoff and leaves the ones that have
  */
-TEST (network, cleanup_purge)
+TEST (network, purge)
 {
 	auto const start = std::chrono::steady_clock::now ();
 	nano::test::system system;
@@ -491,15 +491,15 @@ TEST (network, cleanup_purge)
 
 	// Without channels there is nothing to purge, whatever the cutoff
 	ASSERT_EQ (0, node.network.size ());
-	node.network.cleanup (start);
-	node.network.cleanup (std::chrono::steady_clock::now ());
+	node.network.purge (start);
+	node.network.purge (std::chrono::steady_clock::now ());
 	ASSERT_EQ (0, node.network.size ());
 
 	// A channel that has sent since the cutoff survives
 	nano::test::peer peer{ node };
 	ASSERT_TRUE (peer.handshake ());
 	ASSERT_EQ (1, node.network.size ());
-	node.network.cleanup (start);
+	node.network.purge (start);
 	ASSERT_EQ (1, node.network.size ());
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::tcp_channels_purge));
 
@@ -507,7 +507,7 @@ TEST (network, cleanup_purge)
 	auto const channel = node.network.find_node_id (peer.node_id ());
 	ASSERT_NE (nullptr, channel);
 	ASSERT_TRUE (channel->alive ());
-	node.network.cleanup (std::chrono::steady_clock::now () + 1h);
+	node.network.purge (std::chrono::steady_clock::now () + 1h);
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_channels_purge, nano::stat::detail::idle));
 	ASSERT_TIMELY (5s, !channel->alive ());
 	ASSERT_TIMELY (5s, !peer.alive ());
@@ -1147,7 +1147,7 @@ TEST (network, prepare_handshake_query)
 }
 
 /*
- * An entry of the duplicate filter keeps only the low bits of the epoch it went in at, and the network's cleanup loop clears the filter when those bits wrap, so no entry is left to read as recent a whole lap later
+ * An entry of the duplicate filter keeps only the low bits of the epoch it went in at, and the network's maintenance loop clears the filter when those bits wrap, so no entry is left to read as recent a whole lap later
  * A recent entry shows it: its cutoff is a long way off, so only the clear takes it out
  */
 TEST (network, wrap_duplicate_filter)
@@ -1164,7 +1164,7 @@ TEST (network, wrap_duplicate_filter)
 		wrapped = filter.advance ();
 	}
 
-	// Stop two rounds of the cleanup loop short of the next wrap, so that a round running right now still leaves the wrap ahead
+	// Stop two rounds of the maintenance loop short of the next wrap, so that a round running right now still leaves the wrap ahead
 	ASSERT_FALSE (filter.advance (/* epochs */ lap - 2));
 
 	// A message goes in, with the default cutoff far beyond those two rounds
@@ -1174,4 +1174,46 @@ TEST (network, wrap_duplicate_filter)
 
 	// The loop takes the epoch over the wrap and clears the filter
 	ASSERT_TIMELY (10s, !filter.contains (digest));
+}
+
+/*
+ * A merge this node refuses itself releases its reachout at once: inside the reconnect cooldown of a closed connection the listener refuses the connect as one too many for the IP,
+ * and the endpoint is merged again right away instead of staying held until a purge drops the attempt
+ */
+TEST (network, merge_peer_refused_locally)
+{
+	nano::test::system system;
+	// Only the merges below reach out, and without the maintenance purge only a release frees the endpoint
+	nano::node_flags node_flags;
+	node_flags.disable_reachout = true;
+	node_flags.disable_connection_purge = true;
+	// One connection per IP, and a closed one keeps its slot for a while
+	nano::node_config node_config = system.default_config ();
+	node_config.network->max_peers_per_ip = 1;
+	node_config.tcp->reconnect_cooldown = 10s;
+	auto & node = *system.add_node (node_config, node_flags);
+	auto const peer = system.make_disconnected_node (system.default_config (), node_flags);
+	auto const peer_endpoint = peer->network.endpoint ();
+
+	// The first connection is made directly, so no reachout holds the endpoint
+	ASSERT_NE (nullptr, nano::test::establish_tcp (system, node, peer_endpoint));
+	ASSERT_EQ (1, node.network.size ());
+
+	// Closing the channel frees the channel slot, while the listener keeps the IP slot for the reconnect cooldown
+	auto const channel = node.network.find_node_id (peer->get_node_id ());
+	ASSERT_NE (nullptr, channel);
+	node.network.erase (*channel);
+	ASSERT_EQ (0, node.network.size ());
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::erase_dead));
+
+	// A merge inside the cooldown is recorded, then refused by the listener as one too many for the IP
+	ASSERT_FALSE (node.network.merge_peer (peer_endpoint));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
+
+	// The refusal released the reachout, so the next merge is recorded again and refused again
+	ASSERT_FALSE (node.network.merge_peer (peer_endpoint));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
 }

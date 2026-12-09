@@ -8,6 +8,7 @@
 #include <nano/node/transport/channel.hpp>
 #include <nano/node/transport/common.hpp>
 #include <nano/node/transport/fwd.hpp>
+#include <nano/node/transport/reachout_index.hpp>
 #include <nano/node/transport/tcp_channel.hpp>
 #include <nano/node/transport/transport.hpp>
 
@@ -71,6 +72,8 @@ public:
 	bool max_ip_or_subnetwork_connections (nano::tcp_endpoint const & endpoint);
 	// Should we reach out to this endpoint with a keepalive message? If yes, register a new reachout attempt
 	bool track_reachout (nano::endpoint const &);
+	// Forgets the reachout attempt to the endpoint, so it can be reached out to again at once
+	void release_reachout (nano::endpoint const &);
 	// Closes blocklisted and outdated channels and those that have sent nothing since the cutoff, drops older reachout attempts and removes dead channels
 	void purge (std::chrono::steady_clock::time_point cutoff_deadline);
 
@@ -154,30 +157,11 @@ private:
 		}
 	};
 
-	// A reachout attempt, kept until a channel to the endpoint is created or a purge drops it
-	class attempt_entry final
-	{
-	public:
-		nano::tcp_endpoint endpoint;
-		boost::asio::ip::address address;
-		boost::asio::ip::address subnetwork;
-		std::chrono::steady_clock::time_point last_attempt{ std::chrono::steady_clock::now () };
-
-	public:
-		explicit attempt_entry (nano::tcp_endpoint const & endpoint_a) :
-			endpoint (endpoint_a),
-			address (nano::transport::ipv4_address_or_ipv6_subnet (endpoint_a.address ())),
-			subnetwork (nano::transport::map_address_to_subnetwork (endpoint_a.address ()))
-		{
-		}
-	};
-
 	// clang-format off
 	class endpoint_tag {};
 	class ip_address_tag {};
 	class subnetwork_tag {};
 	class random_access_tag {};
-	class last_attempt_tag {};
 	class node_id_tag {};
 	class version_tag {};
 	// clang-format on
@@ -198,20 +182,10 @@ private:
 		mi::hashed_non_unique<mi::tag<subnetwork_tag>,
 			mi::const_mem_fun<channel_entry, boost::asio::ip::address, &channel_entry::subnetwork>>>>
 	channels;
-
-	// Reachout attempts, looked up by endpoint, address and subnetwork and ordered by age
-	boost::multi_index_container<attempt_entry,
-	mi::indexed_by<
-		mi::hashed_unique<mi::tag<endpoint_tag>,
-			mi::member<attempt_entry, nano::tcp_endpoint, &attempt_entry::endpoint>>,
-		mi::hashed_non_unique<mi::tag<ip_address_tag>,
-			mi::member<attempt_entry, boost::asio::ip::address, &attempt_entry::address>>,
-		mi::hashed_non_unique<mi::tag<subnetwork_tag>,
-			mi::member<attempt_entry, boost::asio::ip::address, &attempt_entry::subnetwork>>,
-		mi::ordered_non_unique<mi::tag<last_attempt_tag>,
-			mi::member<attempt_entry, std::chrono::steady_clock::time_point, &attempt_entry::last_attempt>>>>
-	attempts;
 	// clang-format on
+
+	// Reachout attempts, kept until a channel to the endpoint is created, the attempt is released or a purge drops it, every access under `mutex`
+	nano::transport::reachout_index reachouts;
 
 private:
 	std::atomic<bool> stopped{ false };
