@@ -147,6 +147,11 @@ void account_sets_index::block (nano::account const & account, nano::block_hash 
 			entry.requests = existing->requests;
 			entry.due = existing->due;
 		}
+		else
+		{
+			// A new dependency is due from the time its account is blocked, so it waits behind retries that were due before it
+			entry.due = now;
+		}
 
 		blocking.get<tag_account> ().insert (entry);
 		trim_overflow ();

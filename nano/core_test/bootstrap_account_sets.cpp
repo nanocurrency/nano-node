@@ -349,6 +349,7 @@ TEST (account_sets, dependency_request_no_cooldown)
 
 /*
  * Dependencies are offered in the order they became due, so one that keeps coming back empty does not hold up the ones behind it.
+ * A dependency new to the set is due from the time its account was blocked, so it waits behind retries that were due before it instead of pushing them back.
  */
 TEST (account_sets, next_blocking_due_order)
 {
@@ -388,16 +389,19 @@ TEST (account_sets, next_blocking_due_order)
 	ASSERT_TRUE (sets.next_blocking (skip_first, now + 1s).is_zero ());
 	ASSERT_EQ (sets.next_blocking (skip_first, now + 1500ms), dependency2);
 
-	// An account blocked meanwhile was never asked for, so it is offered ahead of both
+	// An account blocked meanwhile is due from that time, so it comes after both retries, which were due before it
 	nano::account account3{ 3 };
 	auto const dependency3 = random_hash ();
 	sets.priority_up (account3);
-	sets.block (account3, dependency3, now + 1500ms);
-	ASSERT_EQ (sets.next_blocking (any, now + 1500ms), dependency3);
+	sets.block (account3, dependency3, now + 1600ms);
+	auto const skip_retries = [&dependency1, &dependency2] (nano::block_hash const & hash) { return hash != dependency1 && hash != dependency2; };
+	ASSERT_EQ (sets.next_blocking (any, now + 1600ms), dependency1);
+	ASSERT_EQ (sets.next_blocking (skip_first, now + 1600ms), dependency2);
+	ASSERT_EQ (sets.next_blocking (skip_retries, now + 1600ms), dependency3);
 
 	// With all three due and every one of them skipped, nothing is offered
 	auto const none = [] (nano::block_hash const &) { return false; };
-	ASSERT_TRUE (sets.next_blocking (none, now + 1500ms).is_zero ());
+	ASSERT_TRUE (sets.next_blocking (none, now + 1600ms).is_zero ());
 }
 
 /*
