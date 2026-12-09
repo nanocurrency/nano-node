@@ -111,6 +111,7 @@ enum class type
 	bootstrap_topo_fetch,
 	bootstrap_topo_submit,
 	bootstrap_topo_gaps,
+	bootstrap_topo_repair,
 	bootstrap_verify_topo,
 	bootstrap_timeout,
 	bootstrap_server,

@@ -24,8 +24,10 @@ using namespace std::chrono_literals;
 
 namespace
 {
-// Per-pool cap on pre-check pages in flight; the scan loop back-pressures each head class on this so pages are never dropped
-constexpr std::size_t max_precheck_tasks = 64;
+// Cap on spearhead pre-check pages in flight; the scan loop back-pressures the spearhead on this so pages are never dropped
+constexpr std::size_t max_spearhead_precheck_tasks = 64;
+// Cap on repair pre-check pages in flight, short so that the scan loop stays in step with the repair pacer
+constexpr std::size_t max_repair_precheck_tasks = 4;
 // Maximum blocks released to the block processor per submit iteration
 constexpr std::size_t max_submit_batch = 256;
 }
@@ -40,7 +42,7 @@ topo_strategy::topo_strategy (bootstrap_context & ctx_a) :
 	skip_policy{ ctx.config.topo_scan },
 	spearhead_workers{ 1, nano::thread_role::name::bootstrap_topo_processing },
 	repair_workers{ 1, nano::thread_role::name::bootstrap_topo_processing },
-	repair_limiter{ ctx.config.topo_scan.repair_rate_limit }
+	repair_pacer{ { .rate_limit = ctx.config.topo_scan.repair_rate_limit, .duty_limit = ctx.config.topo_scan.repair_duty_limit } }
 {
 	// Retire completed pages straight into the pre-check pipeline
 	scan.sink = [this] (topo_scan::page page) {
@@ -126,25 +128,18 @@ void topo_strategy::scan_one ()
 
 	// Back-pressure each head class on its own pre-check pool (spearhead also on the gap backlog) so a saturated
 	// pool gates only its class; next () never drops a page, which would strand its blocks out of the buffer.
-	// Repair heads are additionally paced by their own rate limiter. The broad sweep needs the topo index: without it
-	// the pre-check probes every entry by hash, a random-read storm when perpetual. The trailing band is a few pages
-	// per spearhead fast-forward and heals what the jump skipped, so it stays on either way.
+	// The repair pool paces its pages, so its queue holds the repair heads to that pace. The broad sweep needs the
+	// topo index: without it the pre-check probes every entry by hash, a random-read storm when perpetual. The trailing
+	// band is a few pages per spearhead fast-forward and heals what the jump skipped, so it stays on either way.
 	std::optional<topo_scan::request> req;
 	ctx.wait ([this, &req] () {
-		bool const repair_open = repair_workers.queued_tasks () < max_precheck_tasks && repair_limiter.can_consume ();
+		bool const repair_open = repair_workers.queued_tasks () < max_repair_precheck_tasks;
 		topo_scan::head_gates gates{
-			.include_spearhead = gaps.count () < ctx.config.topo_scan.max_gaps && spearhead_workers.queued_tasks () < max_precheck_tasks,
+			.include_spearhead = gaps.count () < ctx.config.topo_scan.max_gaps && spearhead_workers.queued_tasks () < max_spearhead_precheck_tasks,
 			.include_trailing_repair = repair_open,
 			.include_broad_repair = repair_open && ctx.ledger.flags.topo_index,
 		};
 		req = scan.next (gates);
-		if (req && req->head != 0)
-		{
-			// Charge one page scan per repair round issued; a top-up of a partial round pays again, erring on the slow side
-			// This thread is the limiter's only consumer, so the token the gate above saw is still there
-			[[maybe_unused]] bool const charged = repair_limiter.try_consume ();
-			debug_assert (charged);
-		}
 		return req.has_value ();
 	});
 	if (!req)
@@ -400,18 +395,60 @@ void topo_strategy::post_precheck (topo_scan::page page)
 		return;
 	}
 
-	// Record the number of distinct replies the spearhead advanced on, for observability
-	if (page.head == 0)
-	{
-		ctx.stats.sample (nano::stat::sample::bootstrap_topo_redundancy, page.redundancy, { 0, ctx.config.topo_scan.consideration_count });
-	}
-
 	// Never drop: the scan loop back-pressures on this same queue, so it can't run away.
 	// Dropping a page here would strand its blocks out of the buffer and release later topo blocks ahead of them (a false gap).
-	auto & pool = (page.head == 0) ? spearhead_workers : repair_workers;
-	pool.post ([this, head = page.head, entries = std::move (page.entries)] () mutable {
-		precheck (head, std::move (entries));
-	});
+	if (page.head == 0)
+	{
+		// Record the number of distinct replies the spearhead advanced on, for observability
+		ctx.stats.sample (nano::stat::sample::bootstrap_topo_redundancy, page.redundancy, { 0, ctx.config.topo_scan.consideration_count });
+
+		spearhead_workers.post ([this, head = page.head, entries = std::move (page.entries)] () mutable {
+			precheck (head, std::move (entries));
+		});
+	}
+	else
+	{
+		repair_workers.post ([this, head = page.head, entries = std::move (page.entries)] () mutable {
+			precheck_paced (head, std::move (entries));
+		});
+	}
+}
+
+void topo_strategy::precheck_paced (head_index head, std::deque<nano::topo_key> entries)
+{
+	nano::unique_lock<nano::mutex> lock{ ctx.mutex };
+
+	// Wait for the pacer, a page at a time
+	auto ticket = repair_pacer.enter (lock, ctx.condition, [this] { return ctx.stopped; });
+	if (!ticket)
+	{
+		return; // Stopped, the page goes unchecked
+	}
+
+	// Count the limits that held this page back
+	if (ticket.rate_limited)
+	{
+		ctx.stats.inc (nano::stat::type::bootstrap_topo_repair, nano::stat::detail::rate_limited);
+	}
+	if (ticket.duty_limited)
+	{
+		ctx.stats.inc (nano::stat::type::bootstrap_topo_repair, nano::stat::detail::duty_limited);
+	}
+
+	lock.unlock ();
+
+	precheck (head, std::move (entries));
+
+	// The page pays for its pre-check, not for the wait to get the mutex back
+	auto const finished = std::chrono::steady_clock::now ();
+
+	lock.lock ();
+
+	ticket.leave (/* pages */ 1, finished);
+
+	lock.unlock ();
+
+	ctx.condition.notify_all (); // Wake the scan loop, this page leaves the repair queue
 }
 
 void topo_strategy::precheck (head_index head, std::deque<nano::topo_key> entries)
@@ -561,6 +598,7 @@ nano::container_info topo_strategy::container_info () const
 	info.add ("skip_policy", skip_policy.container_info ());
 	info.add ("spearhead_workers", spearhead_workers.container_info ());
 	info.add ("repair_workers", repair_workers.container_info ());
+	info.add ("repair_pacer", repair_pacer.container_info ());
 	return info;
 }
 }

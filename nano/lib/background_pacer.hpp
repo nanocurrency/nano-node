@@ -80,7 +80,7 @@ private:
  * Two limits apply together: how many items are processed per second and what share of wall time the batches take.
  * A batch runs from enter until its ticket leaves, and is charged then for its time and the items it processed.
  * Both count from when the batch entered, so what refills while it runs is not lost.
- * The item check at enter reserves nothing, so batches that overlap can together exceed the rate until they leave.
+ * One batch runs at a time; a batch must leave before the next one asks to enter.
  * Not thread-safe; the lock its user waits with guards it.
  */
 class background_pacer final
@@ -95,6 +95,10 @@ public:
 	// Waits on the condition until a batch of up to `demand ()` items may run, taking a lower demand whenever a notification finds one; the ticket is false once `stop` holds or the demand is zero, the batch must not run then
 	template <typename Demand, typename Lock, typename Condition, typename Stop>
 	pacer_ticket enter (Demand demand, Lock & lock, Condition & condition, Stop stop);
+
+	// Waits on the condition until a batch of one item may run; the ticket is false once `stop` holds, the batch must not run then
+	template <typename Lock, typename Condition, typename Stop>
+	pacer_ticket enter (Lock & lock, Condition & condition, Stop stop);
 
 	// Attempts to enter a batch of up to `count` items without waiting; a false ticket says how long until retry is worthwhile
 	pacer_ticket try_enter (std::size_t count, clock::time_point now = clock::now ());
@@ -112,6 +116,9 @@ private:
 
 	// Share of wall time spent inside batches
 	nano::duty_limiter duty;
+
+	// Whether a batch has entered and not left yet
+	bool running{ false };
 };
 }
 
@@ -143,4 +150,10 @@ auto nano::background_pacer::enter (Demand demand, Lock & lock, Condition & cond
 	}
 
 	return pacer_ticket{ std::chrono::milliseconds{ 0 }, rate_limited, duty_limited };
+}
+
+template <typename Lock, typename Condition, typename Stop>
+auto nano::background_pacer::enter (Lock & lock, Condition & condition, Stop stop) -> pacer_ticket
+{
+	return enter ([] { return std::size_t{ 1 }; }, lock, condition, std::move (stop));
 }

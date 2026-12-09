@@ -751,3 +751,44 @@ TEST (bootstrap, pulled_block_insufficient_work)
 	auto const replies = node_client.stats.count (nano::stat::type::bootstrap, nano::stat::detail::reply);
 	ASSERT_TIMELY (10s, node_client.stats.count (nano::stat::type::bootstrap, nano::stat::detail::reply) > replies);
 }
+
+/*
+ * The repair sweep is held to its rate limit where its pages are verified against the ledger: at one page per second every page after the first waits a second for the budget the one before it used, and that wait is counted against the rate limit and none against the duty limit that is off
+ */
+TEST (bootstrap, topo_repair_rate_limit)
+{
+	nano::test::system system;
+
+	// One page per second and no duty limit, so that the rate limit alone decides when the next page is verified
+	auto config = system.default_config ();
+	config.bootstrap->topo_scan.repair_rate_limit = 1;
+	config.bootstrap->topo_scan.repair_duty_limit = 0;
+
+	// The server holds blocks past genesis for the client's repair heads to page through, over and over
+	auto & node_server = *system.add_node ();
+	auto chains = nano::test::setup_chains (system, node_server, /* chain count */ 1, /* block count */ 5);
+
+	auto & node_client = *system.add_node (config);
+
+	auto const held_back = [&node_client] () {
+		return node_client.stats.count (nano::stat::type::bootstrap_topo_repair, nano::stat::detail::rate_limited);
+	};
+
+	// The first page is verified on the budget the limit starts with, the second is the first one held back; note the last moment before it was let in
+	std::chrono::steady_clock::time_point before_second;
+	ASSERT_TIMELY (10s, [&] () {
+		auto const now = std::chrono::steady_clock::now ();
+		if (held_back () >= 1)
+		{
+			return true;
+		}
+		before_second = now;
+		return false;
+	}());
+
+	// The third page could only be let in a second after the second, however slowly the test noticed either
+	ASSERT_TIMELY (10s, held_back () >= 2);
+	auto const third = std::chrono::steady_clock::now ();
+	ASSERT_GE (third - before_second, 900ms);
+	ASSERT_EQ (0, node_client.stats.count (nano::stat::type::bootstrap_topo_repair, nano::stat::detail::duty_limited));
+}

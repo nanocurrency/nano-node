@@ -98,6 +98,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	[node.backlog_scan]
 	[node.bounded_backlog]
 	[node.bootstrap]
+	[node.bootstrap.topo_scan]
 	[node.bootstrap_server]
 	[node.block_processor]
 	[node.diagnostics.txn_tracking]
@@ -264,6 +265,9 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.bootstrap->throttle_wait, defaults.node.bootstrap->throttle_wait);
 	ASSERT_EQ (conf.node.bootstrap->block_processor_threshold, defaults.node.bootstrap->block_processor_threshold);
 	ASSERT_EQ (conf.node.bootstrap->max_requests, defaults.node.bootstrap->max_requests);
+
+	ASSERT_EQ (conf.node.bootstrap->topo_scan.repair_rate_limit, defaults.node.bootstrap->topo_scan.repair_rate_limit);
+	ASSERT_EQ (conf.node.bootstrap->topo_scan.repair_duty_limit, defaults.node.bootstrap->topo_scan.repair_duty_limit);
 
 	ASSERT_EQ (conf.node.bootstrap_server->channel_limit, defaults.node.bootstrap_server->channel_limit);
 	ASSERT_EQ (conf.node.bootstrap_server->threads, defaults.node.bootstrap_server->threads);
@@ -506,6 +510,10 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	block_processor_threshold = 999
 	max_requests = 999
 
+	[node.bootstrap.topo_scan]
+	repair_rate_limit = 999
+	repair_duty_limit = 99
+
 	[node.bootstrap_server]
 	channel_limit = 999
 	threads = 999
@@ -717,6 +725,9 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.bootstrap->throttle_wait, defaults.node.bootstrap->throttle_wait);
 	ASSERT_NE (conf.node.bootstrap->block_processor_threshold, defaults.node.bootstrap->block_processor_threshold);
 	ASSERT_NE (conf.node.bootstrap->max_requests, defaults.node.bootstrap->max_requests);
+
+	ASSERT_NE (conf.node.bootstrap->topo_scan.repair_rate_limit, defaults.node.bootstrap->topo_scan.repair_rate_limit);
+	ASSERT_NE (conf.node.bootstrap->topo_scan.repair_duty_limit, defaults.node.bootstrap->topo_scan.repair_duty_limit);
 
 	ASSERT_NE (conf.node.bootstrap_server->channel_limit, defaults.node.bootstrap_server->channel_limit);
 	ASSERT_NE (conf.node.bootstrap_server->threads, defaults.node.bootstrap_server->threads);
