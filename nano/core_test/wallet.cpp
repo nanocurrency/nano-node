@@ -1595,7 +1595,8 @@ TEST (wallet, restore_watched_seed_accounts)
 	// Restoring indexes 0..2 ends at the third account and continues allocation after it
 	auto restored = wallet->change_seed (seed, 2);
 	ASSERT_TRUE (restored);
-	EXPECT_EQ (nano::pub_key (third), restored.value ());
+	EXPECT_EQ (nano::pub_key (third), restored.value ().account);
+	EXPECT_EQ (3, restored.value ().count);
 	EXPECT_EQ (3, wallet->get_deterministic_index ());
 	EXPECT_FALSE (wallet->exists (nano::pub_key (nano::deterministic_key (seed, 3))));
 
@@ -1668,7 +1669,7 @@ TEST (wallet, precache_opened_deterministic_accounts)
 
 	// Each account joins the wallet after its open block is in the ledger
 	auto first = open (0);
-	ASSERT_EQ (first->account (), wallet->change_seed (seed).value ());
+	ASSERT_EQ (first->account (), wallet->change_seed (seed).value ().account);
 	auto second = open (1);
 	auto third = open (2);
 	ASSERT_EQ (second->account (), wallet->deterministic_insert (true).value ());

@@ -1336,7 +1336,8 @@ TEST (wallets, seed_inserts_register_representatives)
 	fund (keys[1]);
 	auto changed = wallet->change_seed (seed);
 	ASSERT_TRUE (changed);
-	ASSERT_EQ (keys[1].pub, changed.value ());
+	ASSERT_EQ (keys[1].pub, changed.value ().account);
+	ASSERT_EQ (2, changed.value ().count);
 	ASSERT_EQ (1, wallet->reps ().count (keys[0].pub));
 	ASSERT_EQ (1, wallet->reps ().count (keys[1].pub));
 	ASSERT_TRUE (wallets.reps ().exists (keys[0].pub));

@@ -198,6 +198,14 @@ public:
 		std::error_code error{};
 	};
 
+	// What changing the seed restored
+	struct change_seed_result
+	{
+		nano::public_key account; // Last account restored from the seed
+		uint32_t count; // Accounts restored from the seed, as counted by the transaction that restored them
+	};
+
+public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path);
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
 
@@ -225,7 +233,8 @@ public:
 
 	// Seed management
 	nano::result<nano::raw_key> get_seed () const;
-	nano::result<nano::public_key> change_seed (nano::raw_key const & seed, uint32_t count = 0);
+	// Replaces the seed and restores accounts 0..count from it, or up to the highest account in use when count is 0
+	nano::result<change_seed_result> change_seed (nano::raw_key const & seed, uint32_t count = 0);
 	// Inserts accounts up to the highest one with ledger activity, does nothing when the wallet is locked
 	void deterministic_restore ();
 	// Scans accounts from index, returns the highest index with ledger activity, if any

@@ -597,7 +597,7 @@ nano_qt::import::import (nano_qt::wallet & wallet_a) :
 				{
 					if (auto account_result = this->wallet.wallet_m->change_seed (*seed_l))
 					{
-						this->wallet.select_account (account_result.value ());
+						this->wallet.select_account (account_result.value ().account);
 						successful = true;
 					}
 					else

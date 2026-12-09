@@ -1657,9 +1657,9 @@ std::optional<uint32_t> wallet::deterministic_check_impl (nano::store::transacti
 	return result;
 }
 
-nano::result<nano::public_key> wallet::change_seed (nano::raw_key const & seed, uint32_t count)
+auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> nano::result<change_seed_result>
 {
-	nano::public_key result;
+	change_seed_result result;
 	{
 		auto transaction = wallets.tx_begin_write ();
 
@@ -1673,7 +1673,8 @@ nano::result<nano::public_key> wallet::change_seed (nano::raw_key const & seed, 
 		{
 			return nano::error (nano::error_common::wallet_locked);
 		}
-		result = change_seed_impl (transaction, cipher.value (), seed, count);
+		result.account = change_seed_impl (transaction, cipher.value (), seed, count);
+		result.count = store.deterministic_index_get (transaction);
 	}
 	// The accounts were inserted inside the transaction, a full refresh registers the representatives among them now that it has committed
 	wallets.refresh_reps ();
