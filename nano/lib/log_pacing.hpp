@@ -63,6 +63,6 @@ private:
 
 namespace nano::log
 {
-// Whether a logger logging from `threshold` paces the lines it logs at `level` rather than logging every one; info and above count as one level
-bool is_paced (nano::log::level level, nano::log::level threshold);
+// Whether a logger logging from `threshold` paces the lines it logs at `level` in the given mode rather than logging every one
+bool is_paced (nano::log::level level, nano::log::level threshold, nano::log::pace_mode mode);
 }

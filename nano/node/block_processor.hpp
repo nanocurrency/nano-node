@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/interval.hpp>
 #include <nano/lib/signature_verifier.hpp>
 #include <nano/lib/threading.hpp>
 #include <nano/node/block_context.hpp>
@@ -160,9 +159,5 @@ private:
 	nano::condition_variable condition;
 	mutable nano::mutex mutex{ mutex_identifier (mutexes::block_processor) };
 	boost::thread thread;
-
-	nano::interval log_processing_interval;
-	nano::interval log_backlog_interval;
-	nano::interval log_cooldown_interval;
 };
 }

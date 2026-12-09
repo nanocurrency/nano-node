@@ -137,9 +137,9 @@ void nano::vote_processor::run ()
 		if (!queue.empty ())
 		{
 			// Only log if component is under pressure
-			if (queue.size () > nano::queue_warning_threshold () && log_interval.elapse (15s))
+			if (queue.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::vote_processor, "{} votes (tier 3: {}, tier 2: {}, tier 1: {}) in processing queue",
+				logger.throttled (15s).info (nano::log::type::vote_processor, "{} votes (tier 3: {}, tier 2: {}, tier 1: {}) in processing queue",
 				queue.size (),
 				queue.size ({ nano::rep_tier::tier_3 }),
 				queue.size ({ nano::rep_tier::tier_2 }),
@@ -337,9 +337,9 @@ void nano::vote_cache_processor::run ()
 		if (!triggered.empty ())
 		{
 			// Only log if component is under pressure
-			if (triggered.size () > nano::queue_warning_threshold () && log_interval.elapse (15s))
+			if (triggered.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::vote_cache_processor, "{} hashes in processing queue", triggered.size ());
+				logger.throttled (15s).info (nano::log::type::vote_cache_processor, "{} hashes in processing queue", triggered.size ());
 			}
 
 			run_batch (lock);

@@ -40,7 +40,6 @@ void nano::ledger::populate_topo_index ()
 		auto crawler = store.block.crawl (txn);
 
 		size_t resolved = 0;
-		auto last_log = std::chrono::steady_clock::now ();
 
 		auto is_resolved = [&] (std::shared_ptr<nano::block> const & blk) -> bool {
 			if (!blk)
@@ -114,12 +113,7 @@ void nano::ledger::populate_topo_index ()
 
 			++resolved;
 
-			auto now = std::chrono::steady_clock::now ();
-			if (now - last_log >= std::chrono::seconds (5))
-			{
-				logger.info (nano::log::type::ledger_upgrade, "Topology resolve progress: {} / {} blocks ({:.1f}%)", resolved, total_blocks, nano::log::percentage (resolved, total_blocks));
-				last_log = now;
-			}
+			logger.throttled (5s).info (nano::log::type::ledger_upgrade, "Topology resolve progress: {} / {} blocks ({:.1f}%)", resolved, total_blocks, nano::log::percentage (resolved, total_blocks));
 
 			if (resolved % batch_size_compute == 0)
 			{
@@ -211,7 +205,6 @@ void nano::ledger::populate_topo_index ()
 		auto crawler = store.block.crawl (txn);
 
 		size_t processed = 0;
-		auto last_log = std::chrono::steady_clock::now ();
 
 		while (crawler)
 		{
@@ -223,12 +216,7 @@ void nano::ledger::populate_topo_index ()
 
 			++processed;
 
-			auto now = std::chrono::steady_clock::now ();
-			if (now - last_log >= std::chrono::seconds (5))
-			{
-				logger.info (nano::log::type::ledger_upgrade, "Topology table progress: {} / {} blocks ({:.1f}%)", processed, total_blocks, nano::log::percentage (processed, total_blocks));
-				last_log = now;
-			}
+			logger.throttled (5s).info (nano::log::type::ledger_upgrade, "Topology table progress: {} / {} blocks ({:.1f}%)", processed, total_blocks, nano::log::percentage (processed, total_blocks));
 
 			if (processed % batch_size_populate == 0)
 			{

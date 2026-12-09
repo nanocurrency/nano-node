@@ -211,9 +211,9 @@ void nano::vote_rebroadcaster::run ()
 		{
 			stats.inc (nano::stat::type::vote_rebroadcaster, nano::stat::detail::cooldown);
 
-			if (!queue.empty () && capacity_warning_interval.elapse (15s))
+			if (!queue.empty ())
 			{
-				logger.warn (nano::log::type::vote_rebroadcaster, "Network capacity for vote rebroadcasting unavailable, {} votes waiting in queue", queue.size ());
+				logger.throttled (15s).warn (nano::log::type::vote_rebroadcaster, "Network capacity for vote rebroadcasting unavailable, {} votes waiting in queue", queue.size ());
 			}
 
 			lock.unlock ();
@@ -226,9 +226,9 @@ void nano::vote_rebroadcaster::run ()
 		if (!queue.empty ())
 		{
 			// Only log if component is under pressure
-			if (queue.size () > nano::queue_warning_threshold () && log_interval.elapse (15s))
+			if (queue.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::vote_rebroadcaster, "{} votes (tier 3: {}, tier 2: {}, tier 1: {}) in rebroadcast queue",
+				logger.throttled (15s).info (nano::log::type::vote_rebroadcaster, "{} votes (tier 3: {}, tier 2: {}, tier 1: {}) in rebroadcast queue",
 				queue.size (),
 				queue.size ({ nano::rep_tier::tier_3 }),
 				queue.size ({ nano::rep_tier::tier_2 }),

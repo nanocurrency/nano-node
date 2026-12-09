@@ -2539,7 +2539,7 @@ void wallets::refresh_rep_keys_cache ()
 				}
 				else if (prv_result.error () == nano::error_common::wallet_locked)
 				{
-					logger.paced (std::chrono::minutes (1), id).warn (nano::log::type::wallet, "Representative locked inside wallet: {}", id);
+					logger.paced (1min, id).warn (nano::log::type::wallet, "Representative locked inside wallet: {}", id);
 				}
 			}
 		}

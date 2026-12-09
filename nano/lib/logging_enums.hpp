@@ -195,6 +195,13 @@ enum class tracing_format
 	standard,
 	json,
 };
+
+// Levels at which a paced message is held back
+enum class pace_mode
+{
+	own_level, // While the logger runs at the message's level, info and above counting as one; a more verbose logger logs every line
+	all_levels, // At every level the logger logs
+};
 }
 
 namespace nano::log

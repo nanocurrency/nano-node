@@ -124,8 +124,8 @@ public:
 };
 
 /**
- * Logging calls, made through logger::paced, that let a message out at most once per period for each combination of keys.
- * A logger running more verbose than a message's level logs every line of it, info and above counting as one level
+ * Logging calls, made through logger::paced or logger::throttled, that let a message out at most once per period for each combination of keys.
+ * Its pace mode says whether a logger running more verbose than the message logs every line of it
  */
 class paced_logger final
 {
@@ -148,7 +148,7 @@ public:
 private:
 	friend class logger;
 
-	paced_logger (logger & owner, std::chrono::steady_clock::duration period, uint64_t key);
+	paced_logger (logger & owner, nano::log::pace_mode mode, std::chrono::steady_clock::duration period, uint64_t key);
 
 	// Logs the line if its message is not held back
 	template <class... Args>
@@ -156,6 +156,7 @@ private:
 
 private:
 	logger & owner;
+	nano::log::pace_mode const mode; // Levels at which the message is held back
 	std::chrono::steady_clock::duration const period; // How long a logged line holds its message back
 	uint64_t const key; // Hash of the keys the message is paced under
 };
@@ -203,9 +204,13 @@ public:
 	template <class... Args>
 	void critical (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
-	// Logging calls through the result let each message out at most once per period for each combination of keys, as in `logger.paced (1h, peer).warn (...)`
+	// Logging calls through the result let each message out at most once per period for each combination of keys, every line while the logger runs more verbose than the message, as in `logger.paced (1h, peer).warn (...)`
 	template <class... Keys>
 	paced_logger paced (std::chrono::steady_clock::duration period, Keys const &... keys);
+
+	// Logging calls through the result let each message out at most once per period for each combination of keys at every level, as in `logger.throttled (15s).info (...)`
+	template <class... Keys>
+	paced_logger throttled (std::chrono::steady_clock::duration period, Keys const &... keys);
 
 public:
 	template <typename... Args>
@@ -240,7 +245,11 @@ private:
 	nano::log::level find_level (nano::log::logger_id) const;
 
 	// Whether a line of a paced message goes out now through the spdlog logger of its type
-	bool admit_paced (spdlog::logger const &, nano::log::level, nano::log::type, uint64_t text_hash, uint64_t key, std::chrono::steady_clock::duration period);
+	bool admit_paced (spdlog::logger const &, paced_logger const &, nano::log::level, nano::log::type, uint64_t text_hash);
+
+	// Hash of the keys a message is paced under, in order
+	template <class... Keys>
+	static uint64_t hash_keys (Keys const &... keys);
 
 	static spdlog::level::level_enum to_spdlog_level (nano::log::level);
 	static nano::log::level from_spdlog_level (spdlog::level::level_enum);
@@ -296,7 +305,7 @@ template <class... Args>
 void nano::paced_logger::log (nano::log::level level, nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
 {
 	auto & spd_logger = owner.get_logger (type);
-	if (owner.admit_paced (spd_logger, level, type, fmt.text_hash, key, period))
+	if (owner.admit_paced (spd_logger, *this, level, type, fmt.text_hash))
 	{
 		spd_logger.log (nano::logger::to_spdlog_level (level), fmt.format, std::forward<Args> (args)...);
 	}
@@ -341,11 +350,22 @@ void nano::logger::critical (nano::log::type type, spdlog::format_string_t<Args.
 template <class... Keys>
 auto nano::logger::paced (std::chrono::steady_clock::duration period, Keys const &... keys) -> paced_logger
 {
+	return { *this, nano::log::pace_mode::own_level, period, hash_keys (keys...) };
+}
+
+template <class... Keys>
+auto nano::logger::throttled (std::chrono::steady_clock::duration period, Keys const &... keys) -> paced_logger
+{
+	return { *this, nano::log::pace_mode::all_levels, period, hash_keys (keys...) };
+}
+
+template <class... Keys>
+uint64_t nano::logger::hash_keys (Keys const &... keys)
+{
 	// Hashed in order, so a message paced per peer keeps a separate pace for each peer; the offset makes a key hashing to zero count too
 	uint64_t key = 0;
 	((key = nano::mix64 (key ^ (std::hash<Keys>{}(keys) + 0x9e3779b97f4a7c15ULL))), ...);
-
-	return { *this, period, key };
+	return key;
 }
 
 template <typename... Args>

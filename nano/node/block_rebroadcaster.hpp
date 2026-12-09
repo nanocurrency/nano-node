@@ -123,7 +123,5 @@ private:
 	std::thread thread;
 
 	nano::interval cleanup_interval;
-	nano::interval log_interval;
-	nano::interval capacity_warning_interval;
 };
 }

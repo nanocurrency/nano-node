@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/interval.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/threading.hpp>
 #include <nano/node/fair_queue_traits.hpp>
@@ -53,7 +52,6 @@ private:
 		mutable nano::mutex mutex;
 		nano::condition_variable condition;
 		std::thread thread;
-		nano::interval log_interval;
 	};
 
 	// The shard a channel's messages go to, the same one for the channel's lifetime

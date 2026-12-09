@@ -289,7 +289,7 @@ nano::log::level nano::logger::find_level (nano::log::logger_id logger_id) const
 	return config.default_level;
 }
 
-bool nano::logger::admit_paced (spdlog::logger const & spd_logger, nano::log::level level, nano::log::type type, uint64_t text_hash, uint64_t key, std::chrono::steady_clock::duration period)
+bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger const & pace, nano::log::level level, nano::log::type type, uint64_t text_hash)
 {
 	auto const threshold = from_spdlog_level (spd_logger.level ());
 
@@ -299,8 +299,8 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, nano::log::le
 		return false;
 	}
 
-	// A logger running more verbose than the message logs every line
-	if (!nano::log::is_paced (level, threshold))
+	// A line its pace mode does not hold back at this level goes out every time
+	if (!nano::log::is_paced (level, threshold, pace.mode))
 	{
 		return true;
 	}
@@ -308,10 +308,10 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, nano::log::le
 	// A message is its format string, type and level, paced apart for each key
 	auto id = nano::mix64 (text_hash ^ static_cast<uint64_t> (type));
 	id = nano::mix64 (id ^ static_cast<uint64_t> (level));
-	id = nano::mix64 (id ^ key);
+	id = nano::mix64 (id ^ pace.key);
 
 	std::lock_guard guard{ pacing_mutex };
-	return pacing->admit (id, period, std::chrono::steady_clock::now ());
+	return pacing->admit (id, pace.period, std::chrono::steady_clock::now ());
 }
 
 spdlog::level::level_enum nano::logger::to_spdlog_level (nano::log::level level)
@@ -375,8 +375,9 @@ std::ostream & operator<< (std::ostream & os, logger::event_formatter const & se
  * paced_logger
  */
 
-nano::paced_logger::paced_logger (nano::logger & owner_a, std::chrono::steady_clock::duration period_a, uint64_t key_a) :
+nano::paced_logger::paced_logger (nano::logger & owner_a, nano::log::pace_mode mode_a, std::chrono::steady_clock::duration period_a, uint64_t key_a) :
 	owner{ owner_a },
+	mode{ mode_a },
 	period{ period_a },
 	key{ key_a }
 {

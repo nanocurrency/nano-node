@@ -149,9 +149,9 @@ void nano::block_rebroadcaster::run ()
 		{
 			stats.inc (nano::stat::type::block_rebroadcaster, nano::stat::detail::cooldown);
 
-			if (!queue.empty () && capacity_warning_interval.elapse (15s))
+			if (!queue.empty ())
 			{
-				logger.warn (nano::log::type::block_rebroadcaster, "Network capacity for block rebroadcasting unavailable, {} blocks waiting in queue", queue.size ());
+				logger.throttled (15s).warn (nano::log::type::block_rebroadcaster, "Network capacity for block rebroadcasting unavailable, {} blocks waiting in queue", queue.size ());
 			}
 
 			lock.unlock ();
@@ -164,9 +164,9 @@ void nano::block_rebroadcaster::run ()
 		if (!queue.empty ())
 		{
 			// Only log if component is under pressure
-			if (queue.size () > nano::queue_warning_threshold () && log_interval.elapse (15s))
+			if (queue.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::block_rebroadcaster, "{} blocks in rebroadcast queue", queue.size ());
+				logger.throttled (15s).info (nano::log::type::block_rebroadcaster, "{} blocks in rebroadcast queue", queue.size ());
 			}
 
 			auto block = next ();

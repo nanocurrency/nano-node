@@ -120,16 +120,10 @@ void nano::ledger::populate_receive_block_by_send_block_index ()
 	{
 		auto txn = store.tx_begin_write ();
 		auto crawler = store.block.crawl (txn);
-		auto last_log = std::chrono::steady_clock::now ();
 		size_t processed = 0;
 		for (; crawler; ++crawler)
 		{
-			auto now = std::chrono::steady_clock::now ();
-			if (now - last_log >= std::chrono::seconds (5))
-			{
-				logger.info (nano::log::type::ledger_upgrade, "Receive block lookup index progress: {} / {} blocks ({:.1f}%)", processed, total_blocks, nano::log::percentage (processed, total_blocks));
-				last_log = now;
-			}
+			logger.throttled (5s).info (nano::log::type::ledger_upgrade, "Receive block lookup index progress: {} / {} blocks ({:.1f}%)", processed, total_blocks, nano::log::percentage (processed, total_blocks));
 
 			auto const & block = crawler->second.block;
 			if (block->is_receive ())
@@ -174,15 +168,9 @@ void nano::ledger::populate_account_block_by_height_index ()
 	{
 		auto txn = store.tx_begin_write ();
 		auto crawler = store.block.crawl (txn);
-		auto last_log = std::chrono::steady_clock::now ();
 		for (; crawler; ++crawler)
 		{
-			auto now = std::chrono::steady_clock::now ();
-			if (now - last_log >= std::chrono::seconds (5))
-			{
-				logger.info (nano::log::type::ledger_upgrade, "Account block height index progress: {} / {} blocks ({:.1f}%)", processed, total_blocks, nano::log::percentage (processed, total_blocks));
-				last_log = now;
-			}
+			logger.throttled (5s).info (nano::log::type::ledger_upgrade, "Account block height index progress: {} / {} blocks ({:.1f}%)", processed, total_blocks, nano::log::percentage (processed, total_blocks));
 
 			auto const & hash = crawler->first;
 			auto const & block = crawler->second.block;
@@ -228,15 +216,9 @@ void nano::ledger::populate_account_delegator_by_weight_index ()
 	{
 		auto txn = store.tx_begin_write ();
 		auto crawler = store.account.crawl (txn);
-		auto last_log = std::chrono::steady_clock::now ();
 		for (; crawler; ++crawler)
 		{
-			auto now = std::chrono::steady_clock::now ();
-			if (now - last_log >= std::chrono::seconds (5))
-			{
-				logger.info (nano::log::type::ledger_upgrade, "Delegator weight index progress: {} / {} accounts ({:.1f}%)", processed, total_accounts, nano::log::percentage (processed, total_accounts));
-				last_log = now;
-			}
+			logger.throttled (5s).info (nano::log::type::ledger_upgrade, "Delegator weight index progress: {} / {} accounts ({:.1f}%)", processed, total_accounts, nano::log::percentage (processed, total_accounts));
 
 			store.extended.account_delegator_by_weight.put (txn, { crawler->second.representative, crawler->second.balance, crawler->first });
 
@@ -276,15 +258,9 @@ void nano::ledger::populate_account_receivable_by_amount_index ()
 	{
 		auto txn = store.tx_begin_write ();
 		auto crawler = store.pending.crawl (txn);
-		auto last_log = std::chrono::steady_clock::now ();
 		for (; crawler; ++crawler)
 		{
-			auto now = std::chrono::steady_clock::now ();
-			if (now - last_log >= std::chrono::seconds (5))
-			{
-				logger.info (nano::log::type::ledger_upgrade, "Receivable amount index progress: {} / {} receivables ({:.1f}%)", processed, total_receivables, nano::log::percentage (processed, total_receivables));
-				last_log = now;
-			}
+			logger.throttled (5s).info (nano::log::type::ledger_upgrade, "Receivable amount index progress: {} / {} receivables ({:.1f}%)", processed, total_receivables, nano::log::percentage (processed, total_receivables));
 
 			store.extended.account_receivable_by_amount.put (txn, { crawler->first.account, crawler->second.amount, crawler->first.hash }, { crawler->second.source, crawler->second.epoch });
 

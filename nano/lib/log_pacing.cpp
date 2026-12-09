@@ -48,9 +48,21 @@ std::size_t nano::log_pacing::size () const
  *
  */
 
-bool nano::log::is_paced (nano::log::level level, nano::log::level threshold)
+bool nano::log::is_paced (nano::log::level level, nano::log::level threshold, nano::log::pace_mode mode)
 {
-	// Info and above count as one level, so a logger at info paces warnings and errors too
-	auto const paced_from = std::min (level, nano::log::level::info);
-	return threshold >= paced_from;
+	switch (mode)
+	{
+		case nano::log::pace_mode::own_level:
+		{
+			// Info and above count as one level, so a logger at info paces warnings and errors too
+			auto const paced_from = std::min (level, nano::log::level::info);
+			return threshold >= paced_from;
+		}
+		case nano::log::pace_mode::all_levels:
+		{
+			return true;
+		}
+	}
+	debug_assert (false);
+	return true;
 }
