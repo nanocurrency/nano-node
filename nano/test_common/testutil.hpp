@@ -102,6 +102,18 @@
 	}
 
 /*
+ * Spins until the given steady clock time point, without sleeping or running the system.
+ * Useful for gaps of a few microseconds, which are too short for WAIT
+ */
+#define WAIT_UNTIL(time_point)                                  \
+	{                                                           \
+		auto const _time_point = (time_point);                  \
+		while (std::chrono::steady_clock::now () < _time_point) \
+		{                                                       \
+		}                                                       \
+	}
+
+/*
  * Asserts that condition is always true during the specified amount of time
  */
 #define ASSERT_ALWAYS(time, condition) \
