@@ -747,3 +747,137 @@ TEST (priority_scheduler, idle_check)
 	// None of them counted as a loop pass
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::election_scheduler, nano::stat::detail::loop));
 }
+
+/*
+ * Verifies that activating an account starts an election for its first unconfirmed block.
+ *
+ * Test outline:
+ * - Write a send on the genesis account straight to the ledger, so that nothing activates it on its own.
+ * - Activate the genesis account.
+ * - Assert that the block leaves the pool and that an election for it is active.
+ */
+TEST (priority_scheduler, activate_one)
+{
+	nano::test::system system;
+
+	nano::node_config config;
+	config.backlog_scan->enable = false;
+	auto & node = *system.add_node (config);
+
+	// A send on the genesis account, written straight to the ledger so that nothing activates it on its own
+	nano::state_block_builder builder;
+	auto send1 = builder.make_block ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+				 .link (nano::dev::genesis_key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	node.ledger.process (node.ledger.tx_begin_write (), send1);
+
+	// Activating the account queues its first unconfirmed block
+	node.scheduler.priority.activate (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
+
+	// The block leaves the pool once its election has started
+	ASSERT_TIMELY (5s, node.scheduler.priority.empty ());
+	ASSERT_TIMELY (5s, node.active.election (send1->qualified_root ()));
+}
+
+/*
+ * Tests that the priority scheduler and the active transactions container (AEC)
+ * work in sync with regards to the node configuration value "active_elections.size".
+ *
+ * The test sets up two forcefully cemented blocks -- a send on the genesis account and a receive on a second account.
+ * It then creates two other blocks, each a successor to one of the previous two,
+ * and processes them locally (without the node starting elections for them, but just saving them to disk).
+ *
+ * Elections for these latter two (B1 and B2) are started by the test code manually via `priority::activate`.
+ * The test expects E1 to start right off and take its seat into the AEC.
+ * E2 is expected not to start though (because the AEC is full), so B2 should be awaiting in the scheduler's queue.
+ *
+ * As soon as the test code manually confirms E1 (and thus evicts it out of the AEC),
+ * it is expected that E2 begins and the scheduler's queue becomes empty again.
+ */
+TEST (priority_scheduler, no_vacancy)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	// A single election fills the AEC, and without reserved slots a bucket can only start one while there is vacancy
+	config.active_elections->size = 1;
+	config.priority_scheduler->reserved_elections = 0;
+	config.backlog_scan->enable = false;
+	auto & node = *system.add_node (config);
+
+	nano::state_block_builder builder{};
+	nano::keypair key{};
+
+	// Activating accounts depends on confirmed dependencies. First, prepare 2 accounts
+	auto send = builder.make_block ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.link (key.pub)
+				.balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (nano::dev::genesis->hash ()))
+				.build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (send));
+	node.cementing_set.add (send->hash ());
+
+	auto receive = builder.make_block ()
+				   .account (key.pub)
+				   .previous (0)
+				   .representative (key.pub)
+				   .link (send->hash ())
+				   .balance (nano::Knano_ratio)
+				   .sign (key.prv, key.pub)
+				   .work (*system.work.generate (key.pub))
+				   .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (receive));
+	node.cementing_set.add (receive->hash ());
+
+	ASSERT_TIMELY (5s, nano::test::confirmed (node, { send, receive }));
+
+	// Second, process two eligible transactions
+	auto block1 = builder.make_block ()
+				  .account (nano::dev::genesis_key.pub)
+				  .previous (send->hash ())
+				  .representative (nano::dev::genesis_key.pub)
+				  .link (nano::dev::genesis_key.pub)
+				  .balance (nano::dev::constants.genesis_amount - 2 * nano::Knano_ratio)
+				  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				  .work (*system.work.generate (send->hash ()))
+				  .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (block1));
+
+	// There is vacancy so it should be inserted
+	node.scheduler.priority.activate (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
+	std::shared_ptr<nano::election> election{};
+	ASSERT_TIMELY (5s, (election = node.active.election (block1->qualified_root ())) != nullptr);
+	ASSERT_TIMELY_EQ (5s, node.scheduler.priority.size (), 0);
+
+	auto block2 = builder.make_block ()
+				  .account (key.pub)
+				  .previous (receive->hash ())
+				  .representative (key.pub)
+				  .link (key.pub)
+				  .balance (0)
+				  .sign (key.prv, key.pub)
+				  .work (*system.work.generate (receive->hash ()))
+				  .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (block2));
+
+	// There is no vacancy so it should stay queued
+	node.scheduler.priority.activate (node.ledger.tx_begin_read (), key.pub);
+	ASSERT_TIMELY_EQ (5s, node.scheduler.priority.size (), 1);
+	ASSERT_ALWAYS_EQ (500ms, node.scheduler.priority.size (), 1);
+	ASSERT_EQ (node.active.election (block2->qualified_root ()), nullptr);
+
+	// Election confirmed, next in queue should begin
+	election->force_confirm ();
+	ASSERT_TIMELY (5s, node.active.election (block2->qualified_root ()) != nullptr);
+	ASSERT_TRUE (node.scheduler.priority.empty ());
+}
