@@ -259,7 +259,6 @@ auto nano::active_elections::insert (std::shared_ptr<nano::block> const & block,
 
 		// Notifications
 		node.observers.active_started.notify (hash);
-		vacancy_updated.notify ();
 
 		// Let the election know about already observed votes
 		node.vote_cache_processor.trigger (hash);
@@ -378,7 +377,7 @@ void nano::active_elections::erase_election (nano::unique_lock<nano::mutex> & lo
 	// Notify observers that the election was erased
 	election_erased.notify (election);
 
-	vacancy_updated.notify ();
+	vacancy_freed.notify ();
 
 	for (auto const & [hash, block] : blocks_l)
 	{
@@ -871,7 +870,7 @@ void nano::active_elections::clear ()
 		index.clear ();
 		erased_callbacks.clear ();
 	}
-	vacancy_updated.notify ();
+	vacancy_freed.notify ();
 }
 
 nano::container_info nano::active_elections::container_info () const

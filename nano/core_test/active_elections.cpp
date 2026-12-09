@@ -1556,11 +1556,19 @@ TEST (active_elections, list_active)
 	auto active = node.active.list_active ();
 }
 
+/*
+ * Verifies the vacancy count against "active_elections.size" and that `vacancy_freed` fires only when a slot is freed.
+ *
+ * Test outline:
+ * - Allow a single election and start one: the vacancy drops to zero and the event stays silent, starting an election frees nothing.
+ * - Confirm the election: it is erased, the vacancy is back and the event fires.
+ */
 TEST (active_elections, vacancy)
 {
-	std::atomic<bool> updated = false;
+	std::atomic<bool> freed = false;
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
+	// Room for a single election
 	config.active_elections->size = 1;
 	auto & node = *system.add_node (config);
 	nano::state_block_builder builder;
@@ -1573,19 +1581,24 @@ TEST (active_elections, vacancy)
 				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
 				.work (*system.work.generate (nano::dev::genesis->hash ()))
 				.build ();
-	node.active.vacancy_updated.add ([&updated] () {
-		updated = true;
+	node.active.vacancy_freed.add ([&freed] () {
+		freed = true;
 	});
+
+	// With no election there is one free slot
 	ASSERT_EQ (nano::block_status::progress, node.process (send));
 	ASSERT_EQ (1, node.active.vacancy (nano::election_behavior::priority));
 	ASSERT_EQ (0, node.active.size ());
+
+	// Starting the election takes the slot, which frees nothing
 	auto election1 = nano::test::start_election (system, node, send->hash ());
-	ASSERT_TIMELY (5s, updated);
-	updated = false;
 	ASSERT_EQ (0, node.active.vacancy (nano::election_behavior::priority));
 	ASSERT_EQ (1, node.active.size ());
+	ASSERT_FALSE (freed);
+
+	// Confirming the election gets it erased, which frees the slot
 	election1->force_confirm ();
-	ASSERT_TIMELY (5s, updated);
+	ASSERT_TIMELY (5s, freed);
 	ASSERT_EQ (1, node.active.vacancy (nano::election_behavior::priority));
 	ASSERT_EQ (0, node.active.size ());
 }

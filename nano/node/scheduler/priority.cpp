@@ -74,6 +74,10 @@ nano::scheduler::priority::~priority ()
 
 void nano::scheduler::priority::notify ()
 {
+	{
+		// Forces the notifier to wait until the run loop has finished falling asleep
+		nano::lock_guard<nano::mutex> guard{ mutex };
+	}
 	condition.notify_all ();
 }
 

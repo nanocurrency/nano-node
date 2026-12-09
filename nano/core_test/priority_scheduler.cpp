@@ -600,6 +600,71 @@ TEST (priority_scheduler, stress_test)
 }
 
 /*
+ * Verifies that the scheduler does not miss a slot that an erased election frees while its run loop is checking the buckets.
+ *
+ * Focus:
+ * - The run loop checks the buckets under its own mutex, while a slot is freed under the bucket's. A notification sent
+ *   between the loop's check and its wait still has to reach it, otherwise the queued block is left next to a free slot.
+ *
+ * Test outline:
+ * - Allow one election per bucket and set the check interval far beyond the test, so only a notification can start a queued block.
+ * - Each round one block holds the slot and the next one is queued behind it. A bare notification makes the run loop
+ *   check the buckets and the holder's election is erased right after, with a gap that sweeps a few microseconds.
+ * - Assert that every queued block starts.
+ */
+TEST (priority_scheduler, freed_slot_race)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	// One election per bucket, so the next block of the same bucket has to queue
+	config.priority_scheduler->reserved_elections = 1;
+	config.priority_scheduler->max_elections = 1;
+	// The periodic check must not stand in for a missed notification
+	config.priority_scheduler->check_interval = 1h;
+
+	nano::node_flags flags;
+	flags.disable_activate_successors = true; // Full control over activations
+
+	auto & node = *system.add_node (config, flags);
+
+	// One unconfirmed open block per round, plus the first holder
+	constexpr size_t rounds = 100;
+	auto const blocks = nano::test::setup_independent_blocks (system, node, rounds + 1);
+	constexpr nano::bucket_index bucket = 7;
+
+	// The first block takes the only election slot of the bucket
+	ASSERT_TRUE (node.scheduler.priority.push (blocks[0], bucket, /* priority */ 1));
+	ASSERT_TIMELY (5s, node.active.active (blocks[0]->qualified_root ()));
+	ASSERT_TIMELY_EQ (5s, node.scheduler.priority.pool_size (bucket), 0);
+
+	for (size_t round = 0; round < rounds; ++round)
+	{
+		auto const holder = blocks[round];
+		auto const queued = blocks[round + 1];
+
+		// A worse priority keeps the next block queued behind the holder
+		ASSERT_TRUE (node.scheduler.priority.push (queued, bucket, /* priority */ round + 2));
+		ASSERT_EQ (node.scheduler.priority.election_count (bucket), 1);
+
+		// Make the run loop check the buckets, the gap sweeps the time it takes to get from there to its wait
+		auto const gap = std::chrono::microseconds{ (round % 40) * 2 };
+		node.scheduler.priority.notify ();
+		WAIT_UNTIL (std::chrono::steady_clock::now () + gap);
+
+		// Erasing the holder frees the slot and notifies the scheduler
+		ASSERT_TRUE (node.active.erase (holder->qualified_root ()));
+
+		// The freed slot goes to the queued block
+		ASSERT_TIMELY (5s, node.active.active (queued->qualified_root ()));
+
+		// The run loop drops a started block from the pool a moment after its election is in
+		ASSERT_TIMELY_EQ (5s, node.scheduler.priority.pool_size (bucket), 0);
+	}
+}
+
+/*
  * Verifies that the scheduler picks up election vacancy that opens without any notification.
  *
  * Focus:
