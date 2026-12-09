@@ -26,9 +26,15 @@ namespace nano::bootstrap
 class frontier_scan_index
 {
 public:
+	using clock = std::chrono::steady_clock;
+
+public:
 	frontier_scan_index (frontier_scan_config const &, nano::stats &);
 
-	nano::account next ();
+	// Hands out the cursor of the head that is due at 'now' and starts its cooldown, or zero when no head is due
+	nano::account next (clock::time_point now = clock::now ());
+	// Whether next () would hand out a head at 'now', without handing it out; a check that finds none is counted as next_none
+	bool ready (clock::time_point now = clock::now ()) const;
 	// Feeds a reply to the request that started at 'start' to its head and returns true once the head advances; a reply to a cursor the head has since left is ignored
 	bool process (nano::account start, std::deque<std::pair<nano::account, nano::block_hash>> const & response);
 
@@ -61,7 +67,7 @@ private:
 
 		unsigned requests{ 0 };
 		unsigned completed{ 0 };
-		std::chrono::steady_clock::time_point timestamp{};
+		clock::time_point timestamp{};
 		size_t processed{ 0 }; // Total number of accounts processed
 
 		nano::account index () const
@@ -80,6 +86,9 @@ private:
 		}
 	};
 
+	// A head is due while it has room for another request or once its cooldown is over
+	bool due (frontier_head const &, clock::time_point cutoff) const;
+
 	// clang-format off
 	class tag_sequenced {};
 	class tag_start {};
@@ -91,7 +100,7 @@ private:
 		mi::ordered_unique<mi::tag<tag_start>,
 			mi::const_mem_fun<frontier_head, nano::account, &frontier_head::index>>,
 		mi::ordered_non_unique<mi::tag<tag_timestamp>,
-			mi::member<frontier_head, std::chrono::steady_clock::time_point, &frontier_head::timestamp>>
+			mi::member<frontier_head, clock::time_point, &frontier_head::timestamp>>
 	>>;
 	// clang-format on
 

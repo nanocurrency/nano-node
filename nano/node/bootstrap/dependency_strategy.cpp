@@ -53,45 +53,66 @@ void dependency_strategy::run ()
 void dependency_strategy::run_one ()
 {
 	// No need to wait for block_processor, as we are not processing blocks
+
+	// Wait for a dependency to ask about before reserving a peer, so that an idle walker holds none
+	if (!wait_blocking ())
+	{
+		return;
+	}
+
 	auto channel = ctx.wait_channel (strategy::dependency);
 	if (!channel)
 	{
 		return;
 	}
-	auto blocking = wait_blocking ();
+
+	// Pick the dependency only now, so that its cooldown starts when the request goes out; this thread is the only one picking dependencies
+	auto blocking = next_blocking (channel);
 	if (blocking.is_zero ())
 	{
 		return;
 	}
+
 	request_info (blocking, channel);
 }
 
-nano::block_hash dependency_strategy::next_blocking ()
+nano::block_hash dependency_strategy::due_blocking (std::chrono::steady_clock::time_point now)
 {
 	debug_assert (!ctx.mutex.try_lock ());
 
-	auto blocking = ctx.accounts.next_blocking ([this] (nano::block_hash const & hash) {
+	// A dependency that is due and has no request in flight
+	return ctx.accounts.next_blocking ([this] (nano::block_hash const & hash) {
 		return ctx.count_tags (hash, strategy::dependency) == 0;
-	});
-	if (blocking.is_zero ())
-	{
-		return { 0 };
-	}
-	ctx.stats.inc (nano::stat::type::bootstrap_next, nano::stat::detail::next_blocking);
-	return blocking;
+	},
+	now);
 }
 
-nano::block_hash dependency_strategy::wait_blocking ()
+bool dependency_strategy::wait_blocking ()
 {
-	auto result = ctx.wait_result ([this] () -> std::optional<nano::block_hash> {
-		auto blocking = next_blocking ();
-		if (blocking.is_zero ())
-		{
-			return std::nullopt;
-		}
-		return blocking;
+	return ctx.wait_result ([this] () {
+		return !due_blocking (std::chrono::steady_clock::now ()).is_zero ();
 	});
-	return result.value_or (nano::block_hash{ 0 });
+}
+
+nano::block_hash dependency_strategy::next_blocking (std::shared_ptr<nano::transport::channel> const & channel)
+{
+	nano::lock_guard<nano::mutex> lock{ ctx.mutex };
+
+	auto const now = std::chrono::steady_clock::now ();
+
+	auto blocking = due_blocking (now);
+	if (blocking.is_zero ())
+	{
+		// Every dependency that was due lost its waiters while the walker waited for the peer
+		ctx.peers.release (channel);
+		return { 0 };
+	}
+
+	// Put it on cooldown, so that a dependency no peer knows is not asked for again as soon as each answer comes back
+	ctx.accounts.dependency_requested (blocking, now);
+
+	ctx.stats.inc (nano::stat::type::bootstrap_next, nano::stat::detail::next_blocking);
+	return blocking;
 }
 
 bool dependency_strategy::request_info (nano::block_hash hash, std::shared_ptr<nano::transport::channel> const & channel)

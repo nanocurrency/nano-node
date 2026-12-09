@@ -112,6 +112,10 @@ TEST (bootstrap_frontier_scan, range_wrap_around)
 	ASSERT_EQ (next.number (), 1);
 }
 
+/*
+ * A head that has sent all its requests is handed out again only once its cooldown, counted from its last request, is over.
+ * The test passes the time in, an hour ahead of the clock, so no waiting is needed and a stray read of the clock would show.
+ */
 TEST (bootstrap_frontier_scan, cooldown)
 {
 	nano::frontier_scan_config config;
@@ -120,19 +124,18 @@ TEST (bootstrap_frontier_scan, cooldown)
 	config.cooldown = 250ms;
 	test_context ctx{ config };
 	auto & frontier_scan = ctx.frontier_scan;
+	auto const now = std::chrono::steady_clock::now () + 1h;
 
-	// First call should succeed
-	auto first = frontier_scan.next ();
+	// The head hands out its one request
+	auto const first = frontier_scan.next (now);
 	ASSERT_NE (first.number (), 0);
 
-	// Immediate second call should fail (return 0)
-	auto second = frontier_scan.next ();
-	ASSERT_EQ (second.number (), 0);
+	// It is not due again before or at the end of its cooldown
+	ASSERT_TRUE (frontier_scan.next (now).is_zero ());
+	ASSERT_TRUE (frontier_scan.next (now + 250ms).is_zero ());
 
-	// After cooldown, should succeed again
-	std::this_thread::sleep_for (500ms);
-	auto third = frontier_scan.next ();
-	ASSERT_NE (third.number (), 0);
+	// Just after the cooldown it is due again, with the same cursor
+	ASSERT_EQ (first, frontier_scan.next (now + 250ms + 1ms));
 }
 
 TEST (bootstrap_frontier_scan, candidate_trimming)
@@ -311,4 +314,40 @@ TEST (bootstrap_frontier_scan, stale_reply_after_wrap_around)
 	std::deque<std::pair<nano::account, nano::block_hash>> const restart_reply{ { nano::account{ 2 }, nano::block_hash{ 5 } }, { nano::account{ 3 }, nano::block_hash{ 6 } } };
 	ASSERT_TRUE (frontier_scan.process (first, restart_reply));
 	ASSERT_EQ (nano::account{ 3 }, frontier_scan.next ());
+}
+
+/*
+ * ready () says whether next () would hand out a head, without handing it out, so asking takes no request from the head and starts no cooldown.
+ * A head is due while it has room for another request, and again once its cooldown is over.
+ * The test passes the time in, an hour ahead of the clock, so no waiting is needed and a stray read of the clock would show.
+ */
+TEST (bootstrap_frontier_scan, ready)
+{
+	nano::frontier_scan_config config;
+	config.head_parallelism = 1;
+	config.consideration_count = 2;
+	config.cooldown = 250ms;
+	test_context ctx{ config };
+	auto & frontier_scan = ctx.frontier_scan;
+	auto const now = std::chrono::steady_clock::now () + 1h;
+
+	// A new head is due, however often that is asked
+	ASSERT_TRUE (frontier_scan.ready (now));
+	ASSERT_TRUE (frontier_scan.ready (now));
+
+	// Asking took no request from it, so it still hands out both of its requests
+	auto const start = frontier_scan.next (now);
+	ASSERT_TRUE (frontier_scan.ready (now));
+	ASSERT_EQ (start, frontier_scan.next (now));
+
+	// With both requests out it is not due until its cooldown is over, and each check that finds no head is counted
+	ASSERT_FALSE (frontier_scan.ready (now));
+	ASSERT_FALSE (frontier_scan.ready (now + 250ms));
+	ASSERT_EQ (2, ctx.stats.count (nano::stat::type::bootstrap_frontier_scan, nano::stat::detail::next_none));
+	ASSERT_TRUE (frontier_scan.ready (now + 250ms + 1ms));
+
+	// Handing it out then starts the cooldown again, from that time
+	ASSERT_EQ (start, frontier_scan.next (now + 250ms + 1ms));
+	ASSERT_FALSE (frontier_scan.ready (now + 250ms + 1ms));
+	ASSERT_TRUE (frontier_scan.ready (now + 500ms + 2ms));
 }
