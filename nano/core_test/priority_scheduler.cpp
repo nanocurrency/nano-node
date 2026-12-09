@@ -3,6 +3,7 @@
 #include <nano/lib/thread_pool.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
+#include <nano/node/cementing_set.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/scheduler/component.hpp>
@@ -551,6 +552,7 @@ TEST (priority_scheduler, stress_test)
 
 	nano::node_config config = system.default_config ();
 	config.backlog_scan->enable = false; // Disable fallback mechanisms to avoid interference
+	config.priority_scheduler->check_interval = 1h; // The periodic check must not stand in for a missed notification
 
 	nano::node_flags flags;
 	flags.disable_activate_successors = true; // Full control over activations
@@ -595,4 +597,59 @@ TEST (priority_scheduler, stress_test)
 
 	// Verify pool is empty (all blocks were activated)
 	ASSERT_TRUE (node.scheduler.priority.empty ());
+}
+
+/*
+ * Verifies that the scheduler picks up election vacancy that opens without any notification.
+ *
+ * Focus:
+ * - Above a bucket's reserved slots an election needs vacancy, which also depends on the cementing set. That set shrinks
+ *   without notifying the scheduler, so the run loop has to check again on its own, within the check interval.
+ *
+ * Test outline:
+ * - Reserve no slots and allow a single election winner, so one block waiting to be cemented leaves no vacancy.
+ * - Hold the ledger write lock to keep a block in the cementing set, then queue another block: it must not start.
+ * - Release the lock. The cementing set drains, nothing notifies the scheduler, and the queued block still has to start.
+ */
+TEST (priority_scheduler, vacancy_without_notification)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	// Without reserved slots a bucket starts elections only while there is vacancy
+	config.priority_scheduler->reserved_elections = 0;
+	config.priority_scheduler->check_interval = 100ms;
+	// A single block in the cementing set uses up all the vacancy
+	config.active_elections->max_election_winners = 1;
+
+	nano::node_flags flags;
+	flags.disable_activate_successors = true; // Cementing must not activate anything
+
+	auto & node = *system.add_node (config, flags);
+
+	auto const blocks = nano::test::setup_independent_blocks (system, node, 2);
+	auto const cementing = blocks[0];
+	auto const queued = blocks[1];
+	constexpr nano::bucket_index bucket = 7;
+
+	{
+		// Cementing needs the ledger write lock, so the block stays in the cementing set for as long as the test holds it
+		auto const transaction = node.ledger.tx_begin_write ();
+		ASSERT_TRUE (node.cementing_set.add (cementing->hash ()));
+		ASSERT_EQ (node.cementing_set.size (), 1);
+		ASSERT_EQ (node.active.vacancy (nano::election_behavior::priority), 0);
+
+		// There is no vacancy, so the block stays queued
+		ASSERT_TRUE (node.scheduler.priority.push (queued, bucket, /* priority */ 1));
+		ASSERT_ALWAYS_EQ (500ms, node.scheduler.priority.pool_size (bucket), 1);
+		ASSERT_FALSE (node.active.active (queued->qualified_root ()));
+	}
+
+	// The cementing set drains, which opens vacancy without notifying the scheduler
+	ASSERT_TIMELY (5s, node.block_confirmed (cementing->hash ()));
+	ASSERT_TIMELY_EQ (5s, node.cementing_set.size (), 0);
+
+	// The run loop finds the vacancy on its next periodic check
+	ASSERT_TIMELY (5s, node.active.active (queued->qualified_root ()));
 }
