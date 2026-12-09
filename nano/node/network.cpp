@@ -319,6 +319,9 @@ bool nano::network::merge_peer (nano::endpoint const & peer)
 		{
 			node.stats.inc (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed);
 			node.logger.debug (nano::log::type::network, "Peer merge failed: {}", peer);
+
+			// Refused by this node, which says nothing about the peer, so the endpoint is free again at once
+			tcp_channels.release_reachout (peer);
 		}
 		return started;
 	}

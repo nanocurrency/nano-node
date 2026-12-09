@@ -1175,3 +1175,45 @@ TEST (network, wrap_duplicate_filter)
 	// The loop takes the epoch over the wrap and clears the filter
 	ASSERT_TIMELY (10s, !filter.contains (digest));
 }
+
+/*
+ * A merge this node refuses itself releases its reachout at once: inside the reconnect cooldown of a closed connection the listener refuses the connect as one too many for the IP,
+ * and the endpoint is merged again right away instead of staying held until a purge drops the attempt
+ */
+TEST (network, merge_peer_refused_locally)
+{
+	nano::test::system system;
+	// Only the merges below reach out, and without the maintenance purge only a release frees the endpoint
+	nano::node_flags node_flags;
+	node_flags.disable_reachout = true;
+	node_flags.disable_connection_purge = true;
+	// One connection per IP, and a closed one keeps its slot for a while
+	nano::node_config node_config = system.default_config ();
+	node_config.network->max_peers_per_ip = 1;
+	node_config.tcp->reconnect_cooldown = 10s;
+	auto & node = *system.add_node (node_config, node_flags);
+	auto const peer = system.make_disconnected_node (system.default_config (), node_flags);
+	auto const peer_endpoint = peer->network.endpoint ();
+
+	// The first connection is made directly, so no reachout holds the endpoint
+	ASSERT_NE (nullptr, nano::test::establish_tcp (system, node, peer_endpoint));
+	ASSERT_EQ (1, node.network.size ());
+
+	// Closing the channel frees the channel slot, while the listener keeps the IP slot for the reconnect cooldown
+	auto const channel = node.network.find_node_id (peer->get_node_id ());
+	ASSERT_NE (nullptr, channel);
+	node.network.erase (*channel);
+	ASSERT_EQ (0, node.network.size ());
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::erase_dead));
+
+	// A merge inside the cooldown is recorded, then refused by the listener as one too many for the IP
+	ASSERT_FALSE (node.network.merge_peer (peer_endpoint));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
+
+	// The refusal released the reachout, so the next merge is recorded again and refused again
+	ASSERT_FALSE (node.network.merge_peer (peer_endpoint));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
+}
