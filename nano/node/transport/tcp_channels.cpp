@@ -61,13 +61,13 @@ void nano::transport::tcp_channels::close ()
 	}
 }
 
-auto nano::transport::tcp_channels::check (const nano::tcp_endpoint & endpoint, const nano::account & node_id) const -> channel_result
+auto nano::transport::tcp_channels::check (const nano::tcp_endpoint & endpoint, const nano::account & node_id) const -> nano::transport::admission_result
 {
 	debug_assert (!mutex.try_lock ());
 
 	if (stopped)
 	{
-		return channel_result::rejected;
+		return admission_result::rejected;
 	}
 
 	if (node.network.not_a_peer (nano::transport::map_tcp_to_endpoint (endpoint)))
@@ -75,7 +75,7 @@ auto nano::transport::tcp_channels::check (const nano::tcp_endpoint & endpoint, 
 		node.stats.inc (nano::stat::type::tcp_channels_rejected, nano::stat::detail::not_a_peer);
 		node.logger.debug (nano::log::type::tcp_channels, "Rejected invalid endpoint channel: {}", endpoint);
 
-		return channel_result::rejected;
+		return admission_result::rejected;
 	}
 
 	if (node.peer_blocklist.contains (node_id) || node.peer_blocklist.contains (endpoint.address ()))
@@ -83,27 +83,28 @@ auto nano::transport::tcp_channels::check (const nano::tcp_endpoint & endpoint, 
 		node.stats.inc (nano::stat::type::tcp_channels_rejected, nano::stat::detail::blocklisted);
 		node.logger.debug (nano::log::type::tcp_channels, "Rejected blocklisted channel: {} ({})", endpoint, nano::log::as_node_id (node_id));
 
-		return channel_result::rejected;
+		return admission_result::rejected;
 	}
 
-	bool has_duplicate = std::any_of (channels.begin (), channels.end (), [&endpoint, &node_id] (auto const & channel) {
-		if (nano::transport::is_same_ip (channel.endpoint ().address (), endpoint.address ()))
-		{
-			// Only counsider channels with the same node id as duplicates if they come from the same IP
-			if (channel.node_id () == node_id)
-			{
-				return true;
-			}
-		}
-		return false;
+	// Only channels with the same node id from the same IP are duplicates
+	auto const duplicate = std::find_if (channels.begin (), channels.end (), [&endpoint, &node_id] (auto const & entry) {
+		return nano::transport::is_same_ip (entry.endpoint ().address (), endpoint.address ()) && entry.node_id () == node_id;
 	});
 
-	if (has_duplicate)
+	if (duplicate != channels.end ())
 	{
 		node.stats.inc (nano::stat::type::tcp_channels_rejected, nano::stat::detail::channel_duplicate);
 		node.logger.debug (nano::log::type::tcp_channels, "Rejected duplicate channel: {} ({})", endpoint, nano::log::as_node_id (node_id));
 
-		return channel_result::duplicate;
+		// The node is connected only while that channel lives, a dead one just keeps its place until purge removes it
+		if (duplicate->channel->alive ())
+		{
+			return admission_result::duplicate;
+		}
+		else
+		{
+			return admission_result::occupied;
+		}
 	}
 
 	// The registry holds one channel per endpoint under any node id, and a dead channel keeps its endpoint until purge removes it
@@ -112,10 +113,10 @@ auto nano::transport::tcp_channels::check (const nano::tcp_endpoint & endpoint, 
 		node.stats.inc (nano::stat::type::tcp_channels_rejected, nano::stat::detail::channel_duplicate_endpoint);
 		node.logger.debug (nano::log::type::tcp_channels, "Rejected channel at a registered endpoint: {} ({})", endpoint, nano::log::as_node_id (node_id));
 
-		return channel_result::duplicate;
+		return admission_result::occupied;
 	}
 
-	return channel_result::accepted;
+	return admission_result::accepted;
 }
 
 auto nano::transport::tcp_channels::create (const std::shared_ptr<nano::transport::tcp_socket> & socket, const std::shared_ptr<nano::transport::tcp_server> & server, const nano::transport::peer_info & peer) -> create_result
@@ -127,11 +128,11 @@ auto nano::transport::tcp_channels::create (const std::shared_ptr<nano::transpor
 
 	if (stopped)
 	{
-		return { channel_result::rejected, nullptr };
+		return { admission_result::rejected, nullptr };
 	}
 
 	auto const check_result = check (endpoint, peer.node_id);
-	if (check_result != channel_result::accepted)
+	if (check_result != admission_result::accepted)
 	{
 		node.stats.inc (nano::stat::type::tcp_channels, nano::stat::detail::channel_rejected);
 		node.logger.debug (nano::log::type::tcp_channels, "Rejected channel: {} ({})", endpoint, nano::log::as_node_id (peer.node_id));
@@ -150,7 +151,7 @@ auto nano::transport::tcp_channels::create (const std::shared_ptr<nano::transpor
 		node.stats.inc (nano::stat::type::tcp_channels, nano::stat::detail::channel_rejected);
 		node.logger.debug (nano::log::type::tcp_channels, "Rejected channel at a registered endpoint: {} ({})", endpoint, nano::log::as_node_id (peer.node_id));
 
-		return { channel_result::duplicate, nullptr };
+		return { admission_result::occupied, nullptr };
 	}
 
 	// This should be the only place in node where channels are created
@@ -172,7 +173,7 @@ auto nano::transport::tcp_channels::create (const std::shared_ptr<nano::transpor
 
 	node.observers.channel_connected.notify (channel);
 
-	return { channel_result::accepted, channel };
+	return { admission_result::accepted, channel };
 }
 
 void nano::transport::tcp_channels::erase (nano::tcp_endpoint const & endpoint_a)

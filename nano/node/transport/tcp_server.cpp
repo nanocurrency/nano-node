@@ -110,10 +110,11 @@ auto nano::transport::tcp_server::run () -> asio::awaitable<nano::io_result<void
 	}
 
 	// Only realtime mode is supported now
-	if (*handshake != handshake_status::realtime)
+	auto const status = handshake.value ();
+	if (status != handshake_status::realtime)
 	{
 		node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_abort);
-		node.logger.debug (nano::log::type::tcp_server, "Handshake aborted: {}", get_remote_endpoint ());
+		node.logger.debug (nano::log::type::tcp_server, "Handshake aborted: {} ({})", to_string (status), get_remote_endpoint ());
 
 		co_return nano::io_success ();
 	}
@@ -126,7 +127,7 @@ bool nano::transport::tcp_server::alive () const
 	return socket->alive ();
 }
 
-auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::io_result<handshake_status>>
+auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::io_result<nano::transport::handshake_status>>
 {
 	debug_assert (strand.running_in_this_thread ());
 	debug_assert (get_type () == nano::transport::socket_type::undefined);
@@ -170,13 +171,13 @@ auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::
 			to_string (message_status),
 			get_remote_endpoint ());
 
-			co_return handshake_status::abort;
+			co_return to_handshake_status (message_status);
 		}
 
 		handshake_message_visitor handshake_visitor{};
 		message->visit (handshake_visitor);
 
-		handshake_status status = handshake_status::abort;
+		auto status = handshake_status::invalid_message; // Any other message ends the handshake
 		if (handshake_visitor.process)
 		{
 			release_assert (handshake_visitor.handshake.has_value ());
@@ -187,22 +188,11 @@ auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::
 				co_return processed.error ();
 			}
 
-			status = *processed;
+			status = processed.value ();
 		}
-		switch (status)
+		if (status != handshake_status::handshake)
 		{
-			case handshake_status::abort:
-			{
-				co_return handshake_status::abort;
-			}
-			case handshake_status::realtime:
-			{
-				co_return handshake_status::realtime; // Switch to realtime mode
-			}
-			case handshake_status::handshake:
-			{
-				// Continue handshake
-			}
+			co_return status; // Switched to realtime mode, or ended
 		}
 	}
 
@@ -210,7 +200,7 @@ auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::
 	node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_failed);
 	node.logger.debug (nano::log::type::tcp_server, "Failed to complete handshake ({})", get_remote_endpoint ());
 
-	co_return handshake_status::abort;
+	co_return handshake_status::incomplete;
 }
 
 auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_result<void>>
@@ -400,28 +390,28 @@ auto nano::transport::tcp_server::read_bytes (size_t size) const -> asio::awaita
 	co_return nano::buffer_view{ buffer->data (), size };
 }
 
-auto nano::transport::tcp_server::process_handshake (nano::messages::node_id_handshake const & message) -> asio::awaitable<nano::io_result<handshake_status>>
+auto nano::transport::tcp_server::process_handshake (nano::messages::node_id_handshake const & message) -> asio::awaitable<nano::io_result<nano::transport::handshake_status>>
 {
 	if (node.flags.disable_tcp_realtime)
 	{
 		node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_error);
 		node.logger.debug (nano::log::type::tcp_server, "Handshake attempted with disabled realtime mode ({})", get_remote_endpoint ());
 
-		co_return handshake_status::abort;
+		co_return handshake_status::realtime_disabled;
 	}
 	if (!message.query && !message.response)
 	{
 		node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_error);
 		node.logger.debug (nano::log::type::tcp_server, "Invalid handshake message received ({})", get_remote_endpoint ());
 
-		co_return handshake_status::abort;
+		co_return handshake_status::invalid_message;
 	}
 	if (message.query && handshake_received) // Second handshake message should be a response only
 	{
 		node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_error);
 		node.logger.debug (nano::log::type::tcp_server, "Detected multiple handshake queries ({})", get_remote_endpoint ());
 
-		co_return handshake_status::abort;
+		co_return handshake_status::invalid_message;
 	}
 
 	handshake_received = true;
@@ -440,7 +430,7 @@ auto nano::transport::tcp_server::process_handshake (nano::messages::node_id_han
 			node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_query_refused);
 			node.logger.debug (nano::log::type::tcp_server, "Handshake query refused ({})", get_remote_endpoint ());
 
-			co_return handshake_status::abort;
+			co_return handshake_status::unsupported_version;
 		}
 
 		// Sends response + our own query
@@ -456,32 +446,35 @@ auto nano::transport::tcp_server::process_handshake (nano::messages::node_id_han
 		// A cookie is good for one response, whatever the verdict
 		auto const cookie = std::exchange (handshake_cookie, std::nullopt);
 
-		if (node.network.verify_handshake_response (*message.response, cookie))
+		auto const verdict = node.network.check_handshake_response (*message.response, cookie);
+		if (verdict == nano::network::handshake_verdict::accepted)
 		{
 			nano::transport::peer_info const peer{
 				.node_id = message.response->node_id,
 				.protocol_version = message.header.version_using,
 				.capabilities = message.response->flags (),
 			};
-			bool success = switch_to_realtime (peer);
-			if (success)
+			auto const admission = switch_to_realtime (peer);
+			if (admission == nano::transport::admission_result::accepted)
 			{
 				co_return handshake_status::realtime; // Switched to realtime
 			}
 			else
 			{
+				auto const status = to_handshake_status (admission);
 				node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_error);
-				node.logger.debug (nano::log::type::tcp_server, "Error switching to realtime mode ({})", get_remote_endpoint ());
+				node.logger.debug (nano::log::type::tcp_server, "Error switching to realtime mode: {} ({})", to_string (status), get_remote_endpoint ());
 
-				co_return handshake_status::abort;
+				co_return status;
 			}
 		}
 		else
 		{
+			auto const status = nano::to_handshake_status (verdict);
 			node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_response_invalid);
-			node.logger.debug (nano::log::type::tcp_server, "Invalid handshake response received ({})", get_remote_endpoint ());
+			node.logger.debug (nano::log::type::tcp_server, "Invalid handshake response received: {} ({})", to_string (status), get_remote_endpoint ());
 
-			co_return handshake_status::abort;
+			co_return status;
 		}
 	}
 
@@ -625,27 +618,50 @@ void nano::transport::tcp_server::realtime_message_visitor::vote_publish (const 
  *
  */
 
-bool nano::transport::tcp_server::switch_to_realtime (nano::transport::peer_info const & peer)
+auto nano::transport::tcp_server::switch_to_realtime (nano::transport::peer_info const & peer) -> nano::transport::admission_result
 {
 	if (node.flags.disable_tcp_realtime)
 	{
-		return false;
+		return nano::transport::admission_result::rejected;
 	}
 	if (socket->type () != nano::transport::socket_type::undefined)
 	{
-		return false;
+		return nano::transport::admission_result::rejected;
 	}
 
 	auto create_result = node.network.tcp_channels.create (socket, shared_from_this (), peer);
-	if (!create_result.channel)
+	if (create_result.result != nano::transport::admission_result::accepted)
 	{
-		return false;
+		return create_result.result;
 	}
+
+	debug_assert (create_result.channel);
 	channel = create_result.channel;
 
 	socket->type_set (nano::transport::socket_type::realtime);
 
 	node.logger.debug (nano::log::type::tcp_server, "Switched to realtime mode ({})", get_remote_endpoint ());
 
-	return true;
+	return nano::transport::admission_result::accepted;
+}
+
+/*
+ *
+ */
+
+auto nano::transport::to_handshake_status (nano::deserialize_message_status status) -> handshake_status
+{
+	switch (status)
+	{
+		case nano::deserialize_message_status::success:
+			return handshake_status::handshake;
+		case nano::deserialize_message_status::invalid_network:
+			return handshake_status::wrong_network;
+		case nano::deserialize_message_status::outdated_version:
+			return handshake_status::outdated_version;
+		default:
+			break;
+	}
+
+	return handshake_status::invalid_message;
 }

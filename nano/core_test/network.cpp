@@ -1035,15 +1035,16 @@ TEST (network, fill_keepalive_self_external)
 }
 
 /*
- * A handshake response passes only when it signs the cookie its connection is waiting on with the node id it claims, never without such a cookie, from this node itself, for another genesis or in v1
+ * A handshake response passes only when it signs the cookie its connection is waiting on with the node id it claims, and every other response is refused with its reason: no such cookie, another cookie, another genesis, this node's own id, a response in v1
  */
-TEST (network, verify_handshake_response)
+TEST (network, check_handshake_response)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	nano::keypair peer_id;
 	auto const genesis = node.network_params.ledger.genesis->hash ();
 	using v2_payload = nano::messages::node_id_handshake::response_payload::v2_payload;
+	using handshake_verdict = nano::network::handshake_verdict;
 
 	// A response signed by the peer over the cookie of the query passes
 	auto const query = node.network.prepare_handshake_query ();
@@ -1051,28 +1052,28 @@ TEST (network, verify_handshake_response)
 	response.node_id = peer_id.pub;
 	response.ext = v2_payload{ nano::random_pool::generate<nano::uint256_union> (), genesis };
 	response.sign (query.cookie, peer_id);
-	ASSERT_TRUE (node.network.verify_handshake_response (response, query.cookie));
+	ASSERT_EQ (handshake_verdict::accepted, node.network.check_handshake_response (response, query.cookie));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::ok));
 
 	// The same response fails on a connection that has no cookie waiting for one
-	ASSERT_FALSE (node.network.verify_handshake_response (response, std::nullopt));
+	ASSERT_EQ (handshake_verdict::missing_cookie, node.network.check_handshake_response (response, std::nullopt));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::missing_cookie));
 
 	// It fails against any other cookie too, the signature binds it to the one it answered
-	ASSERT_FALSE (node.network.verify_handshake_response (response, nano::random_pool::generate<nano::uint256_union> ()));
+	ASSERT_EQ (handshake_verdict::invalid_signature, node.network.check_handshake_response (response, nano::random_pool::generate<nano::uint256_union> ()));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_signature));
 
 	// Another genesis fails before the cookie is looked at
 	response.ext = v2_payload{ nano::random_pool::generate<nano::uint256_union> (), nano::block_hash{ 1 } };
 	response.sign (query.cookie, peer_id);
-	ASSERT_FALSE (node.network.verify_handshake_response (response, std::nullopt));
+	ASSERT_EQ (handshake_verdict::genesis_mismatch, node.network.check_handshake_response (response, std::nullopt));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_genesis));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::missing_cookie));
 
 	// This node's own id fails before anything else
 	response.node_id = node.node_id.pub;
 	response.sign (query.cookie, node.node_id);
-	ASSERT_FALSE (node.network.verify_handshake_response (response, query.cookie));
+	ASSERT_EQ (handshake_verdict::own_node_id, node.network.check_handshake_response (response, query.cookie));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_node_id));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_genesis));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::ok));
@@ -1083,7 +1084,7 @@ TEST (network, verify_handshake_response)
 	v1_response.sign (query.cookie, peer_id);
 	ASSERT_TRUE (std::holds_alternative<std::monostate> (v1_response.ext));
 	ASSERT_TRUE (v1_response.validate (query.cookie));
-	ASSERT_FALSE (node.network.verify_handshake_response (v1_response, query.cookie));
+	ASSERT_EQ (handshake_verdict::unsupported_version, node.network.check_handshake_response (v1_response, query.cookie));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::unsupported_response_version));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_signature));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::handshake, nano::stat::detail::ok));
@@ -1216,4 +1217,19 @@ TEST (network, merge_peer_refused_locally)
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed));
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
+}
+
+/*
+ * An accepted handshake response lets the handshake go on, and every refused one ends it with the status of the same name
+ */
+TEST (network, to_handshake_status)
+{
+	using handshake_verdict = nano::network::handshake_verdict;
+	using handshake_status = nano::transport::handshake_status;
+	ASSERT_EQ (handshake_status::handshake, nano::to_handshake_status (handshake_verdict::accepted));
+	ASSERT_EQ (handshake_status::own_node_id, nano::to_handshake_status (handshake_verdict::own_node_id));
+	ASSERT_EQ (handshake_status::unsupported_version, nano::to_handshake_status (handshake_verdict::unsupported_version));
+	ASSERT_EQ (handshake_status::genesis_mismatch, nano::to_handshake_status (handshake_verdict::genesis_mismatch));
+	ASSERT_EQ (handshake_status::missing_cookie, nano::to_handshake_status (handshake_verdict::missing_cookie));
+	ASSERT_EQ (handshake_status::invalid_signature, nano::to_handshake_status (handshake_verdict::invalid_signature));
 }

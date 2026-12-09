@@ -523,13 +523,13 @@ void nano::network::exclude (std::shared_ptr<nano::transport::channel> const & c
 	erase (*channel);
 }
 
-bool nano::network::verify_handshake_response (nano::messages::node_id_handshake::response_payload const & response, std::optional<nano::uint256_union> const & cookie)
+auto nano::network::check_handshake_response (nano::messages::node_id_handshake::response_payload const & response, std::optional<nano::uint256_union> const & cookie) -> handshake_verdict
 {
 	// Prevent connection with ourselves
 	if (response.node_id == node.node_id.pub)
 	{
 		node.stats.inc (nano::stat::type::handshake, nano::stat::detail::invalid_node_id);
-		return false; // Fail
+		return handshake_verdict::own_node_id;
 	}
 
 	// Prevent responses in a version this node does not accept
@@ -537,7 +537,7 @@ bool nano::network::verify_handshake_response (nano::messages::node_id_handshake
 	if (v1_response)
 	{
 		node.stats.inc (nano::stat::type::handshake, nano::stat::detail::unsupported_response_version);
-		return false; // Fail
+		return handshake_verdict::unsupported_version;
 	}
 
 	// Prevent mismatched genesis
@@ -545,23 +545,23 @@ bool nano::network::verify_handshake_response (nano::messages::node_id_handshake
 	if (genesis && *genesis != node.network_params.ledger.genesis->hash ())
 	{
 		node.stats.inc (nano::stat::type::handshake, nano::stat::detail::invalid_genesis);
-		return false; // Fail
+		return handshake_verdict::genesis_mismatch;
 	}
 
 	if (!cookie)
 	{
 		node.stats.inc (nano::stat::type::handshake, nano::stat::detail::missing_cookie);
-		return false; // Fail
+		return handshake_verdict::missing_cookie;
 	}
 
 	if (!response.validate (*cookie))
 	{
 		node.stats.inc (nano::stat::type::handshake, nano::stat::detail::invalid_signature);
-		return false; // Fail
+		return handshake_verdict::invalid_signature;
 	}
 
 	node.stats.inc (nano::stat::type::handshake, nano::stat::detail::ok);
-	return true; // OK
+	return handshake_verdict::accepted;
 }
 
 nano::messages::node_id_handshake::query_payload nano::network::prepare_handshake_query () const
@@ -650,4 +650,31 @@ nano::error nano::network_config::deserialize (nano::tomlconfig & toml)
 	}
 
 	return toml.get_error ();
+}
+
+/*
+ *
+ */
+
+auto nano::to_handshake_status (nano::network::handshake_verdict verdict) -> nano::transport::handshake_status
+{
+	using handshake_verdict = nano::network::handshake_verdict;
+	using handshake_status = nano::transport::handshake_status;
+	switch (verdict)
+	{
+		case handshake_verdict::accepted:
+			return handshake_status::handshake;
+		case handshake_verdict::own_node_id:
+			return handshake_status::own_node_id;
+		case handshake_verdict::unsupported_version:
+			return handshake_status::unsupported_version;
+		case handshake_verdict::genesis_mismatch:
+			return handshake_status::genesis_mismatch;
+		case handshake_verdict::missing_cookie:
+			return handshake_status::missing_cookie;
+		case handshake_verdict::invalid_signature:
+			return handshake_status::invalid_signature;
+	}
+	debug_assert (false);
+	return handshake_status::invalid_message;
 }

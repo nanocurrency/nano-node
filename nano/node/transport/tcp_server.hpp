@@ -41,13 +41,6 @@ public:
 	}
 
 private:
-	enum class handshake_status
-	{
-		abort,
-		handshake,
-		realtime,
-	};
-
 	void stop ();
 
 	// Runs the connection to its end and closes it, whatever ended it
@@ -55,7 +48,7 @@ private:
 	// Serves the connection: the handshake, then realtime messages until one is invalid
 	asio::awaitable<nano::io_result<void>> run ();
 	// Exchanges handshake messages until the connection switches to realtime mode or the handshake is aborted
-	asio::awaitable<nano::io_result<handshake_status>> perform_handshake ();
+	asio::awaitable<nano::io_result<nano::transport::handshake_status>> perform_handshake ();
 	// Receives realtime messages until one is invalid
 	asio::awaitable<nano::io_result<void>> run_realtime ();
 
@@ -67,7 +60,7 @@ private:
 	asio::awaitable<nano::io_result<nano::buffer_view>> read_bytes (size_t size) const;
 
 	// Handles a handshake message from the peer, answering the query it carries
-	asio::awaitable<nano::io_result<handshake_status>> process_handshake (nano::messages::node_id_handshake const & message);
+	asio::awaitable<nano::io_result<nano::transport::handshake_status>> process_handshake (nano::messages::node_id_handshake const & message);
 	// Sends a handshake response together with this node's own query
 	asio::awaitable<nano::io_result<void>> send_handshake_response (nano::messages::node_id_handshake::response_payload const & response);
 	// Sends the query that opens a handshake
@@ -92,8 +85,8 @@ private:
 	std::optional<nano::uint256_union> handshake_cookie;
 
 private:
-	// Registers a channel for the peer and switches the connection to realtime, false when the channels refuse it
-	bool switch_to_realtime (nano::transport::peer_info const &);
+	// Registers a channel for the peer and switches the connection to realtime when the channels admit it
+	nano::transport::admission_result switch_to_realtime (nano::transport::peer_info const &);
 
 private: // Visitors
 	class realtime_message_visitor : public nano::messages::message_visitor
@@ -117,4 +110,7 @@ private: // Visitors
 		void vote_publish (nano::messages::vote_publish const &) override;
 	};
 };
+
+// Maps the status of reading a handshake message to how the handshake goes, still going when it was read
+nano::transport::handshake_status to_handshake_status (nano::deserialize_message_status);
 }

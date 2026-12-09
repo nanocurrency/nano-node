@@ -4,6 +4,7 @@
 #include <nano/lib/node_capabilities.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/messages/confirm.hpp>
+#include <nano/messages/deserialize_message.hpp>
 #include <nano/messages/keepalive.hpp>
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/messages/publish.hpp>
@@ -16,6 +17,7 @@
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/transport/tcp_listener.hpp>
+#include <nano/node/transport/tcp_server.hpp>
 #include <nano/secure/vote.hpp>
 #include <nano/test_common/peer.hpp>
 #include <nano/test_common/random.hpp>
@@ -1186,4 +1188,24 @@ TEST (tcp_server, newer_message_version_skipped)
 	// The newer one is counted as such, and the one after it still arrives over the same connection
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message, nano::stat::detail::vote_publish, nano::stat::dir::in));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::detail::newer_message_version, nano::stat::dir::in));
+}
+
+/*
+ * A handshake message that was read lets the handshake go on, one that could not be read ends it with the reason its status names, another network or an outdated version, and as an invalid message otherwise
+ * An admitted channel switches the connection to realtime, and every refusal ends the handshake with the status of the same name
+ */
+TEST (tcp_server, to_handshake_status)
+{
+	using handshake_status = nano::transport::handshake_status;
+	ASSERT_EQ (handshake_status::handshake, nano::transport::to_handshake_status (nano::deserialize_message_status::success));
+	ASSERT_EQ (handshake_status::wrong_network, nano::transport::to_handshake_status (nano::deserialize_message_status::invalid_network));
+	ASSERT_EQ (handshake_status::outdated_version, nano::transport::to_handshake_status (nano::deserialize_message_status::outdated_version));
+	ASSERT_EQ (handshake_status::invalid_message, nano::transport::to_handshake_status (nano::deserialize_message_status::invalid_header));
+	ASSERT_EQ (handshake_status::invalid_message, nano::transport::to_handshake_status (nano::deserialize_message_status::invalid_message_type));
+
+	using admission_result = nano::transport::admission_result;
+	ASSERT_EQ (handshake_status::realtime, nano::transport::to_handshake_status (admission_result::accepted));
+	ASSERT_EQ (handshake_status::channel_rejected, nano::transport::to_handshake_status (admission_result::rejected));
+	ASSERT_EQ (handshake_status::channel_duplicate, nano::transport::to_handshake_status (admission_result::duplicate));
+	ASSERT_EQ (handshake_status::channel_occupied, nano::transport::to_handshake_status (admission_result::occupied));
 }
