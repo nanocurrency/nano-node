@@ -7,6 +7,7 @@
 
 #include <ostream>
 #include <stdexcept>
+#include <system_error>
 
 using namespace std::chrono_literals;
 
@@ -134,4 +135,21 @@ TEST (log_parse, parse_logger_id)
 	ASSERT_THROW (nano::log::parse_logger_id ("::"), std::invalid_argument);
 	ASSERT_THROW (nano::log::parse_logger_id ("::all"), std::invalid_argument);
 	ASSERT_THROW (nano::log::parse_logger_id (""), std::invalid_argument);
+}
+/*
+ * An error code is rendered as its message followed by its value and category, whatever the category.
+ */
+TEST (log_format, as_error)
+{
+	auto format = [] (std::error_code const & ec) {
+		return fmt::format ("{}", nano::log::as_error (ec));
+	};
+
+	// An error from the generic category
+	auto const refused = std::make_error_code (std::errc::connection_refused);
+	ASSERT_EQ (format (refused), fmt::format ("{} {}:generic", refused.message (), refused.value ()));
+
+	// Success, from the system category
+	std::error_code const success{};
+	ASSERT_EQ (format (success), fmt::format ("{} 0:system", success.message ()));
 }

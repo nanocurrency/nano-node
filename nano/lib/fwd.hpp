@@ -42,6 +42,7 @@ class error;
 class jsonconfig;
 class lmdb_config;
 class keypair;
+class log_pacing;
 class logger;
 class mutable_block_visitor;
 class mutex;

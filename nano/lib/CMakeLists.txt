@@ -102,6 +102,8 @@ add_library(
   lmdbconfig.cpp
   locks.hpp
   locks.cpp
+  log_pacing.hpp
+  log_pacing.cpp
   logging.hpp
   logging.cpp
   logging_enums.hpp

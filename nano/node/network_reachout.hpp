@@ -9,10 +9,8 @@
 #include <boost/asio/ip/tcp.hpp>
 
 #include <atomic>
-#include <chrono>
 #include <string>
 #include <thread>
-#include <unordered_map>
 
 namespace nano
 {
@@ -50,18 +48,6 @@ private: // Preconfigured reachout
 
 	// Set by a trigger and cleared by the loop, under mutex
 	bool preconfigured_triggered{ false };
-
-	// When each peer's connect failure and success were last logged, so each is logged at most once an hour
-	struct preconfigured_log
-	{
-		std::chrono::steady_clock::time_point last_success{};
-		std::chrono::steady_clock::time_point last_failure{};
-
-		bool should_log (bool success);
-	};
-
-	// Keyed by the configured peer name, so it holds at most one entry per preconfigured peer
-	nano::locked<std::unordered_map<std::string, preconfigured_log>> preconfigured_logs;
 
 private:
 	std::atomic<bool> stopped{ false };

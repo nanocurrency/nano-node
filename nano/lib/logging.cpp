@@ -2,6 +2,7 @@
 #include <nano/lib/config_file.hpp>
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/env.hpp>
+#include <nano/lib/log_pacing.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/logging_enums.hpp>
 #include <nano/lib/tomlconfig.hpp>
@@ -221,7 +222,8 @@ void nano::logger::flush ()
  */
 
 nano::logger::logger (std::string identifier) :
-	identifier{ std::move (identifier) }
+	identifier{ std::move (identifier) },
+	pacing{ std::make_unique<nano::log_pacing> () }
 {
 	if (!global_initialized)
 	{
@@ -287,6 +289,31 @@ nano::log::level nano::logger::find_level (nano::log::logger_id logger_id) const
 	return config.default_level;
 }
 
+bool nano::logger::admit_paced (spdlog::logger const & spd_logger, nano::log::level level, nano::log::type type, uint64_t text_hash, uint64_t key, std::chrono::steady_clock::duration period)
+{
+	auto const threshold = from_spdlog_level (spd_logger.level ());
+
+	// A line the logger filters out holds nothing back
+	if (level < threshold)
+	{
+		return false;
+	}
+
+	// A logger running more verbose than the message logs every line
+	if (!nano::log::is_paced (level, threshold))
+	{
+		return true;
+	}
+
+	// A message is its format string, type and level, paced apart for each key
+	auto id = nano::mix64 (text_hash ^ static_cast<uint64_t> (type));
+	id = nano::mix64 (id ^ static_cast<uint64_t> (level));
+	id = nano::mix64 (id ^ key);
+
+	std::lock_guard guard{ pacing_mutex };
+	return pacing->admit (id, period, std::chrono::steady_clock::now ());
+}
+
 spdlog::level::level_enum nano::logger::to_spdlog_level (nano::log::level level)
 {
 	switch (level)
@@ -308,6 +335,51 @@ spdlog::level::level_enum nano::logger::to_spdlog_level (nano::log::level level)
 	}
 	debug_assert (false, "Invalid log level");
 	return spdlog::level::off;
+}
+
+nano::log::level nano::logger::from_spdlog_level (spdlog::level::level_enum level)
+{
+	switch (level)
+	{
+		case spdlog::level::off:
+			return nano::log::level::off;
+		case spdlog::level::critical:
+			return nano::log::level::critical;
+		case spdlog::level::err:
+			return nano::log::level::error;
+		case spdlog::level::warn:
+			return nano::log::level::warn;
+		case spdlog::level::info:
+			return nano::log::level::info;
+		case spdlog::level::debug:
+			return nano::log::level::debug;
+		case spdlog::level::trace:
+			return nano::log::level::trace;
+		case spdlog::level::n_levels:
+			break;
+	}
+	debug_assert (false, "Invalid log level");
+	return nano::log::level::off;
+}
+
+// Declared as a friend of the logger only, so it is defined in its namespace
+namespace nano
+{
+std::ostream & operator<< (std::ostream & os, logger::event_formatter const & self)
+{
+	return os << to_string (self.type) << "::" << to_string (self.detail);
+}
+}
+
+/*
+ * paced_logger
+ */
+
+nano::paced_logger::paced_logger (nano::logger & owner_a, std::chrono::steady_clock::duration period_a, uint64_t key_a) :
+	owner{ owner_a },
+	period{ period_a },
+	key{ key_a }
+{
 }
 
 /*

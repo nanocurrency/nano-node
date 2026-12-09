@@ -61,6 +61,7 @@ add_executable(
   ledger_upgrades.cpp
   local_block_broadcaster.cpp
   locks.cpp
+  log_pacing.cpp
   logging.cpp
   message.cpp
   message_dispatcher.cpp

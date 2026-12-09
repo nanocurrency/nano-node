@@ -2,20 +2,27 @@
 
 #include <nano/lib/formatting.hpp>
 #include <nano/lib/fwd.hpp>
+#include <nano/lib/hashing.hpp>
 #include <nano/lib/logging_enums.hpp>
 #include <nano/lib/logging_utils.hpp>
 #include <nano/lib/object_stream.hpp>
 #include <nano/lib/object_stream_adapters.hpp>
 
+#include <chrono>
+#include <concepts>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include <fmt/ostream.h>
@@ -28,12 +35,6 @@ struct arg
 {
 	std::string_view name;
 	T const & value;
-
-	arg (std::string_view name_a, T const & value_a) :
-		name{ name_a },
-		value{ value_a }
-	{
-	}
 };
 
 using logger_id = std::pair<nano::log::type, nano::log::detail>;
@@ -105,6 +106,60 @@ private:
 
 nano::log_config load_log_config (nano::log_config fallback, std::filesystem::path const & data_path, std::vector<std::string> const & config_overrides = {});
 
+/**
+ * Format string of a paced message, checked against its arguments and hashed while compiling.
+ * The hash names the message, so lines differing only in their arguments share a pace
+ */
+template <class... Args>
+class paced_format final
+{
+public:
+	template <class Text>
+		requires std::convertible_to<Text const &, std::string_view>
+	consteval paced_format (Text const & text);
+
+public:
+	spdlog::format_string_t<Args...> const format;
+	uint64_t const text_hash; // Hash of the format string's text
+};
+
+/**
+ * Logging calls, made through logger::paced, that let a message out at most once per period for each combination of keys.
+ * A logger running more verbose than a message's level logs every line of it, info and above counting as one level
+ */
+class paced_logger final
+{
+public:
+	template <class... Args>
+	void debug (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
+
+	template <class... Args>
+	void info (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
+
+	template <class... Args>
+	void warn (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
+
+	template <class... Args>
+	void error (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
+
+	template <class... Args>
+	void critical (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
+
+private:
+	friend class logger;
+
+	paced_logger (logger & owner, std::chrono::steady_clock::duration period, uint64_t key);
+
+	// Logs the line if its message is not held back
+	template <class... Args>
+	void log (nano::log::level level, nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
+
+private:
+	logger & owner;
+	std::chrono::steady_clock::duration const period; // How long a logged line holds its message back
+	uint64_t const key; // Hash of the keys the message is paced under
+};
+
 class logger final
 {
 public:
@@ -131,73 +186,41 @@ private:
 
 public:
 	template <class... Args>
-	void log (nano::log::level level, nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
-	{
-		get_logger (type).log (to_spdlog_level (level), fmt, std::forward<Args> (args)...);
-	}
+	void log (nano::log::level level, nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
 	template <class... Args>
-	void debug (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
-	{
-		get_logger (type).debug (fmt, std::forward<Args> (args)...);
-	}
+	void debug (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
 	template <class... Args>
-	void info (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
-	{
-		get_logger (type).info (fmt, std::forward<Args> (args)...);
-	}
+	void info (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
 	template <class... Args>
-	void warn (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
-	{
-		get_logger (type).warn (fmt, std::forward<Args> (args)...);
-	}
+	void warn (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
 	template <class... Args>
-	void error (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
-	{
-		get_logger (type).error (fmt, std::forward<Args> (args)...);
-	}
+	void error (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
 	template <class... Args>
-	void critical (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
-	{
-		get_logger (type).critical (fmt, std::forward<Args> (args)...);
-	}
+	void critical (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
+
+	// Logging calls through the result let each message out at most once per period for each combination of keys, as in `logger.paced (1h, peer).warn (...)`
+	template <class... Keys>
+	paced_logger paced (std::chrono::steady_clock::duration period, Keys const &... keys);
 
 public:
 	template <typename... Args>
-	void trace (nano::log::type type, nano::log::detail detail, Args &&... args)
-	{
-		if constexpr (is_tracing_enabled ())
-		{
-			debug_assert (detail != nano::log::detail::all);
-
-			// Include info about precise time of the event
-			auto now = std::chrono::high_resolution_clock::now ();
-
-			// TODO: Improve code indentation config
-			auto & logger = get_logger (type, detail);
-			logger.trace ("{}",
-			nano::streamed_args (global_tracing_config,
-			nano::log::arg{ "event", event_formatter{ type, detail } },
-			nano::log::arg{ "time", nano::log::microseconds (now) },
-			std::forward<Args> (args)...));
-		}
-	}
+	void trace (nano::log::type type, nano::log::detail detail, Args &&... args);
 
 private:
+	// Names a trace event by its type and detail
 	struct event_formatter final
 	{
 		nano::log::type type;
 		nano::log::detail detail;
-
-		friend std::ostream & operator<< (std::ostream & os, event_formatter const & self)
-		{
-			return os << to_string (self.type) << "::" << to_string (self.detail);
-		}
 	};
+
+	// Renders a trace event as `type::detail`
+	friend std::ostream & operator<< (std::ostream &, event_formatter const &);
 
 private:
 	const std::string identifier;
@@ -205,12 +228,22 @@ private:
 	std::map<nano::log::logger_id, std::shared_ptr<spdlog::logger>> spd_loggers;
 	std::shared_mutex mutex;
 
+	// Paced messages currently held back
+	std::unique_ptr<nano::log_pacing> pacing;
+	std::mutex pacing_mutex;
+
 private:
+	friend class paced_logger;
+
 	spdlog::logger & get_logger (nano::log::type, nano::log::detail = nano::log::detail::all);
 	std::shared_ptr<spdlog::logger> make_logger (nano::log::logger_id);
 	nano::log::level find_level (nano::log::logger_id) const;
 
+	// Whether a line of a paced message goes out now through the spdlog logger of its type
+	bool admit_paced (spdlog::logger const &, nano::log::level, nano::log::type, uint64_t text_hash, uint64_t key, std::chrono::steady_clock::duration period);
+
 	static spdlog::level::level_enum to_spdlog_level (nano::log::level);
+	static nano::log::level from_spdlog_level (spdlog::level::level_enum);
 };
 
 /**
@@ -218,4 +251,118 @@ private:
  * Should only be used for logging that happens during startup and initialization, since it won't contain node specific identifier.
  */
 nano::logger & default_logger ();
+}
+
+template <class... Args>
+template <class Text>
+	requires std::convertible_to<Text const &, std::string_view>
+consteval nano::paced_format<Args...>::paced_format (Text const & text) :
+	format{ text },
+	text_hash{ nano::fnv1a (text) }
+{
+}
+
+template <class... Args>
+void nano::paced_logger::debug (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
+{
+	log (nano::log::level::debug, type, fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::paced_logger::info (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
+{
+	log (nano::log::level::info, type, fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::paced_logger::warn (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
+{
+	log (nano::log::level::warn, type, fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::paced_logger::error (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
+{
+	log (nano::log::level::error, type, fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::paced_logger::critical (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
+{
+	log (nano::log::level::critical, type, fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::paced_logger::log (nano::log::level level, nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args)
+{
+	auto & spd_logger = owner.get_logger (type);
+	if (owner.admit_paced (spd_logger, level, type, fmt.text_hash, key, period))
+	{
+		spd_logger.log (nano::logger::to_spdlog_level (level), fmt.format, std::forward<Args> (args)...);
+	}
+}
+
+template <class... Args>
+void nano::logger::log (nano::log::level level, nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	get_logger (type).log (to_spdlog_level (level), fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::logger::debug (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	get_logger (type).debug (fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::logger::info (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	get_logger (type).info (fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::logger::warn (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	get_logger (type).warn (fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::logger::error (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	get_logger (type).error (fmt, std::forward<Args> (args)...);
+}
+
+template <class... Args>
+void nano::logger::critical (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	get_logger (type).critical (fmt, std::forward<Args> (args)...);
+}
+
+template <class... Keys>
+auto nano::logger::paced (std::chrono::steady_clock::duration period, Keys const &... keys) -> paced_logger
+{
+	// Hashed in order, so a message paced per peer keeps a separate pace for each peer; the offset makes a key hashing to zero count too
+	uint64_t key = 0;
+	((key = nano::mix64 (key ^ (std::hash<Keys>{}(keys) + 0x9e3779b97f4a7c15ULL))), ...);
+
+	return { *this, period, key };
+}
+
+template <typename... Args>
+void nano::logger::trace (nano::log::type type, nano::log::detail detail, Args &&... args)
+{
+	if constexpr (is_tracing_enabled ())
+	{
+		debug_assert (detail != nano::log::detail::all);
+
+		// Include info about precise time of the event
+		auto now = std::chrono::high_resolution_clock::now ();
+
+		auto & logger = get_logger (type, detail);
+		logger.trace ("{}",
+		nano::streamed_args (global_tracing_config,
+		nano::log::arg{ "event", event_formatter{ type, detail } },
+		nano::log::arg{ "time", nano::log::microseconds (now) },
+		std::forward<Args> (args)...));
+	}
 }

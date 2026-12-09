@@ -54,4 +54,11 @@ std::ostream & operator<< (std::ostream & os, as_disk_space_formatter const & wr
 
 	return os;
 }
+
+std::ostream & operator<< (std::ostream & os, as_error_formatter const & wrapper)
+{
+	auto const & ec = wrapper.ec;
+	os << ec.message () << ' ' << ec.value () << ':' << ec.category ().name ();
+	return os;
+}
 }
