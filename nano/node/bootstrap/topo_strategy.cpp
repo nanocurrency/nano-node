@@ -97,9 +97,9 @@ void topo_strategy::maintenance ()
 	scan.reconcile_heads (); // Grow the repair head count as the spearhead pushes the frontier higher
 
 	// Periodically warn while discovery is stalled because the peer pool can't supply a scan's redundancy floor
-	if (scan.starved () && starvation_warning_interval.elapse (5min))
+	if (scan.starved ())
 	{
-		ctx.logger.warn (nano::log::type::bootstrap, "Topology bootstrap: not enough topo-capable peers to reach the scan redundancy floor; discovery is stalled");
+		ctx.logger.paced (5min).warn (nano::log::type::bootstrap, "Topology bootstrap: not enough topo-capable peers to reach the scan redundancy floor; discovery is stalled");
 	}
 }
 
