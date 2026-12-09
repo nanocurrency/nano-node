@@ -1,4 +1,6 @@
+#include <nano/lib/common.hpp>
 #include <nano/lib/node_capabilities.hpp>
+#include <nano/lib/rocksdbconfig.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/node/network.hpp>
@@ -6,6 +8,7 @@
 #include <nano/node/telemetry.hpp>
 #include <nano/node/transport/fake.hpp>
 #include <nano/node/transport/tcp_config.hpp>
+#include <nano/store/ledger_store.hpp>
 #include <nano/test_common/network.hpp>
 #include <nano/test_common/peer.hpp>
 #include <nano/test_common/system.hpp>
@@ -541,6 +544,34 @@ TEST (telemetry, max_size_from_connection_limits)
 	ASSERT_EQ (4, node.telemetry.size ());
 	ASSERT_EQ (5, node.stats.count (nano::stat::type::telemetry, nano::stat::detail::insert));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::telemetry, nano::stat::detail::overfill));
+}
+
+/*
+ * Telemetry reports the database backend the ledger store opened, not the configured one.
+ * The two differ when LMDB is configured together with the deprecated `[node.rocksdb] enable`, which opens RocksDB.
+ */
+TEST (telemetry, database_backend)
+{
+	nano::test::system system;
+
+	// A configured backend without the deprecated flag is reported as configured
+	auto lmdb_node_config = system.default_config ();
+	lmdb_node_config.database_backend = nano::database_backend::lmdb;
+	auto & lmdb_node = *system.add_node (lmdb_node_config);
+	ASSERT_EQ (nano::messages::telemetry_database_backend::lmdb, lmdb_node.local_telemetry ().database_backend);
+
+	auto rocksdb_node_config = system.default_config ();
+	rocksdb_node_config.database_backend = nano::database_backend::rocksdb;
+	auto & rocksdb_node = *system.add_node (rocksdb_node_config);
+	ASSERT_EQ (nano::messages::telemetry_database_backend::rocksdb, rocksdb_node.local_telemetry ().database_backend);
+
+	// LMDB with the deprecated flag opens RocksDB, and telemetry follows the store
+	auto flagged_node_config = system.default_config ();
+	flagged_node_config.database_backend = nano::database_backend::lmdb;
+	flagged_node_config.rocksdb_config->enable = true;
+	auto & flagged_node = *system.add_node (flagged_node_config);
+	ASSERT_EQ (nano::database_backend::rocksdb, flagged_node.store.backend.get_type ());
+	ASSERT_EQ (nano::messages::telemetry_database_backend::rocksdb, flagged_node.local_telemetry ().database_backend);
 }
 
 /*

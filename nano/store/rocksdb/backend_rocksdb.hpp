@@ -54,6 +54,7 @@ public:
 
 	void collect_memory_stats (boost::property_tree::ptree &) const override;
 
+	nano::database_backend get_type () const override;
 	std::string get_vendor () const override;
 	std::string get_database_path () const override;
 

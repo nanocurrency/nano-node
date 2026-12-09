@@ -1787,3 +1787,13 @@ TEST (backend, copy_to_short_copy_throws)
 	},
 	std::runtime_error);
 }
+
+/*
+ * A backend reports the database engine it keeps its data in, the one the test run is configured for
+ */
+TEST (backend, type)
+{
+	// Opening is not needed, the engine is fixed by the backend class
+	auto backend = nano::test::make_backend ();
+	ASSERT_EQ (nano::default_database_backend (), backend->get_type ());
+}

@@ -148,6 +148,9 @@ public:
 	// Helper methods
 	void release_assert_success (int status) const;
 
+	// Database engine the backend keeps its data in
+	virtual nano::database_backend get_type () const = 0;
+
 	virtual std::string get_vendor () const = 0;
 	virtual std::string get_database_path () const = 0;
 
