@@ -34,9 +34,9 @@ void frontier_scan_index::reset ()
 	}
 }
 
-nano::account frontier_scan_index::next ()
+nano::account frontier_scan_index::next (clock::time_point now)
 {
-	auto const cutoff = std::chrono::steady_clock::now () - config.cooldown;
+	auto const cutoff = now - config.cooldown;
 
 	auto & heads_by_timestamp = heads.get<tag_timestamp> ();
 	for (auto it = heads_by_timestamp.begin (); it != heads_by_timestamp.end (); ++it)
@@ -52,9 +52,9 @@ nano::account frontier_scan_index::next ()
 
 			auto result = head.next;
 
-			heads_by_timestamp.modify (it, [this] (auto & entry) {
+			heads_by_timestamp.modify (it, [now] (auto & entry) {
 				entry.requests += 1;
-				entry.timestamp = std::chrono::steady_clock::now ();
+				entry.timestamp = now;
 			});
 
 			return result;
