@@ -727,7 +727,9 @@ TEST (vote_generator, basic_broadcast)
 	nano::test::system system;
 	auto config = system.default_config ();
 	config.backlog_scan->enable = false; // Keep setup from starting elections and recording final votes
-	auto & node = *system.add_node (config);
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // Keep vote replies to crawler queries out of the observed votes
+	auto & node = *system.add_node (config, flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
 	auto blocks = nano::test::setup_chain (system, node, 1);
@@ -869,7 +871,9 @@ TEST (vote_generator, final_vote_record_visible_at_broadcast)
 TEST (vote_generator, normal_upgraded_to_final)
 {
 	nano::test::system system;
-	auto & node = *system.add_node ();
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // Keep vote replies to crawler queries out of the observed votes
+	auto & node = *system.add_node (flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
 	auto blocks = nano::test::setup_chain (system, node, 1);
@@ -910,7 +914,9 @@ TEST (vote_generator, normal_upgraded_to_final)
 TEST (vote_generator, block_missing_skipped)
 {
 	nano::test::system system;
-	auto & node = *system.add_node ();
+	nano::node_flags flags;
+	flags.disable_rep_crawler = true; // Keep vote replies to crawler queries out of the observed votes
+	auto & node = *system.add_node (flags);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
 	nano::test::shared_locked<std::vector<std::shared_ptr<nano::vote>>> votes;
