@@ -1,5 +1,7 @@
+#include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/cli.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/work.hpp>
 #include <nano/node/cli.hpp>
 #include <nano/node/inactive_node.hpp>
 #include <nano/node/node.hpp>
@@ -294,11 +296,27 @@ TEST (cli, snapshot_rocksdb_backend)
 }
 
 /*
- * Snapshot copies a ledger in LMDB next to it, and the copy opens as a ledger holding the genesis block.
+ * Snapshot copies a ledger in LMDB next to it, and the copy opens as a ledger holding the same blocks.
+ * The check looks for a block past genesis, since opening an empty ledger for writing seeds the genesis block.
  */
 TEST (cli, snapshot_lmdb_backend)
 {
-	// A ledger in LMDB, chosen through --config so that it takes precedence over NANO_BACKEND
+	// A send past genesis for the ledger to hold
+	nano::work_pool pool{ nano::dev::network_params.network, std::numeric_limits<unsigned>::max () };
+	nano::keypair const destination;
+	nano::block_builder builder;
+	auto const send = builder
+					  .state ()
+					  .account (nano::dev::genesis_key.pub)
+					  .previous (nano::dev::genesis->hash ())
+					  .representative (nano::dev::genesis_key.pub)
+					  .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+					  .link (destination.pub)
+					  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+					  .work (*pool.generate (nano::dev::genesis->hash ()))
+					  .build ();
+
+	// A ledger in LMDB holding the send, chosen through --config so that it takes precedence over NANO_BACKEND
 	auto const path = nano::unique_path ();
 	std::vector<std::string> const lmdb_override{ "node.database_backend=\"lmdb\"" };
 	{
@@ -306,6 +324,7 @@ TEST (cli, snapshot_lmdb_backend)
 		flags.read_only = false;
 		flags.config_overrides = lmdb_override;
 		nano::inactive_node node (path, flags);
+		ASSERT_EQ (nano::block_status::progress, node.node->process (send));
 	}
 	auto options = cli_options ({ { "snapshot", "" }, { "data_path", path.string () } });
 	options.emplace ("config", boost::program_options::variable_value (std::vector<nano::config_key_value_pair>{ { "node.database_backend", "lmdb" } }, false));
@@ -316,14 +335,14 @@ TEST (cli, snapshot_lmdb_backend)
 	ASSERT_TRUE (std::filesystem::exists (path / "data.ldb"));
 	ASSERT_TRUE (std::filesystem::exists (path / "snapshot.ldb"));
 
-	// The snapshot, put in place of the ledger of a fresh data directory, opens and holds the genesis block
+	// The snapshot, put in place of the ledger of a fresh data directory, opens and holds the send
 	auto const restore_path = nano::unique_path ();
 	std::filesystem::copy_file (path / "snapshot.ldb", restore_path / "data.ldb");
 	auto flags = nano::inactive_node_flag_defaults ();
 	flags.read_only = false;
 	flags.config_overrides = lmdb_override;
 	nano::inactive_node node (restore_path, flags);
-	ASSERT_NE (nullptr, node.node->block (node.node->network_params.ledger.genesis->hash ()));
+	ASSERT_NE (nullptr, node.node->block (send->hash ()));
 }
 
 /*
