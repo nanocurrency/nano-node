@@ -10,7 +10,6 @@
 
 namespace nano
 {
-class account_sets_config;
 class active_elections;
 class active_elections_config;
 class backlog_scan;
@@ -30,7 +29,6 @@ class bootstrap_server_config;
 class bootstrap_service;
 class cementing_set;
 class cementing_set_config;
-class database_scan_config;
 class distributed_work_factory;
 class election;
 struct election_snapshot;
@@ -99,7 +97,9 @@ enum class election_state;
 
 namespace nano::bootstrap
 {
+class account_sets_config;
 class bootstrap_context;
+class database_scan_config;
 }
 
 namespace nano::ipc

@@ -68,7 +68,7 @@ TEST (bootstrap_database_scan, next_one_query_per_account)
 	fund (ctx, nano::dev::genesis_key.pub);
 	fund (ctx, funded);
 
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	auto const accept_all = [] (nano::account const &) { return true; };
@@ -107,7 +107,7 @@ TEST (bootstrap_database_scan, next_rotates_rejected)
 	fund (ctx, first);
 	fund (ctx, second);
 
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	// Counts the queries each call checks
@@ -157,7 +157,7 @@ TEST (bootstrap_database_scan, next_rotates_rejected)
 TEST (bootstrap_database_scan, next_reads_past_rejected)
 {
 	auto ctx = nano::test::ledger_empty ();
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	nano::account const added{ 1 };
@@ -204,7 +204,7 @@ TEST (bootstrap_database_scan, next_reads_past_rejected)
 TEST (bootstrap_database_scan, next_all_rejected)
 {
 	auto ctx = nano::test::ledger_empty ();
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	nano::account const added{ 1 };
@@ -270,7 +270,7 @@ TEST (bootstrap_database_scan, next_reads_whole_pending_pass)
 	fund (ctx, first);
 
 	// Reads one account from each table at a time, so a table of two accounts takes two reads
-	nano::database_scan_config const config{ .batch_size = 1 };
+	nano::bootstrap::database_scan_config const config{ .batch_size = 1 };
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	// Counts the queries each call checks
@@ -326,7 +326,7 @@ TEST (bootstrap_database_scan, next_reads_whole_account_pass)
 {
 	auto ctx = nano::test::ledger_empty ();
 	// Reads one account from each table at a time, so a table of two accounts takes two reads
-	nano::database_scan_config const config{ .batch_size = 1 };
+	nano::bootstrap::database_scan_config const config{ .batch_size = 1 };
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	// Sorts after the genesis account, so the account table holds it on a page of its own behind genesis
@@ -366,7 +366,7 @@ TEST (bootstrap_database_scan, next_reads_after_hand_out)
 	nano::account const funded{ 1 };
 	fund (ctx, funded);
 
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	auto const reject_all = [] (nano::account const &) { return false; };
@@ -402,7 +402,7 @@ TEST (bootstrap_database_scan, next_reads_after_hand_out)
 TEST (bootstrap_database_scan, reset_drops_rejected)
 {
 	auto ctx = nano::test::ledger_empty ();
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	nano::account const added{ 1 };
@@ -442,7 +442,7 @@ TEST (bootstrap_database_scan, reset_drops_rejected)
 TEST (bootstrap_database_scan, reset_forgets_passes)
 {
 	auto ctx = nano::test::ledger_empty ();
-	nano::database_scan_config const config;
+	nano::bootstrap::database_scan_config const config;
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	nano::account const added{ 1 };
@@ -476,7 +476,7 @@ TEST (bootstrap_database_scan, reset_forgets_passes)
 TEST (bootstrap_database_scan, next_pull_count)
 {
 	auto ctx = nano::test::ledger_empty ();
-	nano::database_scan_config const config{ .pull_count = 7 };
+	nano::bootstrap::database_scan_config const config{ .pull_count = 7 };
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	auto const accept_all = [] (nano::account const &) { return true; };

@@ -18,10 +18,10 @@ namespace
 struct test_context
 {
 	nano::stats stats;
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	nano::bootstrap::frontier_scan_index frontier_scan;
 
-	explicit test_context (nano::frontier_scan_config config_a = {}) :
+	explicit test_context (nano::bootstrap::frontier_scan_config config_a = {}) :
 		stats{ nano::default_logger () },
 		config{ config_a },
 		frontier_scan{ config, stats }
@@ -38,7 +38,7 @@ TEST (bootstrap_frontier_scan, construction)
 
 TEST (bootstrap_frontier_scan, next_basic)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 2; // Two heads for simpler testing
 	config.consideration_count = 3;
 	test_context ctx{ config };
@@ -59,7 +59,7 @@ TEST (bootstrap_frontier_scan, next_basic)
 
 TEST (bootstrap_frontier_scan, process_basic)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1; // Single head for simpler testing
 	config.consideration_count = 3;
 	config.candidates = 5;
@@ -91,7 +91,7 @@ TEST (bootstrap_frontier_scan, process_basic)
 
 TEST (bootstrap_frontier_scan, range_wrap_around)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 1;
 	config.candidates = 1;
@@ -118,7 +118,7 @@ TEST (bootstrap_frontier_scan, range_wrap_around)
  */
 TEST (bootstrap_frontier_scan, cooldown)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 1;
 	config.cooldown = 250ms;
@@ -140,7 +140,7 @@ TEST (bootstrap_frontier_scan, cooldown)
 
 TEST (bootstrap_frontier_scan, candidate_trimming)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 2;
 	config.candidates = 3; // Only keep the lowest candidates
@@ -174,7 +174,7 @@ TEST (bootstrap_frontier_scan, candidate_trimming)
 
 TEST (bootstrap_frontier_scan, heads_distribution)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 4;
 	test_context ctx{ config };
 	auto & frontier_scan = ctx.frontier_scan;
@@ -195,7 +195,7 @@ TEST (bootstrap_frontier_scan, heads_distribution)
 
 TEST (bootstrap_frontier_scan, invalid_response_ordering)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 1;
 	test_context ctx{ config };
@@ -215,7 +215,7 @@ TEST (bootstrap_frontier_scan, invalid_response_ordering)
 
 TEST (bootstrap_frontier_scan, empty_responses)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 2;
 	test_context ctx{ config };
@@ -251,7 +251,7 @@ TEST (bootstrap_frontier_scan, empty_responses)
  */
 TEST (bootstrap_frontier_scan, stale_reply_not_counted)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 2;
 	test_context ctx{ config };
@@ -288,7 +288,7 @@ TEST (bootstrap_frontier_scan, stale_reply_not_counted)
  */
 TEST (bootstrap_frontier_scan, stale_reply_after_wrap_around)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 1;
 	test_context ctx{ config };
@@ -323,7 +323,7 @@ TEST (bootstrap_frontier_scan, stale_reply_after_wrap_around)
  */
 TEST (bootstrap_frontier_scan, ready)
 {
-	nano::frontier_scan_config config;
+	nano::bootstrap::frontier_scan_config config;
 	config.head_parallelism = 1;
 	config.consideration_count = 2;
 	config.cooldown = 250ms;

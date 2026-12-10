@@ -21,7 +21,7 @@ struct test_context
 {
 	nano::logger & logger;
 	nano::stats stats;
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	nano::bootstrap::topo_blocks blocks;
 
 	test_context () :

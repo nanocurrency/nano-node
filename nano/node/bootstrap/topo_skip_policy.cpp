@@ -4,7 +4,7 @@
 
 namespace nano::bootstrap
 {
-topo_skip_policy::topo_skip_policy (nano::topo_scan_config const & config_a) :
+topo_skip_policy::topo_skip_policy (topo_scan_config const & config_a) :
 	config{ config_a }
 {
 	reset ();

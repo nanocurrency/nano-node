@@ -5,7 +5,7 @@
  * account_sets_config
  */
 
-nano::error nano::account_sets_config::deserialize (nano::tomlconfig & toml)
+nano::error nano::bootstrap::account_sets_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("consideration_count", consideration_count);
 	toml.get ("priorities_max", priorities_max);
@@ -18,7 +18,7 @@ nano::error nano::account_sets_config::deserialize (nano::tomlconfig & toml)
 	return toml.get_error ();
 }
 
-nano::error nano::account_sets_config::serialize (nano::tomlconfig & toml) const
+nano::error nano::bootstrap::account_sets_config::serialize (nano::tomlconfig & toml) const
 {
 	toml.put ("consideration_count", consideration_count, "Limit the number of account candidates to consider and also the number of iterations.\ntype:uint64");
 	toml.put ("priorities_max", priorities_max, "Cutoff size limit for the priority list.\ntype:uint64");
@@ -35,7 +35,7 @@ nano::error nano::account_sets_config::serialize (nano::tomlconfig & toml) const
  * frontier_scan_config
  */
 
-nano::error nano::frontier_scan_config::deserialize (nano::tomlconfig & toml)
+nano::error nano::bootstrap::frontier_scan_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("head_parallelism", head_parallelism);
 	toml.get ("consideration_count", consideration_count);
@@ -46,7 +46,7 @@ nano::error nano::frontier_scan_config::deserialize (nano::tomlconfig & toml)
 	return toml.get_error ();
 }
 
-nano::error nano::frontier_scan_config::serialize (nano::tomlconfig & toml) const
+nano::error nano::bootstrap::frontier_scan_config::serialize (nano::tomlconfig & toml) const
 {
 	toml.put ("head_parallelism", head_parallelism, "Number of accounts to process in parallel during frontier scan.\ntype:uint64");
 	toml.put ("consideration_count", consideration_count, "Number of account candidates to consider for frontier scan.\ntype:uint64");
@@ -61,7 +61,7 @@ nano::error nano::frontier_scan_config::serialize (nano::tomlconfig & toml) cons
  * topo_scan_config
  */
 
-nano::error nano::topo_scan_config::deserialize (nano::tomlconfig & toml)
+nano::error nano::bootstrap::topo_scan_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("repair_band_height", repair_band_height);
 	toml.get ("min_repair_heads", min_repair_heads);
@@ -85,7 +85,7 @@ nano::error nano::topo_scan_config::deserialize (nano::tomlconfig & toml)
 	return toml.get_error ();
 }
 
-nano::error nano::topo_scan_config::serialize (nano::tomlconfig & toml) const
+nano::error nano::bootstrap::topo_scan_config::serialize (nano::tomlconfig & toml) const
 {
 	toml.put ("repair_band_height", repair_band_height, "Topo-height span each repair head sweeps; the repair head count scales as discovered frontier height divided by this value, clamped to [min_repair_heads, max_repair_heads].\ntype:uint64");
 	toml.put ("min_repair_heads", min_repair_heads, "Minimum number of repair heads, a floor so a small ledger still has some repair parallelism.\ntype:uint64");
@@ -113,7 +113,7 @@ nano::error nano::topo_scan_config::serialize (nano::tomlconfig & toml) const
  * database_scan_config
  */
 
-nano::error nano::database_scan_config::deserialize (nano::tomlconfig & toml)
+nano::error nano::bootstrap::database_scan_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("batch_size", batch_size);
 	toml.get ("pull_count", pull_count);
@@ -121,7 +121,7 @@ nano::error nano::database_scan_config::deserialize (nano::tomlconfig & toml)
 	return toml.get_error ();
 }
 
-nano::error nano::database_scan_config::serialize (nano::tomlconfig & toml) const
+nano::error nano::bootstrap::database_scan_config::serialize (nano::tomlconfig & toml) const
 {
 	toml.put ("batch_size", batch_size, "Number of accounts the database scan reads from each ledger table at a time.\ntype:uint64");
 	toml.put ("pull_count", pull_count, "Number of blocks requested in each database scan pull, including the block the pull starts from.\ntype:uint64");
