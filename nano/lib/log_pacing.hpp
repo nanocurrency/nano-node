@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <vector>
 
 namespace mi = boost::multi_index;
 
@@ -51,6 +52,9 @@ private:
 	// Drops the message's hold from the cache
 	void forget (uint64_t id);
 
+	// Whether every cache slot carrying the message's tag was written for it, which debug builds check to catch two messages sharing a tag
+	bool tag_unshared (uint64_t id) const;
+
 private:
 	// A message held back from logging until its expiry
 	struct entry
@@ -86,5 +90,8 @@ private:
 
 	// Holds copied from the entries for readers to check without the mutex, written only under it
 	std::array<bucket, bucket_count> buckets;
+
+	// Message each cache slot was last written for, which only debug builds keep
+	std::vector<uint64_t> slot_ids;
 };
 }

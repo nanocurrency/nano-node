@@ -3,6 +3,7 @@
 #include <nano/lib/formatting.hpp>
 #include <nano/lib/fwd.hpp>
 #include <nano/lib/hashing.hpp>
+#include <nano/lib/locks.hpp>
 #include <nano/lib/log_pacing.hpp>
 #include <nano/lib/logging_enums.hpp>
 #include <nano/lib/logging_utils.hpp>
@@ -24,6 +25,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <fmt/ostream.h>
@@ -58,6 +60,7 @@ public:
 public:
 	nano::log::type const type;
 	uint64_t const id; // Hash of the file, line and column
+	std::source_location const location; // Where the call is written
 };
 }
 
@@ -262,6 +265,9 @@ private:
 	// Paced messages currently held back
 	nano::log::pacing_memo pacing;
 
+	// Place each site id was first seen at, which debug builds keep to catch two places sharing an id
+	nano::locked<std::unordered_map<uint64_t, std::source_location>> site_places;
+
 private:
 	friend class paced_logger;
 
@@ -271,6 +277,9 @@ private:
 
 	// Whether a line of the paced message written at the site goes out now through the spdlog logger of its type
 	bool admit_paced (spdlog::logger const &, paced_logger const &, nano::log::level, nano::log::site);
+
+	// Whether the site's id has only ever come from the site's own place, which is noted on first sight
+	bool site_unique (nano::log::site const &);
 
 	// Hash of the keys a message is paced under, in order
 	template <class... Keys>
@@ -284,9 +293,10 @@ private:
 nano::logger & default_logger ();
 }
 
-consteval nano::log::site::site (nano::log::type type_a, std::source_location location) :
+consteval nano::log::site::site (nano::log::type type_a, std::source_location location_a) :
 	type{ type_a },
-	id{ nano::location_hash (location) }
+	id{ nano::location_hash (location_a) },
+	location{ location_a }
 {
 }
 

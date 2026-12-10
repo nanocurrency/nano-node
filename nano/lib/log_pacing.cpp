@@ -1,4 +1,5 @@
 #include <nano/lib/assert.hpp>
+#include <nano/lib/config.hpp>
 #include <nano/lib/hashing.hpp>
 #include <nano/lib/log_pacing.hpp>
 
@@ -16,7 +17,8 @@ uint32_t cache_ticks (nano::log::pacing_memo::clock::time_point time)
 }
 
 nano::log::pacing_memo::pacing_memo (std::size_t max_size_a) :
-	max_size{ max_size_a }
+	max_size{ max_size_a },
+	slot_ids (nano::is_debug_build () ? bucket_count * bucket_size : 0)
 {
 	debug_assert (max_size > 0);
 }
@@ -26,6 +28,8 @@ bool nano::log::pacing_memo::admit (uint64_t id, clock::duration period, clock::
 	// A message the cache knows to be held back needs no lock
 	if (held (id, now))
 	{
+		// Two messages sharing a bucket and a tag would hold each other back without anyone noticing
+		debug_assert (tag_unshared (id));
 		return false;
 	}
 
@@ -104,14 +108,20 @@ void nano::log::pacing_memo::remember (uint64_t id, clock::time_point expiry, cl
 	}
 
 	// Take the slot the message has already, or one whose hold has passed; with neither, the message is decided under the lock until one frees up
-	for (auto & slot : buckets[mixed % bucket_count].slots)
+	auto const bucket_index = mixed % bucket_count;
+	auto & slots = buckets[bucket_index].slots;
+	for (std::size_t index = 0; index < slots.size (); ++index)
 	{
-		auto const word = slot.load (std::memory_order_relaxed);
+		auto const word = slots[index].load (std::memory_order_relaxed);
 		auto const same_message = (word >> 32) == tag;
 		auto const passed = static_cast<uint32_t> (word) <= now_ticks;
 		if (same_message || passed)
 		{
-			slot.store ((tag << 32) | expiry_ticks, std::memory_order_relaxed);
+			slots[index].store ((tag << 32) | expiry_ticks, std::memory_order_relaxed);
+			if (nano::is_debug_build ())
+			{
+				slot_ids[bucket_index * bucket_size + index] = id;
+			}
 			return;
 		}
 	}
@@ -130,4 +140,27 @@ void nano::log::pacing_memo::forget (uint64_t id)
 			slot.store (0, std::memory_order_relaxed);
 		}
 	}
+}
+
+bool nano::log::pacing_memo::tag_unshared (uint64_t id) const
+{
+	// Under the mutex no slot is being rewritten, so a slot and the message noted for it belong together
+	std::lock_guard guard{ mutex };
+
+	auto const mixed = nano::mix64 (id);
+	auto const tag = mixed >> 32;
+	auto const bucket_index = mixed % bucket_count;
+	auto const & slots = buckets[bucket_index].slots;
+
+	for (std::size_t index = 0; index < slots.size (); ++index)
+	{
+		auto const word = slots[index].load (std::memory_order_relaxed);
+		auto const carries_tag = word != 0 && (word >> 32) == tag;
+		auto const written_for = slot_ids[bucket_index * bucket_size + index];
+		if (carries_tag && written_for != id)
+		{
+			return false;
+		}
+	}
+	return true;
 }

@@ -8,6 +8,7 @@
 #include <nano/lib/utility.hpp>
 
 #include <algorithm>
+#include <iostream>
 #include <mutex>
 
 #include <fmt/chrono.h>
@@ -308,6 +309,9 @@ nano::log::level nano::logger::find_level (nano::log::logger_id logger_id) const
 
 bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger const & pace, nano::log::level level, nano::log::site site)
 {
+	// Two places hashing to one id would share a pace without anyone noticing
+	debug_assert (site_unique (site));
+
 	auto const threshold = from_spdlog_level (spd_logger.level ());
 
 	// A line the logger filters out holds nothing back
@@ -328,6 +332,29 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger 
 	id = nano::mix64 (id ^ pace.key);
 
 	return pacing.admit (id, pace.period, clock::now ());
+}
+
+bool nano::logger::site_unique (nano::log::site const & site)
+{
+	auto places = site_places.lock ();
+
+	auto const [existing, inserted] = places->try_emplace (site.id, site.location);
+	if (inserted)
+	{
+		return true;
+	}
+
+	// A header's place reaches here from every file that includes it, so places compare by what they say
+	auto const & known = existing->second;
+	auto const same_file = std::string_view{ known.file_name () } == site.location.file_name ();
+	auto const same_position = known.line () == site.location.line () && known.column () == site.location.column ();
+	auto const same_place = same_file && same_position;
+
+	if (!same_place)
+	{
+		std::cerr << "Paced log sites share an id: " << known.file_name () << ":" << known.line () << ":" << known.column () << " and " << site.location.file_name () << ":" << site.location.line () << ":" << site.location.column () << std::endl;
+	}
+	return same_place;
 }
 
 // Declared as a friend of the logger only, so it is defined in its namespace
