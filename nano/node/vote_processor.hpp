@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/interval.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/threading.hpp>
 #include <nano/lib/utility.hpp>
@@ -80,8 +79,6 @@ private:
 	nano::condition_variable condition;
 	mutable nano::mutex mutex{ mutex_identifier (mutexes::vote_processor) };
 	std::vector<std::thread> threads;
-
-	nano::interval log_interval;
 };
 
 class vote_cache_processor_config final
@@ -126,7 +123,5 @@ private:
 	nano::condition_variable condition;
 	mutable nano::mutex mutex;
 	std::thread thread;
-
-	nano::interval log_interval;
 };
 }

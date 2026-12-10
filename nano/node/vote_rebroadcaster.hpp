@@ -180,8 +180,5 @@ private:
 	std::condition_variable condition;
 	mutable std::mutex mutex;
 	std::thread thread;
-
-	nano::interval log_interval;
-	nano::interval capacity_warning_interval;
 };
 }

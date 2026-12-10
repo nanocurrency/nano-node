@@ -1,7 +1,6 @@
 #pragma once
 
 #include <nano/boost/asio/ip/tcp.hpp>
-#include <nano/lib/interval.hpp>
 #include <nano/lib/thread_pool.hpp>
 #include <nano/node/fwd.hpp>
 
@@ -30,6 +29,5 @@ private:
 	void do_rpc_callback (boost::asio::ip::tcp::resolver::results_type::iterator i_a, boost::asio::ip::tcp::resolver::results_type::iterator end_a, std::string const &, uint16_t, std::shared_ptr<std::string> const &, std::shared_ptr<std::string> const &, std::shared_ptr<boost::asio::ip::tcp::resolver> const &, std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results);
 
 	nano::thread_pool workers;
-	nano::interval_mt warning_interval;
 };
 }

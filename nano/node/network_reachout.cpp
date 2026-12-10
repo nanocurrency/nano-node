@@ -11,11 +11,6 @@
 
 using namespace std::chrono_literals;
 
-namespace
-{
-auto constexpr preconfigured_log_interval = 1h;
-}
-
 nano::network_reachout::network_reachout (nano::node & node_a) :
 	node{ node_a },
 	resolver{ node.io_ctx }
@@ -231,39 +226,15 @@ void nano::network_reachout::reachout_preconfigured ()
 	for (auto const & peer : node.config.preconfigured_peers)
 	{
 		reachout (peer, node.network_params.network.default_node_port, [node_l = node.shared_from_this (), peer] (nano::tcp_endpoint const & endpoint, std::error_code ec) {
-			auto should_log = [node_l, &peer] (bool success) {
-				auto logs = node_l->network_reachout.preconfigured_logs.lock ();
-				return (*logs)[peer].should_log (success);
-			};
-
 			if (ec)
 			{
 				// Log connection failures to explicitly configured peers, so misconfiguration is visible
-				if (should_log (false))
-				{
-					node_l->logger.warn (nano::log::type::network, "Failed to connect to preconfigured peer '{}' ({}): {}", peer, endpoint, ec.message ());
-				}
+				node_l->logger.paced (1h, peer).warn (nano::log::type::network, "Failed to connect to preconfigured peer '{}' ({}): {}", peer, endpoint, nano::log::as_error (ec));
 			}
 			else
 			{
-				if (should_log (true))
-				{
-					node_l->logger.info (nano::log::type::network, "Connected to preconfigured peer '{}' ({})", peer, endpoint);
-				}
+				node_l->logger.paced (1h, peer).info (nano::log::type::network, "Connected to preconfigured peer '{}' ({})", peer, endpoint);
 			}
 		});
 	}
-}
-
-bool nano::network_reachout::preconfigured_log::should_log (bool success)
-{
-	auto const now = std::chrono::steady_clock::now ();
-
-	auto & last_log = success ? last_success : last_failure;
-	if (now - last_log >= preconfigured_log_interval)
-	{
-		last_log = now;
-		return true;
-	}
-	return false;
 }

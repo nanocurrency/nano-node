@@ -139,9 +139,9 @@ void nano::cementing_set::run ()
 		if (!set.empty ())
 		{
 			// Only log if component is under pressure
-			if ((set.size () + deferred.size ()) > nano::queue_warning_threshold () && log_interval.elapse (15s))
+			if ((set.size () + deferred.size ()) > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::cementing_set, "{} blocks in cementing set, {} deferred",
+				logger.throttled (15s).info (nano::log::type::cementing_set, "{} blocks in cementing set, {} deferred",
 				set.size (),
 				deferred.size ());
 			}

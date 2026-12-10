@@ -175,7 +175,6 @@ private:
 	nano::thread_pool workers;
 
 	nano::interval stale_interval;
-	nano::interval warning_interval;
 
 public: // Tests
 	void clear ();

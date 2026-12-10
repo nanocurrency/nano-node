@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <source_location>
+#include <string_view>
 
 namespace nano
 {
@@ -19,5 +21,25 @@ constexpr uint64_t mix64 (uint64_t value)
 inline uint64_t pointer_hash (void const * pointer)
 {
 	return mix64 (reinterpret_cast<uintptr_t> (pointer));
+}
+
+// FNV-1a hash of a text, which can be taken while compiling; its low bits mix poorly for short texts, so mix it before picking a bucket
+constexpr uint64_t fnv1a (std::string_view text)
+{
+	uint64_t hash = 0xcbf29ce484222325ULL;
+	for (auto const character : text)
+	{
+		hash ^= static_cast<uint8_t> (character);
+		hash *= 0x100000001b3ULL;
+	}
+	return hash;
+}
+
+// Hash of a place in the source, from its file, line and column, which can be taken while compiling
+constexpr uint64_t location_hash (std::source_location const & location)
+{
+	auto const file = fnv1a (location.file_name ());
+	auto const position = (uint64_t{ location.line () } << 32) | location.column ();
+	return mix64 (file ^ mix64 (position));
 }
 }

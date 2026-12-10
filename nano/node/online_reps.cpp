@@ -169,9 +169,9 @@ bool nano::online_reps::sample ()
 		stats.inc (nano::stat::type::online_reps, nano::stat::detail::sample_skipped);
 
 		// Only warn after warmup period to allow node to discover peers
-		if (node.warmed_up () && low_weight_warning_interval.elapse (1min))
+		if (node.warmed_up ())
 		{
-			logger.warn (nano::log::type::online_reps, "Current online weight {} is below minimum threshold {}. This often occurs when the node cannot reach enough peers; check network connectivity and peer count.",
+			logger.paced (1min).warn (nano::log::type::online_reps, "Current online weight {} is below minimum threshold {}. This often occurs when the node cannot reach enough peers; check network connectivity and peer count.",
 			nano::log::as_nano (current_online),
 			nano::log::as_nano (config.online_weight_minimum));
 		}

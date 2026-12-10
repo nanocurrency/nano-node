@@ -1,7 +1,6 @@
 #include <nano/lib/config.hpp>
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/error_codes.hpp>
-#include <nano/lib/interval.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/network_formatting.hpp>
 #include <nano/lib/thread_pool.hpp>
@@ -459,14 +458,15 @@ auto nano::transport::tcp_listener::connect_socket (asio::ip::tcp::endpoint endp
 
 auto nano::transport::tcp_listener::wait_available_slots () const -> asio::awaitable<nano::io_result<void>>
 {
-	nano::interval log_interval;
-	while (connection_count (connection_type::inbound) >= config.max_inbound_connections && !stopped)
+	while (!stopped)
 	{
-		if (log_interval.elapse (node.network_params.network.is_dev_network () ? 1s : 15s))
+		auto const inbound = connection_count (connection_type::inbound);
+		if (inbound < config.max_inbound_connections)
 		{
-			logger.warn (nano::log::type::tcp_listener, "Waiting for available slots to accept new connections (current: {} / max: {})",
-			connection_count (connection_type::inbound), config.max_inbound_connections);
+			break;
 		}
+
+		logger.throttled (node.network_params.network.is_dev_network () ? 1s : 15s).warn (nano::log::type::tcp_listener, "Waiting for available slots to accept new connections (current: {} / max: {})", inbound, config.max_inbound_connections);
 
 		auto const slept = co_await nano::async::sleep_for (100ms);
 		if (!slept)

@@ -2,7 +2,6 @@
 #include <nano/boost/beast/http.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/blocks.hpp>
-#include <nano/lib/interval.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/node/node.hpp>
@@ -56,10 +55,10 @@ void nano::http_callbacks::setup_callbacks ()
 		{
 			stats.inc (nano::stat::type::http_callbacks_notified, nano::stat::detail::block_confirmed);
 
-			if (workers.queued_tasks () > nano::queue_warning_threshold () && warning_interval.elapse (15s))
+			if (workers.queued_tasks () > nano::queue_warning_threshold ())
 			{
 				stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::large_backlog);
-				logger.warn (nano::log::type::http_callbacks, "Backlog of {} http callback notifications to process", workers.queued_tasks ());
+				logger.throttled (15s).warn (nano::log::type::http_callbacks, "Backlog of {} http callback notifications to process", workers.queued_tasks ());
 			}
 
 			// Post callback processing to worker thread

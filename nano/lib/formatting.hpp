@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstdint>
 #include <ostream>
+#include <system_error>
 
 #include <fmt/format.h>
 #include <fmt/ostream.h>
@@ -152,6 +153,14 @@ struct as_disk_space_formatter
 	friend std::ostream & operator<< (std::ostream & os, as_disk_space_formatter const & wrapper);
 };
 
+// Error code rendered with its message, value and category, e.g. `Connection refused 61:generic`
+struct as_error_formatter
+{
+	std::error_code ec;
+
+	friend std::ostream & operator<< (std::ostream & os, as_error_formatter const & wrapper);
+};
+
 inline auto as_account (nano::public_key const & key)
 {
 	return as_account_formatter{ key };
@@ -175,6 +184,10 @@ inline auto as_size (std::uintmax_t value)
 inline auto as_disk_space (nano::disk_space_info const & info)
 {
 	return as_disk_space_formatter{ info };
+}
+inline auto as_error (std::error_code ec)
+{
+	return as_error_formatter{ ec };
 }
 }
 
@@ -200,5 +213,9 @@ struct fmt::formatter<nano::log::as_size_formatter> : fmt::ostream_formatter
 };
 template <>
 struct fmt::formatter<nano::log::as_disk_space_formatter> : fmt::ostream_formatter
+{
+};
+template <>
+struct fmt::formatter<nano::log::as_error_formatter> : fmt::ostream_formatter
 {
 };

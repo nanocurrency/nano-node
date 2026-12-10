@@ -140,9 +140,9 @@ void nano::message_processor::run (shard_state & shard)
 		if (!shard.queue.empty ())
 		{
 			// Only log if component is under pressure
-			if (shard.queue.size () > nano::queue_warning_threshold () && shard.log_interval.elapse (15s))
+			if (shard.queue.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::message_processor, "{} messages in processing queue", shard.queue.size ());
+				logger.throttled (15s, &shard).info (nano::log::type::message_processor, "{} messages in processing queue", shard.queue.size ());
 			}
 
 			run_batch (shard, lock);

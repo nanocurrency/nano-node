@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/interval.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
@@ -248,8 +247,5 @@ private:
 
 	vote_generator_verifier final_verifier;
 	vote_generator_broadcaster final_broadcaster;
-
-	nano::interval normal_capacity_log_interval;
-	nano::interval final_capacity_log_interval;
 };
 }

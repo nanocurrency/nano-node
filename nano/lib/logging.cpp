@@ -7,6 +7,10 @@
 #include <nano/lib/tomlconfig.hpp>
 #include <nano/lib/utility.hpp>
 
+#include <algorithm>
+#include <iostream>
+#include <mutex>
+
 #include <fmt/chrono.h>
 #include <spdlog/pattern_formatter.h>
 #include <spdlog/sinks/basic_file_sink.h>
@@ -236,7 +240,19 @@ nano::logger::~logger ()
 
 spdlog::logger & nano::logger::get_logger (nano::log::type type, nano::log::detail detail)
 {
-	// This is a two-step process to avoid exclusively locking the mutex in the common case
+	// A whole type's logger, which every call but tracing asks for, is read without the lock once it is made
+	auto const whole_type = detail == nano::log::detail::all;
+	if (whole_type)
+	{
+		auto const index = static_cast<std::size_t> (type);
+		debug_assert (index < spd_loggers_by_type.size ());
+
+		if (auto * existing = spd_loggers_by_type[index].load (std::memory_order_acquire))
+		{
+			return *existing;
+		}
+	}
+	else
 	{
 		std::shared_lock lock{ mutex };
 
@@ -250,6 +266,10 @@ spdlog::logger & nano::logger::get_logger (nano::log::type type, nano::log::deta
 		std::unique_lock lock{ mutex };
 
 		auto [it, inserted] = spd_loggers.emplace (std::make_pair (type, detail), make_logger ({ type, detail }));
+		if (whole_type)
+		{
+			spd_loggers_by_type[static_cast<std::size_t> (type)].store (it->second.get (), std::memory_order_release);
+		}
 		return *it->second;
 	}
 }
@@ -287,27 +307,81 @@ nano::log::level nano::logger::find_level (nano::log::logger_id logger_id) const
 	return config.default_level;
 }
 
-spdlog::level::level_enum nano::logger::to_spdlog_level (nano::log::level level)
+bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger const & pace, nano::log::level level, nano::log::site site)
 {
-	switch (level)
+	// Two places hashing to one id would share a pace without anyone noticing
+	debug_assert (site_unique (site));
+
+	auto const threshold = from_spdlog_level (spd_logger.level ());
+
+	// A line the logger filters out holds nothing back
+	if (level < threshold)
 	{
-		case nano::log::level::off:
-			return spdlog::level::off;
-		case nano::log::level::critical:
-			return spdlog::level::critical;
-		case nano::log::level::error:
-			return spdlog::level::err;
-		case nano::log::level::warn:
-			return spdlog::level::warn;
-		case nano::log::level::info:
-			return spdlog::level::info;
-		case nano::log::level::debug:
-			return spdlog::level::debug;
-		case nano::log::level::trace:
-			return spdlog::level::trace;
+		return false;
 	}
-	debug_assert (false, "Invalid log level");
-	return spdlog::level::off;
+
+	// A line its pace mode does not hold back at this level goes out every time
+	if (!nano::log::is_paced (level, threshold, pace.mode))
+	{
+		return true;
+	}
+
+	// A message is the site it is written at, its type and its level, paced apart for each key
+	auto id = nano::mix64 (site.id ^ static_cast<uint64_t> (site.type));
+	id = nano::mix64 (id ^ static_cast<uint64_t> (level));
+	id = nano::mix64 (id ^ pace.key);
+
+	return pacing.admit (id, pace.period, clock::now ());
+}
+
+bool nano::logger::site_unique (nano::log::site const & site)
+{
+	auto places = site_places.lock ();
+
+	auto const [existing, inserted] = places->try_emplace (site.id, site.location);
+	if (inserted)
+	{
+		return true;
+	}
+
+	// A header's place reaches here from every file that includes it, so places compare by what they say
+	auto const & known = existing->second;
+	auto const same_file = std::string_view{ known.file_name () } == site.location.file_name ();
+	auto const same_position = known.line () == site.location.line () && known.column () == site.location.column ();
+	auto const same_place = same_file && same_position;
+
+	if (!same_place)
+	{
+		std::cerr << "Paced log sites share an id: " << known.file_name () << ":" << known.line () << ":" << known.column () << " and " << site.location.file_name () << ":" << site.location.line () << ":" << site.location.column () << std::endl;
+	}
+	return same_place;
+}
+
+// Declared as a friend of the logger only, so it is defined in its namespace
+namespace nano
+{
+std::ostream & operator<< (std::ostream & os, logger::event_formatter const & self)
+{
+	return os << to_string (self.type) << "::" << to_string (self.detail);
+}
+}
+
+/*
+ * paced_logger
+ */
+
+nano::paced_logger::paced_logger (nano::logger & owner_a, nano::log::pace_mode mode_a, clock::duration period_a, uint64_t key_a) :
+	owner{ owner_a },
+	mode{ mode_a },
+	period{ period_a },
+	key{ key_a }
+{
+}
+
+bool nano::paced_logger::due (nano::log::site site, nano::log::level level)
+{
+	auto const & spd_logger = owner.get_logger (site.type);
+	return owner.admit_paced (spd_logger, *this, level, site);
 }
 
 /*
@@ -594,4 +668,75 @@ nano::log::logger_id nano::log::parse_logger_id (const std::string & logger_name
 		return { nano::log::parse_type (parts[0]), nano::log::parse_detail (parts[1]) };
 	}
 	throw std::invalid_argument ("Invalid logger name: " + logger_name);
+}
+
+/*
+ *
+ */
+
+spdlog::level::level_enum nano::to_spdlog_level (nano::log::level level)
+{
+	switch (level)
+	{
+		case nano::log::level::off:
+			return spdlog::level::off;
+		case nano::log::level::critical:
+			return spdlog::level::critical;
+		case nano::log::level::error:
+			return spdlog::level::err;
+		case nano::log::level::warn:
+			return spdlog::level::warn;
+		case nano::log::level::info:
+			return spdlog::level::info;
+		case nano::log::level::debug:
+			return spdlog::level::debug;
+		case nano::log::level::trace:
+			return spdlog::level::trace;
+	}
+	debug_assert (false, "Invalid log level");
+	return spdlog::level::off;
+}
+
+nano::log::level nano::from_spdlog_level (spdlog::level::level_enum level)
+{
+	switch (level)
+	{
+		case spdlog::level::off:
+			return nano::log::level::off;
+		case spdlog::level::critical:
+			return nano::log::level::critical;
+		case spdlog::level::err:
+			return nano::log::level::error;
+		case spdlog::level::warn:
+			return nano::log::level::warn;
+		case spdlog::level::info:
+			return nano::log::level::info;
+		case spdlog::level::debug:
+			return nano::log::level::debug;
+		case spdlog::level::trace:
+			return nano::log::level::trace;
+		case spdlog::level::n_levels:
+			break;
+	}
+	debug_assert (false, "Invalid log level");
+	return nano::log::level::off;
+}
+
+bool nano::log::is_paced (nano::log::level level, nano::log::level threshold, nano::log::pace_mode mode)
+{
+	switch (mode)
+	{
+		case nano::log::pace_mode::own_level:
+		{
+			// Info and above count as one level, so a logger at info paces warnings and errors too
+			auto const paced_from = std::min (level, nano::log::level::info);
+			return threshold >= paced_from;
+		}
+		case nano::log::pace_mode::all_levels:
+		{
+			return true;
+		}
+	}
+	debug_assert (false);
+	return true;
 }

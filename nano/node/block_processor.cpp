@@ -352,12 +352,9 @@ void nano::block_processor::wait_backlog (nano::unique_lock<nano::mutex> & lock)
 	};
 	auto const throttle_wait = std::min (config.backlog_throttle * scaling (factor), config.backlog_throttle_max * 1.0);
 
-	if (log_backlog_interval.elapse (15s))
-	{
-		logger.warn (nano::log::type::block_processor, "Backlog exceeded, throttling for {}ms (backlog factor: {})",
-		throttle_wait.count (),
-		factor);
-	}
+	logger.throttled (15s).warn (nano::log::type::block_processor, "Backlog exceeded, throttling for {}ms (backlog factor: {})",
+	throttle_wait.count (),
+	factor);
 
 	stats.inc (nano::stat::type::block_processor, nano::stat::detail::cooldown_backlog);
 
@@ -391,10 +388,7 @@ void nano::block_processor::run ()
 		// It's possible that ledger processing happens faster than the notifications can be processed by other components, cooldown here
 		ledger_notifications.wait ([this] {
 			stats.inc (nano::stat::type::block_processor, nano::stat::detail::cooldown);
-			if (log_cooldown_interval.elapse (nano::is_dev_run () ? 1s : 15s))
-			{
-				logger.warn (nano::log::type::block_processor, "Cooldown in block processing, waiting for remaining ledger notifications to be processed");
-			}
+			logger.throttled (nano::is_dev_run () ? 1s : 15s).warn (nano::log::type::block_processor, "Cooldown in block processing, waiting for remaining ledger notifications to be processed");
 		});
 
 		lock.lock ();
@@ -402,9 +396,9 @@ void nano::block_processor::run ()
 		if (!queue.empty ())
 		{
 			// Only log if component is under pressure
-			if (queue.size () > nano::queue_warning_threshold () && log_processing_interval.elapse (15s))
+			if (queue.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::block_processor, "{} blocks ({} forced) in processing queue",
+				logger.throttled (15s).info (nano::log::type::block_processor, "{} blocks ({} forced) in processing queue",
 				queue.size (),
 				queue.size ({ nano::block_source::forced }));
 			}

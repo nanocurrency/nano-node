@@ -170,9 +170,9 @@ void nano::vote_replier::run ()
 
 		if (!queue.empty ())
 		{
-			if (queue.size () > nano::queue_warning_threshold () && log_interval.elapse (15s))
+			if (queue.size () > nano::queue_warning_threshold ())
 			{
-				logger.info (nano::log::type::vote_replier, "{} requests in processing queue", queue.size ());
+				logger.throttled (15s).info (nano::log::type::vote_replier, "{} requests in processing queue", queue.size ());
 			}
 
 			auto batch = next_batch ();

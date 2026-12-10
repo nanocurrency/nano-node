@@ -1,7 +1,6 @@
 #pragma once
 
 #include <nano/lib/background_pacer.hpp>
-#include <nano/lib/interval.hpp>
 #include <nano/lib/thread_pool.hpp>
 #include <nano/messages/fwd.hpp>
 #include <nano/node/bootstrap/bootstrap_context.hpp>
@@ -88,8 +87,5 @@ private:
 	// Paces the pre-checks of repair pages: the repair sweep re-verifies the discovered range indefinitely, and each page is a
 	// ledger read, so it must not run at line rate like the spearhead does
 	nano::background_pacer repair_pacer;
-
-	// Rate-limits the "not enough peers" warning while discovery is starved
-	nano::interval starvation_warning_interval;
 };
 }

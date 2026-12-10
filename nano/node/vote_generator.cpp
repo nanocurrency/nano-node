@@ -198,11 +198,8 @@ bool nano::vote_generator::check_normal_capacity ()
 	if (!ok)
 	{
 		stats.inc (nano::stat::type::vote_generator, nano::stat::detail::cooldown);
-		if (normal_capacity_log_interval.elapse (15s))
-		{
-			logger.warn (nano::log::type::vote_generator, "Network capacity for vote broadcasting unavailable, {} normal / {} final votes pending",
-			normal_broadcaster.size (), final_broadcaster.size ());
-		}
+		logger.throttled (15s).warn (nano::log::type::vote_generator, "Network capacity for vote broadcasting unavailable, {} normal / {} final votes pending",
+		normal_broadcaster.size (), final_broadcaster.size ());
 	}
 	return ok;
 }
@@ -213,11 +210,8 @@ bool nano::vote_generator::check_final_capacity ()
 	if (!ok)
 	{
 		stats.inc (nano::stat::type::vote_generator_final, nano::stat::detail::cooldown);
-		if (final_capacity_log_interval.elapse (15s))
-		{
-			logger.warn (nano::log::type::vote_generator_final, "Network capacity for final vote broadcasting unavailable, {} normal / {} final votes pending",
-			normal_broadcaster.size (), final_broadcaster.size ());
-		}
+		logger.throttled (15s).warn (nano::log::type::vote_generator_final, "Network capacity for final vote broadcasting unavailable, {} normal / {} final votes pending",
+		normal_broadcaster.size (), final_broadcaster.size ());
 	}
 	return ok;
 }
