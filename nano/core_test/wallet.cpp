@@ -2217,3 +2217,29 @@ TEST (wallet, unlocked_with_empty_password_during_write)
 	write_txn.commit ();
 	ASSERT_TRUE (check.get ());
 }
+
+/*
+ * Removing an account that the wallet does not hold changes nothing. Neither a second removal of an account
+ * nor the removal of one the wallet never held touches the accounts that are there
+ */
+TEST (wallet, remove_account_missing)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+	nano::keypair kept;
+	nano::keypair removed;
+	ASSERT_TRUE (wallet->insert_adhoc (kept.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (removed.prv, /* generate work */ false));
+
+	// The first removal takes the account out
+	wallet->remove_account (removed.pub);
+	ASSERT_FALSE (wallet->exists (removed.pub));
+
+	// Removing it again and removing an account the wallet never held leave the wallet as it is
+	wallet->remove_account (removed.pub);
+	nano::keypair unknown;
+	wallet->remove_account (unknown.pub);
+	ASSERT_FALSE (wallet->exists (removed.pub));
+	ASSERT_FALSE (wallet->exists (unknown.pub));
+	ASSERT_EQ (kept.prv, wallet->fetch_prv (kept.pub).value ());
+}

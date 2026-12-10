@@ -56,6 +56,15 @@ boost::property_tree::ptree account_list_request (nano::wallet_id const & wallet
 	return request;
 }
 
+boost::property_tree::ptree account_remove_request (nano::wallet_id const & wallet, nano::account const & account)
+{
+	boost::property_tree::ptree request;
+	request.put ("action", "account_remove");
+	request.put ("wallet", wallet.to_string ());
+	request.put ("account", account.to_account ());
+	return request;
+}
+
 boost::property_tree::ptree account_move_request (nano::wallet_id const & wallet, nano::wallet_id const & source, nano::account const & account)
 {
 	boost::property_tree::ptree request;
@@ -409,4 +418,49 @@ TEST (rpc, wallet_concurrent_destroy_use)
 		}
 	}
 	ASSERT_EQ (initial_count, node->wallets.wallet_count ());
+}
+
+/*
+ * Requests that remove the same account at the same time. Each of them is answered, with the removal or with
+ * the account not being in the wallet, and the account is gone, in every round
+ */
+TEST (rpc, account_remove_concurrent)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node, { .num_ipc_connections = ipc_connections });
+	auto id (nano::random_wallet_id ());
+	auto wallet = node->wallets.create (id);
+	ASSERT_NE (nullptr, wallet);
+
+	// Repeated rounds give the removals more chances to overlap
+	for (auto round = 0; round < 10; ++round)
+	{
+		auto account = wallet->deterministic_insert (/* generate work */ false);
+		ASSERT_TRUE (account);
+
+		std::vector<boost::property_tree::ptree> requests (4, account_remove_request (id, account.value ()));
+		auto responses = wait_responses (system, rpc_ctx, requests, 10s);
+		ASSERT_EQ (requests.size (), responses.size ());
+
+		// Every request answers with the removal or reports the account as not in the wallet, and at least one removed it
+		auto removed = 0;
+		for (auto const & response : responses)
+		{
+			auto removed_text (response.get_optional<std::string> ("removed"));
+			auto error_text (response.get_optional<std::string> ("error"));
+			ASSERT_TRUE (removed_text.has_value () != error_text.has_value ());
+			if (removed_text)
+			{
+				ASSERT_EQ ("1", *removed_text);
+				++removed;
+			}
+			else
+			{
+				ASSERT_EQ ("Account not found in wallet", *error_text);
+			}
+		}
+		ASSERT_GE (removed, 1);
+		ASSERT_FALSE (wallet->exists (account.value ()));
+	}
 }

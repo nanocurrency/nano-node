@@ -30,7 +30,10 @@ public:
 	// KV on a sub-table. Keys and values are opaque byte ranges; callers convert to/from typed values
 	virtual std::optional<nano::store::db_val> entry_get (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const = 0;
 	virtual void entry_put (nano::store::write_transaction const &, wallet_handle const &, nano::store::db_val const & key, nano::store::db_val const & value) = 0;
+
+	// Deletes the entry under key, a key without an entry is left alone
 	virtual void entry_del (nano::store::write_transaction const &, wallet_handle const &, nano::store::db_val const & key) = 0;
+
 	virtual bool entry_exists (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const = 0;
 
 	// Iteration over entries within a single wallet sub-table
