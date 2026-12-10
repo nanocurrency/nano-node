@@ -2,11 +2,13 @@
 #include <nano/lib/config_file.hpp>
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/env.hpp>
-#include <nano/lib/log_pacing.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/logging_enums.hpp>
 #include <nano/lib/tomlconfig.hpp>
 #include <nano/lib/utility.hpp>
+
+#include <algorithm>
+#include <mutex>
 
 #include <fmt/chrono.h>
 #include <spdlog/pattern_formatter.h>
@@ -222,8 +224,7 @@ void nano::logger::flush ()
  */
 
 nano::logger::logger (std::string identifier) :
-	identifier{ std::move (identifier) },
-	pacing{ std::make_unique<nano::log_pacing> () }
+	identifier{ std::move (identifier) }
 {
 	if (!global_initialized)
 	{
@@ -326,8 +327,7 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger 
 	id = nano::mix64 (id ^ static_cast<uint64_t> (level));
 	id = nano::mix64 (id ^ pace.key);
 
-	std::lock_guard guard{ pacing_mutex };
-	return pacing->admit (id, pace.period, clock::now ());
+	return pacing.admit (id, pace.period, clock::now ());
 }
 
 // Declared as a friend of the logger only, so it is defined in its namespace
@@ -687,4 +687,23 @@ nano::log::level nano::from_spdlog_level (spdlog::level::level_enum level)
 	}
 	debug_assert (false, "Invalid log level");
 	return nano::log::level::off;
+}
+
+bool nano::log::is_paced (nano::log::level level, nano::log::level threshold, nano::log::pace_mode mode)
+{
+	switch (mode)
+	{
+		case nano::log::pace_mode::own_level:
+		{
+			// Info and above count as one level, so a logger at info paces warnings and errors too
+			auto const paced_from = std::min (level, nano::log::level::info);
+			return threshold >= paced_from;
+		}
+		case nano::log::pace_mode::all_levels:
+		{
+			return true;
+		}
+	}
+	debug_assert (false);
+	return true;
 }

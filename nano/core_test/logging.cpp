@@ -153,3 +153,42 @@ TEST (log_format, as_error)
 	std::error_code const success{};
 	ASSERT_EQ (format (success), fmt::format ("{} 0:system", success.message ()));
 }
+
+/*
+ * In its own level mode a logger paces the lines it logs at its own level, with info and above counting as one level, and logs every line of a level above that.
+ * In all levels mode it paces every line it logs.
+ */
+TEST (log_pace_mode, is_paced)
+{
+	auto const own_level = nano::log::pace_mode::own_level;
+	auto const all_levels = nano::log::pace_mode::all_levels;
+
+	// A logger at trace logs every line above trace of its own level messages
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::debug, nano::log::level::trace, own_level));
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::info, nano::log::level::trace, own_level));
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::warn, nano::log::level::trace, own_level));
+
+	// A logger at debug paces debug lines and logs every line above them
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::debug, nano::log::level::debug, own_level));
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::info, nano::log::level::debug, own_level));
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::warn, nano::log::level::debug, own_level));
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::error, nano::log::level::debug, own_level));
+	ASSERT_FALSE (nano::log::is_paced (nano::log::level::critical, nano::log::level::debug, own_level));
+
+	// A logger at info paces info and everything above it
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::info, own_level));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::info, own_level));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::error, nano::log::level::info, own_level));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::critical, nano::log::level::info, own_level));
+
+	// A logger at warn paces warnings and errors
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::warn, own_level));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::error, nano::log::level::warn, own_level));
+
+	// In all levels mode even the most verbose logger paces every line
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::debug, nano::log::level::trace, all_levels));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::trace, all_levels));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::debug, all_levels));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::debug, all_levels));
+	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::info, all_levels));
+}

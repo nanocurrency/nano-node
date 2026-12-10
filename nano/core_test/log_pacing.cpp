@@ -2,7 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <atomic>
 #include <chrono>
+#include <thread>
+#include <vector>
 
 using namespace std::chrono_literals;
 
@@ -11,7 +15,7 @@ using namespace std::chrono_literals;
  */
 TEST (log_pacing, held_back_within_period)
 {
-	nano::log_pacing pacing;
+	nano::log::pacing_memo pacing;
 	auto const now = std::chrono::steady_clock::now ();
 
 	// The first line of a message goes out
@@ -31,7 +35,7 @@ TEST (log_pacing, held_back_within_period)
  */
 TEST (log_pacing, messages_paced_apart)
 {
-	nano::log_pacing pacing;
+	nano::log::pacing_memo pacing;
 	auto const now = std::chrono::steady_clock::now ();
 
 	// The first line of each message goes out
@@ -45,50 +49,11 @@ TEST (log_pacing, messages_paced_apart)
 }
 
 /*
- * In its own level mode a logger paces the lines it logs at its own level, with info and above counting as one level, and logs every line of a level above that.
- * In all levels mode it paces every line it logs.
- */
-TEST (log_pacing, is_paced)
-{
-	auto const own_level = nano::log::pace_mode::own_level;
-	auto const all_levels = nano::log::pace_mode::all_levels;
-
-	// A logger at trace logs every line above trace of its own level messages
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::debug, nano::log::level::trace, own_level));
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::info, nano::log::level::trace, own_level));
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::warn, nano::log::level::trace, own_level));
-
-	// A logger at debug paces debug lines and logs every line above them
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::debug, nano::log::level::debug, own_level));
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::info, nano::log::level::debug, own_level));
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::warn, nano::log::level::debug, own_level));
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::error, nano::log::level::debug, own_level));
-	ASSERT_FALSE (nano::log::is_paced (nano::log::level::critical, nano::log::level::debug, own_level));
-
-	// A logger at info paces info and everything above it
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::info, own_level));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::info, own_level));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::error, nano::log::level::info, own_level));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::critical, nano::log::level::info, own_level));
-
-	// A logger at warn paces warnings and errors
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::warn, own_level));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::error, nano::log::level::warn, own_level));
-
-	// In all levels mode even the most verbose logger paces every line
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::debug, nano::log::level::trace, all_levels));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::trace, all_levels));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::debug, all_levels));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::debug, all_levels));
-	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::info, all_levels));
-}
-
-/*
  * A message is forgotten once its period has passed, so only the messages still held back are remembered.
  */
 TEST (log_pacing, expired_forgotten)
 {
-	nano::log_pacing pacing;
+	nano::log::pacing_memo pacing;
 	auto const now = std::chrono::steady_clock::now ();
 
 	// Two messages held back for different periods
@@ -107,7 +72,7 @@ TEST (log_pacing, expired_forgotten)
  */
 TEST (log_pacing, max_size)
 {
-	nano::log_pacing pacing{ /* max size */ 2 };
+	nano::log::pacing_memo pacing{ /* max size */ 2 };
 	auto const now = std::chrono::steady_clock::now ();
 
 	// A long hold first, then a shorter one, so the oldest message is not the one closest to release
@@ -129,7 +94,7 @@ TEST (log_pacing, max_size)
  */
 TEST (log_pacing, zero_period)
 {
-	nano::log_pacing pacing{ /* max size */ 1 };
+	nano::log::pacing_memo pacing{ /* max size */ 1 };
 	auto const now = std::chrono::steady_clock::now ();
 
 	// A message held back for an hour fills the pacing
@@ -142,4 +107,103 @@ TEST (log_pacing, zero_period)
 	// The held message stays held, the only one remembered
 	ASSERT_FALSE (pacing.admit (1, 1h, now));
 	ASSERT_EQ (1, pacing.size ());
+}
+
+/*
+ * A hold too short for the lock-free cache to keep is still enforced.
+ */
+TEST (log_pacing, short_period)
+{
+	nano::log::pacing_memo pacing;
+
+	// Start on a whole second, so that the hold ends within the cache's first tenth of a second and cannot be cached
+	auto const now = std::chrono::steady_clock::time_point{ std::chrono::duration_cast<std::chrono::seconds> (std::chrono::steady_clock::now ().time_since_epoch ()) };
+
+	// A hold shorter than the tenth of a second the cache keeps time in
+	ASSERT_TRUE (pacing.admit (1, 50ms, now));
+
+	// The message is held back until the hold has passed
+	ASSERT_FALSE (pacing.admit (1, 50ms, now));
+	ASSERT_FALSE (pacing.admit (1, 50ms, now + 49ms));
+	ASSERT_TRUE (pacing.admit (1, 50ms, now + 50ms));
+}
+
+/*
+ * More messages than the lock-free cache has room for are all still held back.
+ */
+TEST (log_pacing, beyond_memo_room)
+{
+	nano::log::pacing_memo pacing;
+	auto const now = std::chrono::steady_clock::now ();
+
+	// Three times as many messages as the cache holds, within the size limit
+	auto const messages = nano::log::pacing_memo::bucket_count * nano::log::pacing_memo::bucket_size * 3;
+	ASSERT_LT (messages, nano::log::pacing_memo::default_max_size);
+
+	// The first line of every message goes out
+	for (uint64_t id = 0; id < messages; ++id)
+	{
+		ASSERT_TRUE (pacing.admit (id, 1h, now));
+	}
+	ASSERT_EQ (messages, pacing.size ());
+
+	// Every message is held back from then on, asked twice so that the locked path and the cache both answer
+	for (auto round = 0; round < 2; ++round)
+	{
+		for (uint64_t id = 0; id < messages; ++id)
+		{
+			ASSERT_FALSE (pacing.admit (id, 1h, now + 1min));
+		}
+	}
+
+	// And every one goes out again once its period has passed
+	for (uint64_t id = 0; id < messages; ++id)
+	{
+		ASSERT_TRUE (pacing.admit (id, 1h, now + 1h));
+	}
+}
+
+/*
+ * However many threads log a message at once, one line of it goes out.
+ */
+TEST (log_pacing, one_line_across_threads)
+{
+	nano::log::pacing_memo pacing;
+	auto const now = std::chrono::steady_clock::now ();
+
+	// Every thread logs each of the messages in turn, all starting together
+	constexpr std::size_t messages = 100;
+	constexpr std::size_t thread_count = 8;
+	std::array<std::atomic<std::size_t>, messages> admitted{};
+	std::atomic<bool> start{ false };
+
+	std::vector<std::thread> threads;
+	for (std::size_t thread = 0; thread < thread_count; ++thread)
+	{
+		threads.emplace_back ([&] {
+			while (!start)
+			{
+				std::this_thread::yield ();
+			}
+			for (std::size_t id = 0; id < messages; ++id)
+			{
+				if (pacing.admit (id, 1h, now))
+				{
+					++admitted[id];
+				}
+			}
+		});
+	}
+	start = true;
+	for (auto & thread : threads)
+	{
+		thread.join ();
+	}
+
+	// Exactly one thread got each message out
+	for (std::size_t id = 0; id < messages; ++id)
+	{
+		ASSERT_EQ (1, admitted[id]);
+	}
+	ASSERT_EQ (messages, pacing.size ());
 }

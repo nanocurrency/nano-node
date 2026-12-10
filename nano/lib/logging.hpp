@@ -3,6 +3,7 @@
 #include <nano/lib/formatting.hpp>
 #include <nano/lib/fwd.hpp>
 #include <nano/lib/hashing.hpp>
+#include <nano/lib/log_pacing.hpp>
 #include <nano/lib/logging_enums.hpp>
 #include <nano/lib/logging_utils.hpp>
 #include <nano/lib/object_stream.hpp>
@@ -18,7 +19,6 @@
 #include <initializer_list>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <sstream>
@@ -43,6 +43,9 @@ using logger_id = std::pair<nano::log::type, nano::log::detail>;
 
 std::string to_string (logger_id);
 logger_id parse_logger_id (std::string const &);
+
+// Whether a logger logging from `threshold` paces the lines it logs at `level` in the given mode rather than logging every one
+bool is_paced (nano::log::level level, nano::log::level threshold, nano::log::pace_mode mode);
 }
 
 namespace nano
@@ -257,8 +260,7 @@ private:
 	std::array<std::atomic<spdlog::logger *>, magic_enum::customize::enum_range<nano::log::type>::max + 1> spd_loggers_by_type{};
 
 	// Paced messages currently held back
-	std::unique_ptr<nano::log_pacing> pacing;
-	std::mutex pacing_mutex;
+	nano::log::pacing_memo pacing;
 
 private:
 	friend class paced_logger;
