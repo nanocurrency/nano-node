@@ -327,7 +327,7 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger 
 	id = nano::mix64 (id ^ pace.key);
 
 	std::lock_guard guard{ pacing_mutex };
-	return pacing->admit (id, pace.period, std::chrono::steady_clock::now ());
+	return pacing->admit (id, pace.period, clock::now ());
 }
 
 // Declared as a friend of the logger only, so it is defined in its namespace
@@ -343,7 +343,7 @@ std::ostream & operator<< (std::ostream & os, logger::event_formatter const & se
  * paced_logger
  */
 
-nano::paced_logger::paced_logger (nano::logger & owner_a, nano::log::pace_mode mode_a, std::chrono::steady_clock::duration period_a, uint64_t key_a) :
+nano::paced_logger::paced_logger (nano::logger & owner_a, nano::log::pace_mode mode_a, clock::duration period_a, uint64_t key_a) :
 	owner{ owner_a },
 	mode{ mode_a },
 	period{ period_a },

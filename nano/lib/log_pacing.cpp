@@ -9,7 +9,7 @@ nano::log_pacing::log_pacing (std::size_t max_size_a) :
 	debug_assert (max_size > 0);
 }
 
-bool nano::log_pacing::admit (uint64_t id, std::chrono::steady_clock::duration period, std::chrono::steady_clock::time_point now)
+bool nano::log_pacing::admit (uint64_t id, clock::duration period, clock::time_point now)
 {
 	// Forget the messages whose hold has passed, so whatever is left is still held back
 	auto & by_expiry = entries.get<tag_expiry> ();
@@ -24,7 +24,7 @@ bool nano::log_pacing::admit (uint64_t id, std::chrono::steady_clock::duration p
 	}
 
 	// A line without a hold leaves nothing to remember, so it evicts nothing either
-	if (period <= std::chrono::steady_clock::duration::zero ())
+	if (period <= clock::duration::zero ())
 	{
 		return true;
 	}

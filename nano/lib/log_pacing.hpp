@@ -25,11 +25,13 @@ class log_pacing final
 public:
 	static std::size_t constexpr default_max_size = 4 * 1024;
 
+	using clock = std::chrono::steady_clock;
+
 public:
 	explicit log_pacing (std::size_t max_size = default_max_size);
 
 	// Whether a line of the message with the given identity goes out now; one that does holds the message back for `period`
-	bool admit (uint64_t id, std::chrono::steady_clock::duration period, std::chrono::steady_clock::time_point now);
+	bool admit (uint64_t id, clock::duration period, clock::time_point now);
 
 	// Messages currently held back
 	std::size_t size () const;
@@ -39,7 +41,7 @@ private:
 	struct entry
 	{
 		uint64_t id;
-		std::chrono::steady_clock::time_point expiry;
+		clock::time_point expiry;
 	};
 
 	std::size_t const max_size;
@@ -53,7 +55,7 @@ private:
 		mi::hashed_unique<mi::tag<tag_id>,
 			mi::member<entry, uint64_t, &entry::id>>,
 		mi::ordered_non_unique<mi::tag<tag_expiry>,
-			mi::member<entry, std::chrono::steady_clock::time_point, &entry::expiry>>
+			mi::member<entry, clock::time_point, &entry::expiry>>
 	>>;
 	// clang-format on
 

@@ -136,6 +136,9 @@ public:
 class paced_logger final
 {
 public:
+	using clock = std::chrono::steady_clock;
+
+public:
 	template <class... Args>
 	void debug (nano::log::type type, paced_format<std::type_identity_t<Args>...> fmt, Args &&... args);
 
@@ -154,7 +157,7 @@ public:
 private:
 	friend class logger;
 
-	paced_logger (logger & owner, nano::log::pace_mode mode, std::chrono::steady_clock::duration period, uint64_t key);
+	paced_logger (logger & owner, nano::log::pace_mode mode, clock::duration period, uint64_t key);
 
 	// Logs the line if its message is not held back
 	template <class... Args>
@@ -163,12 +166,15 @@ private:
 private:
 	logger & owner;
 	nano::log::pace_mode const mode; // Levels at which the message is held back
-	std::chrono::steady_clock::duration const period; // How long a logged line holds its message back
+	clock::duration const period; // How long a logged line holds its message back
 	uint64_t const key; // Hash of the keys the message is paced under
 };
 
 class logger final
 {
+public:
+	using clock = std::chrono::steady_clock;
+
 public:
 	explicit logger (std::string identifier = "");
 	~logger ();
@@ -216,14 +222,14 @@ public:
 	 * Example: `logger.paced (1h, peer).warn (...)`
 	 */
 	template <class... Keys>
-	paced_logger paced (std::chrono::steady_clock::duration period, Keys const &... keys);
+	paced_logger paced (clock::duration period, Keys const &... keys);
 
 	/**
 	 * Returns a handle whose logging calls let each message out at most once per period for each combination of keys, at every level the logger logs.
 	 * Example: `logger.throttled (15s).info (...)`
 	 */
 	template <class... Keys>
-	paced_logger throttled (std::chrono::steady_clock::duration period, Keys const &... keys);
+	paced_logger throttled (clock::duration period, Keys const &... keys);
 
 public:
 	template <typename... Args>
@@ -362,13 +368,13 @@ void nano::logger::critical (nano::log::type type, spdlog::format_string_t<Args.
 }
 
 template <class... Keys>
-auto nano::logger::paced (std::chrono::steady_clock::duration period, Keys const &... keys) -> paced_logger
+auto nano::logger::paced (clock::duration period, Keys const &... keys) -> paced_logger
 {
 	return { *this, nano::log::pace_mode::own_level, period, hash_keys (keys...) };
 }
 
 template <class... Keys>
-auto nano::logger::throttled (std::chrono::steady_clock::duration period, Keys const &... keys) -> paced_logger
+auto nano::logger::throttled (clock::duration period, Keys const &... keys) -> paced_logger
 {
 	return { *this, nano::log::pace_mode::all_levels, period, hash_keys (keys...) };
 }
