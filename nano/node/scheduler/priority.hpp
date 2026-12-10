@@ -33,6 +33,7 @@ public:
 	size_t max_elections{ 150 }; // Maximum election slots per bucket when AEC has space
 
 	std::chrono::milliseconds cleanup_interval{ 100 };
+	std::chrono::milliseconds check_interval{ 250 }; // Longest the scheduler waits before checking for free election slots again
 };
 
 class priority final

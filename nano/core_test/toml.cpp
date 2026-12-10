@@ -106,6 +106,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	[node.ipc.local]
 	[node.ipc.tcp]
 	[node.logging]
+	[node.priority_scheduler]
 	[node.statistics.log]
 	[node.statistics.sampling]
 	[node.vote_processor]
@@ -235,6 +236,14 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.hinted_scheduler->check_interval.count (), defaults.node.hinted_scheduler->check_interval.count ());
 	ASSERT_EQ (conf.node.hinted_scheduler->block_cooldown.count (), defaults.node.hinted_scheduler->block_cooldown.count ());
 	ASSERT_EQ (conf.node.hinted_scheduler->vacancy_threshold_percent, defaults.node.hinted_scheduler->vacancy_threshold_percent);
+
+	ASSERT_EQ (conf.node.priority_scheduler->enable, defaults.node.priority_scheduler->enable);
+	ASSERT_EQ (conf.node.priority_scheduler->max_blocks, defaults.node.priority_scheduler->max_blocks);
+	ASSERT_EQ (conf.node.priority_scheduler->reserved_blocks, defaults.node.priority_scheduler->reserved_blocks);
+	ASSERT_EQ (conf.node.priority_scheduler->reserved_elections, defaults.node.priority_scheduler->reserved_elections);
+	ASSERT_EQ (conf.node.priority_scheduler->max_elections, defaults.node.priority_scheduler->max_elections);
+	ASSERT_EQ (conf.node.priority_scheduler->cleanup_interval.count (), defaults.node.priority_scheduler->cleanup_interval.count ());
+	ASSERT_EQ (conf.node.priority_scheduler->check_interval.count (), defaults.node.priority_scheduler->check_interval.count ());
 
 	ASSERT_EQ (conf.node.vote_cache->enable, defaults.node.vote_cache->enable);
 	ASSERT_EQ (conf.node.vote_cache->max_size, defaults.node.vote_cache->max_size);
@@ -469,6 +478,15 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	block_cooldown = 999
 	vacancy_threshold = 99
 
+	[node.priority_scheduler]
+	enable = false
+	max_blocks = 999
+	reserved_blocks = 999
+	reserved_elections = 999
+	max_elections = 999
+	cleanup_interval = 999
+	check_interval = 998
+
 	[node.rocksdb]
 	enable = true
 	io_threads = 99
@@ -694,6 +712,17 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.hinted_scheduler->check_interval.count (), defaults.node.hinted_scheduler->check_interval.count ());
 	ASSERT_NE (conf.node.hinted_scheduler->block_cooldown.count (), defaults.node.hinted_scheduler->block_cooldown.count ());
 	ASSERT_NE (conf.node.hinted_scheduler->vacancy_threshold_percent, defaults.node.hinted_scheduler->vacancy_threshold_percent);
+
+	ASSERT_NE (conf.node.priority_scheduler->enable, defaults.node.priority_scheduler->enable);
+	ASSERT_NE (conf.node.priority_scheduler->max_blocks, defaults.node.priority_scheduler->max_blocks);
+	ASSERT_NE (conf.node.priority_scheduler->reserved_blocks, defaults.node.priority_scheduler->reserved_blocks);
+	ASSERT_NE (conf.node.priority_scheduler->reserved_elections, defaults.node.priority_scheduler->reserved_elections);
+	ASSERT_NE (conf.node.priority_scheduler->max_elections, defaults.node.priority_scheduler->max_elections);
+	ASSERT_NE (conf.node.priority_scheduler->cleanup_interval.count (), defaults.node.priority_scheduler->cleanup_interval.count ());
+	ASSERT_NE (conf.node.priority_scheduler->check_interval.count (), defaults.node.priority_scheduler->check_interval.count ());
+	// Each interval is read from its own key
+	ASSERT_EQ (conf.node.priority_scheduler->cleanup_interval.count (), 999);
+	ASSERT_EQ (conf.node.priority_scheduler->check_interval.count (), 998);
 
 	ASSERT_NE (conf.node.vote_cache->enable, defaults.node.vote_cache->enable);
 	ASSERT_NE (conf.node.vote_cache->max_size, defaults.node.vote_cache->max_size);

@@ -74,6 +74,10 @@ nano::scheduler::priority::~priority ()
 
 void nano::scheduler::priority::notify ()
 {
+	{
+		// Forces the notifier to wait until the run loop has finished falling asleep
+		nano::lock_guard<nano::mutex> guard{ mutex };
+	}
 	condition.notify_all ();
 }
 
@@ -250,7 +254,8 @@ void nano::scheduler::priority::run ()
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		condition.wait (lock, [this] () {
+		// Timed because the cementing set frees election vacancy without notifying the scheduler
+		bool const ready = condition.wait_for (lock, config.check_interval, [this] () {
 			return stopped || predicate ();
 		});
 
@@ -259,6 +264,11 @@ void nano::scheduler::priority::run ()
 		if (stopped)
 		{
 			return;
+		}
+
+		if (!ready)
+		{
+			continue; // Nothing to activate yet
 		}
 
 		stats.inc (nano::stat::type::election_scheduler, nano::stat::detail::loop);
@@ -356,6 +366,7 @@ nano::error nano::scheduler::priority_config::serialize (nano::tomlconfig & toml
 	toml.put ("reserved_elections", reserved_elections, "Guaranteed election slots per bucket. \nType: uint64");
 	toml.put ("max_elections", max_elections, "Maximum election slots per bucket when AEC has space. \nType: uint64");
 	toml.put ("cleanup_interval", cleanup_interval.count (), "Interval between cleanup runs when idle. \nType: milliseconds");
+	toml.put ("check_interval", check_interval.count (), "Interval between checks for free election slots when no notification arrives. \nType: milliseconds");
 
 	return toml.get_error ();
 }
@@ -368,6 +379,7 @@ nano::error nano::scheduler::priority_config::deserialize (nano::tomlconfig & to
 	toml.get ("reserved_elections", reserved_elections);
 	toml.get ("max_elections", max_elections);
 	toml.get_duration ("cleanup_interval", cleanup_interval);
+	toml.get_duration ("check_interval", check_interval);
 
 	return toml.get_error ();
 }

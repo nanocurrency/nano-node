@@ -18,7 +18,7 @@ nano::scheduler::component::component (nano::node_config & node_config, nano::no
 	priority{ *priority_impl }
 {
 	// Notify election schedulers when AEC frees election slot
-	active.vacancy_updated.add ([this] () {
+	active.vacancy_freed.add ([this] () {
 		priority.notify ();
 		hinted.notify ();
 		optimistic.notify ();

@@ -3,6 +3,7 @@
 #include <nano/lib/thread_pool.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
+#include <nano/node/cementing_set.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/scheduler/component.hpp>
@@ -551,6 +552,7 @@ TEST (priority_scheduler, stress_test)
 
 	nano::node_config config = system.default_config ();
 	config.backlog_scan->enable = false; // Disable fallback mechanisms to avoid interference
+	config.priority_scheduler->check_interval = 1h; // The periodic check must not stand in for a missed notification
 
 	nano::node_flags flags;
 	flags.disable_activate_successors = true; // Full control over activations
@@ -594,5 +596,288 @@ TEST (priority_scheduler, stress_test)
 	ASSERT_TIMELY (15s, activated_count >= num_blocks);
 
 	// Verify pool is empty (all blocks were activated)
+	ASSERT_TRUE (node.scheduler.priority.empty ());
+}
+
+/*
+ * Verifies that the scheduler does not miss a slot that an erased election frees while its run loop is checking the buckets.
+ *
+ * Focus:
+ * - The run loop checks the buckets under its own mutex, while a slot is freed under the bucket's. A notification sent
+ *   between the loop's check and its wait still has to reach it, otherwise the queued block is left next to a free slot.
+ *
+ * Test outline:
+ * - Allow one election per bucket and set the check interval far beyond the test, so only a notification can start a queued block.
+ * - Each round one block holds the slot and the next one is queued behind it. A bare notification makes the run loop
+ *   check the buckets and the holder's election is erased right after, with a gap that sweeps a few microseconds.
+ * - Assert that every queued block starts.
+ */
+TEST (priority_scheduler, freed_slot_race)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	// One election per bucket, so the next block of the same bucket has to queue
+	config.priority_scheduler->reserved_elections = 1;
+	config.priority_scheduler->max_elections = 1;
+	// The periodic check must not stand in for a missed notification
+	config.priority_scheduler->check_interval = 1h;
+
+	nano::node_flags flags;
+	flags.disable_activate_successors = true; // Full control over activations
+
+	auto & node = *system.add_node (config, flags);
+
+	// One unconfirmed open block per round, plus the first holder
+	constexpr size_t rounds = 100;
+	auto const blocks = nano::test::setup_independent_blocks (system, node, rounds + 1);
+	constexpr nano::bucket_index bucket = 7;
+
+	// The first block takes the only election slot of the bucket
+	ASSERT_TRUE (node.scheduler.priority.push (blocks[0], bucket, /* priority */ 1));
+	ASSERT_TIMELY (5s, node.active.active (blocks[0]->qualified_root ()));
+	ASSERT_TIMELY_EQ (5s, node.scheduler.priority.pool_size (bucket), 0);
+
+	for (size_t round = 0; round < rounds; ++round)
+	{
+		auto const holder = blocks[round];
+		auto const queued = blocks[round + 1];
+
+		// A worse priority keeps the next block queued behind the holder
+		ASSERT_TRUE (node.scheduler.priority.push (queued, bucket, /* priority */ round + 2));
+		ASSERT_EQ (node.scheduler.priority.election_count (bucket), 1);
+
+		// Make the run loop check the buckets, the gap sweeps the time it takes to get from there to its wait
+		auto const gap = std::chrono::microseconds{ (round % 40) * 2 };
+		node.scheduler.priority.notify ();
+		WAIT_UNTIL (std::chrono::steady_clock::now () + gap);
+
+		// Erasing the holder frees the slot and notifies the scheduler
+		ASSERT_TRUE (node.active.erase (holder->qualified_root ()));
+
+		// The freed slot goes to the queued block
+		ASSERT_TIMELY (5s, node.active.active (queued->qualified_root ()));
+
+		// The run loop drops a started block from the pool a moment after its election is in
+		ASSERT_TIMELY_EQ (5s, node.scheduler.priority.pool_size (bucket), 0);
+	}
+}
+
+/*
+ * Verifies that the scheduler picks up election vacancy that opens without any notification.
+ *
+ * Focus:
+ * - Above a bucket's reserved slots an election needs vacancy, which also depends on the cementing set. That set shrinks
+ *   without notifying the scheduler, so the run loop has to check again on its own, within the check interval.
+ *
+ * Test outline:
+ * - Reserve no slots and allow a single election winner, so one block waiting to be cemented leaves no vacancy.
+ * - Hold the ledger write lock to keep a block in the cementing set, then queue another block: it must not start.
+ * - Release the lock. The cementing set drains, nothing notifies the scheduler, and the queued block still has to start.
+ */
+TEST (priority_scheduler, vacancy_without_notification)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	// Without reserved slots a bucket starts elections only while there is vacancy
+	config.priority_scheduler->reserved_elections = 0;
+	config.priority_scheduler->check_interval = 100ms;
+	// A single block in the cementing set uses up all the vacancy
+	config.active_elections->max_election_winners = 1;
+
+	nano::node_flags flags;
+	flags.disable_activate_successors = true; // Cementing must not activate anything
+
+	auto & node = *system.add_node (config, flags);
+
+	auto const blocks = nano::test::setup_independent_blocks (system, node, 2);
+	auto const cementing = blocks[0];
+	auto const queued = blocks[1];
+	constexpr nano::bucket_index bucket = 7;
+
+	{
+		// Cementing needs the ledger write lock, so the block stays in the cementing set for as long as the test holds it
+		auto const transaction = node.ledger.tx_begin_write ();
+		ASSERT_TRUE (node.cementing_set.add (cementing->hash ()));
+		ASSERT_EQ (node.cementing_set.size (), 1);
+		ASSERT_EQ (node.active.vacancy (nano::election_behavior::priority), 0);
+
+		// There is no vacancy, so the block stays queued
+		ASSERT_TRUE (node.scheduler.priority.push (queued, bucket, /* priority */ 1));
+		ASSERT_ALWAYS_EQ (500ms, node.scheduler.priority.pool_size (bucket), 1);
+		ASSERT_FALSE (node.active.active (queued->qualified_root ()));
+	}
+
+	// The cementing set drains, which opens vacancy without notifying the scheduler
+	ASSERT_TIMELY (5s, node.block_confirmed (cementing->hash ()));
+	ASSERT_TIMELY_EQ (5s, node.cementing_set.size (), 0);
+
+	// The run loop finds the vacancy on its next periodic check
+	ASSERT_TIMELY (5s, node.active.active (queued->qualified_root ()));
+}
+
+/*
+ * Verifies that a periodic check which finds nothing to start stays silent.
+ *
+ * Focus:
+ * - The run loop wakes up every check interval even without a notification. With nothing to activate it has to go
+ *   back to waiting, without counting a loop pass or reporting an empty batch of activations.
+ *
+ * Test outline:
+ * - Use a short check interval and leave the pool empty.
+ * - Let many check intervals pass.
+ * - Assert that no loop pass was counted, a pass is what activates blocks and reports the batch.
+ */
+TEST (priority_scheduler, idle_check)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	config.backlog_scan->enable = false;
+	// Short enough for many periodic checks to fit into the wait below
+	config.priority_scheduler->check_interval = 10ms;
+	auto & node = *system.add_node (config);
+
+	// Nothing is queued, so every check in this time comes back empty
+	WAIT (200ms);
+
+	// None of them counted as a loop pass
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::election_scheduler, nano::stat::detail::loop));
+}
+
+/*
+ * Verifies that activating an account starts an election for its first unconfirmed block.
+ *
+ * Test outline:
+ * - Write a send on the genesis account straight to the ledger, so that nothing activates it on its own.
+ * - Activate the genesis account.
+ * - Assert that the block leaves the pool and that an election for it is active.
+ */
+TEST (priority_scheduler, activate_one)
+{
+	nano::test::system system;
+
+	nano::node_config config;
+	config.backlog_scan->enable = false;
+	auto & node = *system.add_node (config);
+
+	// A send on the genesis account, written straight to the ledger so that nothing activates it on its own
+	nano::state_block_builder builder;
+	auto send1 = builder.make_block ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+				 .link (nano::dev::genesis_key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	node.ledger.process (node.ledger.tx_begin_write (), send1);
+
+	// Activating the account queues its first unconfirmed block
+	node.scheduler.priority.activate (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
+
+	// The block leaves the pool once its election has started
+	ASSERT_TIMELY (5s, node.scheduler.priority.empty ());
+	ASSERT_TIMELY (5s, node.active.election (send1->qualified_root ()));
+}
+
+/*
+ * Tests that the priority scheduler and the active transactions container (AEC)
+ * work in sync with regards to the node configuration value "active_elections.size".
+ *
+ * The test sets up two forcefully cemented blocks -- a send on the genesis account and a receive on a second account.
+ * It then creates two other blocks, each a successor to one of the previous two,
+ * and processes them locally (without the node starting elections for them, but just saving them to disk).
+ *
+ * Elections for these latter two (B1 and B2) are started by the test code manually via `priority::activate`.
+ * The test expects E1 to start right off and take its seat into the AEC.
+ * E2 is expected not to start though (because the AEC is full), so B2 should be awaiting in the scheduler's queue.
+ *
+ * As soon as the test code manually confirms E1 (and thus evicts it out of the AEC),
+ * it is expected that E2 begins and the scheduler's queue becomes empty again.
+ */
+TEST (priority_scheduler, no_vacancy)
+{
+	nano::test::system system;
+
+	nano::node_config config = system.default_config ();
+	// A single election fills the AEC, and without reserved slots a bucket can only start one while there is vacancy
+	config.active_elections->size = 1;
+	config.priority_scheduler->reserved_elections = 0;
+	config.backlog_scan->enable = false;
+	auto & node = *system.add_node (config);
+
+	nano::state_block_builder builder{};
+	nano::keypair key{};
+
+	// Activating accounts depends on confirmed dependencies. First, prepare 2 accounts
+	auto send = builder.make_block ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.link (key.pub)
+				.balance (nano::dev::constants.genesis_amount - nano::Knano_ratio)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (nano::dev::genesis->hash ()))
+				.build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (send));
+	node.cementing_set.add (send->hash ());
+
+	auto receive = builder.make_block ()
+				   .account (key.pub)
+				   .previous (0)
+				   .representative (key.pub)
+				   .link (send->hash ())
+				   .balance (nano::Knano_ratio)
+				   .sign (key.prv, key.pub)
+				   .work (*system.work.generate (key.pub))
+				   .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (receive));
+	node.cementing_set.add (receive->hash ());
+
+	ASSERT_TIMELY (5s, nano::test::confirmed (node, { send, receive }));
+
+	// Second, process two eligible transactions
+	auto block1 = builder.make_block ()
+				  .account (nano::dev::genesis_key.pub)
+				  .previous (send->hash ())
+				  .representative (nano::dev::genesis_key.pub)
+				  .link (nano::dev::genesis_key.pub)
+				  .balance (nano::dev::constants.genesis_amount - 2 * nano::Knano_ratio)
+				  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				  .work (*system.work.generate (send->hash ()))
+				  .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (block1));
+
+	// There is vacancy so it should be inserted
+	node.scheduler.priority.activate (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
+	std::shared_ptr<nano::election> election{};
+	ASSERT_TIMELY (5s, (election = node.active.election (block1->qualified_root ())) != nullptr);
+	ASSERT_TIMELY_EQ (5s, node.scheduler.priority.size (), 0);
+
+	auto block2 = builder.make_block ()
+				  .account (key.pub)
+				  .previous (receive->hash ())
+				  .representative (key.pub)
+				  .link (key.pub)
+				  .balance (0)
+				  .sign (key.prv, key.pub)
+				  .work (*system.work.generate (receive->hash ()))
+				  .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (block2));
+
+	// There is no vacancy so it should stay queued
+	node.scheduler.priority.activate (node.ledger.tx_begin_read (), key.pub);
+	ASSERT_TIMELY_EQ (5s, node.scheduler.priority.size (), 1);
+	ASSERT_ALWAYS_EQ (500ms, node.scheduler.priority.size (), 1);
+	ASSERT_EQ (node.active.election (block2->qualified_root ()), nullptr);
+
+	// Election confirmed, next in queue should begin
+	election->force_confirm ();
+	ASSERT_TIMELY (5s, node.active.election (block2->qualified_root ()) != nullptr);
 	ASSERT_TRUE (node.scheduler.priority.empty ());
 }
