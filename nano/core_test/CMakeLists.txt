@@ -20,6 +20,7 @@ add_executable(
   bootstrap.cpp
   bootstrap_account_feedback.cpp
   bootstrap_account_sets.cpp
+  bootstrap_database_scan.cpp
   bootstrap_frontier_scan.cpp
   bootstrap_peer_pool.cpp
   bootstrap_verify.cpp

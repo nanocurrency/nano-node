@@ -577,7 +577,7 @@ TEST (bootstrap, database_scan_safe_queries)
 	// The `key` account is left entirely unconfirmed (no confirmation height)
 	nano::test::confirm (node.ledger, send1);
 
-	nano::bootstrap::database_scan_index db_scan{ node.ledger };
+	nano::bootstrap::database_scan_index db_scan{ config.bootstrap->database_scan, node.ledger };
 
 	// Sweep the ledger and collect one query per account
 	std::map<nano::account, nano::bootstrap::blocks_query> queries;

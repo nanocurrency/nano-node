@@ -55,7 +55,7 @@ nano::ledger_notifications & ledger_notifications_a, nano::block_processor & blo
 	topo_strat_impl{ std::make_unique<topo_strategy> (*this) },
 	topo_strat{ *topo_strat_impl },
 	accounts{ config.account_sets, stats },
-	database_scan{ ledger },
+	database_scan{ config.database_scan, ledger },
 	frontiers{ config.frontier_scan, stats },
 	throttle{ compute_throttle_size () },
 	peers{ config },

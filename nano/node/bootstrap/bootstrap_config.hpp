@@ -69,6 +69,17 @@ public:
 	std::chrono::milliseconds gap_ttl{ 10min }; // Evict a stuck gap after this long so a permanently-missing dependency cannot wedge the spearhead
 };
 
+class database_scan_config final
+{
+public:
+	nano::error deserialize (nano::tomlconfig & toml);
+	nano::error serialize (nano::tomlconfig & toml) const;
+
+public:
+	std::size_t batch_size{ 512 }; // Accounts read from each ledger table at a time
+	std::size_t pull_count{ 2 }; // Blocks asked for in each pull, the block it starts from included
+};
+
 class bootstrap_config final
 {
 public:
@@ -106,5 +117,6 @@ public:
 	account_sets_config account_sets;
 	frontier_scan_config frontier_scan;
 	topo_scan_config topo_scan;
+	database_scan_config database_scan;
 };
 }
