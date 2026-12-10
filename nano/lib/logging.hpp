@@ -154,6 +154,9 @@ public:
 	template <class... Args>
 	void critical (nano::log::site site, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
+	// Whether a line at `level` written here would go out now, for code only worth running when it does; a true answer counts as that line
+	bool due (nano::log::site site, nano::log::level level);
+
 private:
 	friend class logger;
 

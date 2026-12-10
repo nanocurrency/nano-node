@@ -351,6 +351,12 @@ nano::paced_logger::paced_logger (nano::logger & owner_a, nano::log::pace_mode m
 {
 }
 
+bool nano::paced_logger::due (nano::log::site site, nano::log::level level)
+{
+	auto const & spd_logger = owner.get_logger (site.type);
+	return owner.admit_paced (spd_logger, *this, level, site);
+}
+
 /*
  * logging config presets
  */

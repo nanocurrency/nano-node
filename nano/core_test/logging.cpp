@@ -212,3 +212,57 @@ TEST (log_site, identity)
 	};
 	ASSERT_EQ (place (), place ());
 }
+
+/*
+ * A paced handle lets the first line out for a place and its keys and holds the place back until the period has passed, while other keys go out.
+ * A paced line goes out every time from a logger more verbose than its level, and a line below the logger's level never goes out.
+ */
+TEST (log_site, due_holds_back)
+{
+	// Log nowhere for the length of the test, the test type at info and the generic type at debug, and go back to the test defaults after
+	auto config = nano::log_config::tests_default ();
+	config.console.enable = false;
+	config.levels[{ nano::log::type::test, nano::log::detail::all }] = nano::log::level::info;
+	config.levels[{ nano::log::type::generic, nano::log::detail::all }] = nano::log::level::debug;
+	nano::logger::initialize_for_tests (config);
+	struct restore_logging
+	{
+		~restore_logging ()
+		{
+			nano::logger::initialize_for_tests (nano::log_config::tests_default ());
+		}
+	} restore;
+
+	nano::logger logger;
+	auto const paced = [&logger] (int key) {
+		return logger.paced (1h, key).due (nano::log::type::test, nano::log::level::warn);
+	};
+	auto const throttled = [&logger] (int key) {
+		return logger.throttled (1h, key).due (nano::log::type::test, nano::log::level::info);
+	};
+
+	// A warning paced at info: the first line goes out, a repeat is held back, another key goes out
+	ASSERT_TRUE (paced (/* key */ 1));
+	ASSERT_FALSE (paced (/* key */ 1));
+	ASSERT_TRUE (paced (/* key */ 2));
+
+	// An info line throttled at info behaves the same
+	ASSERT_TRUE (throttled (/* key */ 1));
+	ASSERT_FALSE (throttled (/* key */ 1));
+	ASSERT_TRUE (throttled (/* key */ 2));
+
+	// A paced info line from a logger at debug goes out every time, a throttled one does not
+	auto const verbose_paced = [&logger] () {
+		return logger.paced (1h).due (nano::log::type::generic, nano::log::level::info);
+	};
+	auto const verbose_throttled = [&logger] () {
+		return logger.throttled (1h).due (nano::log::type::generic, nano::log::level::info);
+	};
+	ASSERT_TRUE (verbose_paced ());
+	ASSERT_TRUE (verbose_paced ());
+	ASSERT_TRUE (verbose_throttled ());
+	ASSERT_FALSE (verbose_throttled ());
+
+	// A debug line from a logger at info never goes out
+	ASSERT_FALSE (logger.throttled (1h).due (nano::log::type::test, nano::log::level::debug));
+}
