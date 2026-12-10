@@ -8,6 +8,8 @@
 #include <nano/lib/object_stream.hpp>
 #include <nano/lib/object_stream_adapters.hpp>
 
+#include <array>
+#include <atomic>
 #include <chrono>
 #include <concepts>
 #include <cstdint>
@@ -176,6 +178,10 @@ public:
 	static void initialize_dummy (); // TODO: This is less than ideal, provide `nano::dummy_logger ()` instead
 	static void flush ();
 
+	// Conversions between the node's log levels and spdlog's
+	static spdlog::level::level_enum to_spdlog_level (nano::log::level);
+	static nano::log::level from_spdlog_level (spdlog::level::level_enum);
+
 private:
 	static bool global_initialized;
 	static nano::log_config global_config;
@@ -230,8 +236,12 @@ private:
 private:
 	const std::string identifier;
 
+	// Loggers made so far, one for each type and detail in use
 	std::map<nano::log::logger_id, std::shared_ptr<spdlog::logger>> spd_loggers;
 	std::shared_mutex mutex;
+
+	// Logger of each type once it is made, so that later lookups take no lock
+	std::array<std::atomic<spdlog::logger *>, magic_enum::customize::enum_range<nano::log::type>::max + 1> spd_loggers_by_type{};
 
 	// Paced messages currently held back
 	std::unique_ptr<nano::log_pacing> pacing;
@@ -250,9 +260,6 @@ private:
 	// Hash of the keys a message is paced under, in order
 	template <class... Keys>
 	static uint64_t hash_keys (Keys const &... keys);
-
-	static spdlog::level::level_enum to_spdlog_level (nano::log::level);
-	static nano::log::level from_spdlog_level (spdlog::level::level_enum);
 };
 
 /**

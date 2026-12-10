@@ -238,7 +238,19 @@ nano::logger::~logger ()
 
 spdlog::logger & nano::logger::get_logger (nano::log::type type, nano::log::detail detail)
 {
-	// This is a two-step process to avoid exclusively locking the mutex in the common case
+	// A whole type's logger, which every call but tracing asks for, is read without the lock once it is made
+	auto const whole_type = detail == nano::log::detail::all;
+	if (whole_type)
+	{
+		auto const index = static_cast<std::size_t> (type);
+		debug_assert (index < spd_loggers_by_type.size ());
+
+		if (auto * existing = spd_loggers_by_type[index].load (std::memory_order_acquire))
+		{
+			return *existing;
+		}
+	}
+	else
 	{
 		std::shared_lock lock{ mutex };
 
@@ -252,6 +264,10 @@ spdlog::logger & nano::logger::get_logger (nano::log::type type, nano::log::deta
 		std::unique_lock lock{ mutex };
 
 		auto [it, inserted] = spd_loggers.emplace (std::make_pair (type, detail), make_logger ({ type, detail }));
+		if (whole_type)
+		{
+			spd_loggers_by_type[static_cast<std::size_t> (type)].store (it->second.get (), std::memory_order_release);
+		}
 		return *it->second;
 	}
 }
