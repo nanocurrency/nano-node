@@ -108,6 +108,10 @@ private:
 
 nano::log_config load_log_config (nano::log_config fallback, std::filesystem::path const & data_path, std::vector<std::string> const & config_overrides = {});
 
+// Conversions between the node's log levels and spdlog's
+spdlog::level::level_enum to_spdlog_level (nano::log::level);
+nano::log::level from_spdlog_level (spdlog::level::level_enum);
+
 /**
  * Format string of a paced message, checked against its arguments and hashed while compiling.
  * The hash names the message, so lines differing only in their arguments share a pace
@@ -178,10 +182,6 @@ public:
 	static void initialize_dummy (); // TODO: This is less than ideal, provide `nano::dummy_logger ()` instead
 	static void flush ();
 
-	// Conversions between the node's log levels and spdlog's
-	static spdlog::level::level_enum to_spdlog_level (nano::log::level);
-	static nano::log::level from_spdlog_level (spdlog::level::level_enum);
-
 private:
 	static bool global_initialized;
 	static nano::log_config global_config;
@@ -210,11 +210,18 @@ public:
 	template <class... Args>
 	void critical (nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
-	// Logging calls through the result let each message out at most once per period for each combination of keys, every line while the logger runs more verbose than the message, as in `logger.paced (1h, peer).warn (...)`
+	/**
+	 * Returns a handle whose logging calls let each message out at most once per period for each combination of keys.
+	 * A logger at debug or trace logs every line of a message above its own level instead; info and above count as one level, so a logger at info still paces warnings.
+	 * Example: `logger.paced (1h, peer).warn (...)`
+	 */
 	template <class... Keys>
 	paced_logger paced (std::chrono::steady_clock::duration period, Keys const &... keys);
 
-	// Logging calls through the result let each message out at most once per period for each combination of keys at every level, as in `logger.throttled (15s).info (...)`
+	/**
+	 * Returns a handle whose logging calls let each message out at most once per period for each combination of keys, at every level the logger logs.
+	 * Example: `logger.throttled (15s).info (...)`
+	 */
 	template <class... Keys>
 	paced_logger throttled (std::chrono::steady_clock::duration period, Keys const &... keys);
 
@@ -314,14 +321,14 @@ void nano::paced_logger::log (nano::log::level level, nano::log::type type, pace
 	auto & spd_logger = owner.get_logger (type);
 	if (owner.admit_paced (spd_logger, *this, level, type, fmt.text_hash))
 	{
-		spd_logger.log (nano::logger::to_spdlog_level (level), fmt.format, std::forward<Args> (args)...);
+		spd_logger.log (nano::to_spdlog_level (level), fmt.format, std::forward<Args> (args)...);
 	}
 }
 
 template <class... Args>
 void nano::logger::log (nano::log::level level, nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args)
 {
-	get_logger (type).log (to_spdlog_level (level), fmt, std::forward<Args> (args)...);
+	get_logger (type).log (nano::to_spdlog_level (level), fmt, std::forward<Args> (args)...);
 }
 
 template <class... Args>

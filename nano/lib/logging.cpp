@@ -330,54 +330,6 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger 
 	return pacing->admit (id, pace.period, std::chrono::steady_clock::now ());
 }
 
-spdlog::level::level_enum nano::logger::to_spdlog_level (nano::log::level level)
-{
-	switch (level)
-	{
-		case nano::log::level::off:
-			return spdlog::level::off;
-		case nano::log::level::critical:
-			return spdlog::level::critical;
-		case nano::log::level::error:
-			return spdlog::level::err;
-		case nano::log::level::warn:
-			return spdlog::level::warn;
-		case nano::log::level::info:
-			return spdlog::level::info;
-		case nano::log::level::debug:
-			return spdlog::level::debug;
-		case nano::log::level::trace:
-			return spdlog::level::trace;
-	}
-	debug_assert (false, "Invalid log level");
-	return spdlog::level::off;
-}
-
-nano::log::level nano::logger::from_spdlog_level (spdlog::level::level_enum level)
-{
-	switch (level)
-	{
-		case spdlog::level::off:
-			return nano::log::level::off;
-		case spdlog::level::critical:
-			return nano::log::level::critical;
-		case spdlog::level::err:
-			return nano::log::level::error;
-		case spdlog::level::warn:
-			return nano::log::level::warn;
-		case spdlog::level::info:
-			return nano::log::level::info;
-		case spdlog::level::debug:
-			return nano::log::level::debug;
-		case spdlog::level::trace:
-			return nano::log::level::trace;
-		case spdlog::level::n_levels:
-			break;
-	}
-	debug_assert (false, "Invalid log level");
-	return nano::log::level::off;
-}
-
 // Declared as a friend of the logger only, so it is defined in its namespace
 namespace nano
 {
@@ -683,4 +635,56 @@ nano::log::logger_id nano::log::parse_logger_id (const std::string & logger_name
 		return { nano::log::parse_type (parts[0]), nano::log::parse_detail (parts[1]) };
 	}
 	throw std::invalid_argument ("Invalid logger name: " + logger_name);
+}
+
+/*
+ *
+ */
+
+spdlog::level::level_enum nano::to_spdlog_level (nano::log::level level)
+{
+	switch (level)
+	{
+		case nano::log::level::off:
+			return spdlog::level::off;
+		case nano::log::level::critical:
+			return spdlog::level::critical;
+		case nano::log::level::error:
+			return spdlog::level::err;
+		case nano::log::level::warn:
+			return spdlog::level::warn;
+		case nano::log::level::info:
+			return spdlog::level::info;
+		case nano::log::level::debug:
+			return spdlog::level::debug;
+		case nano::log::level::trace:
+			return spdlog::level::trace;
+	}
+	debug_assert (false, "Invalid log level");
+	return spdlog::level::off;
+}
+
+nano::log::level nano::from_spdlog_level (spdlog::level::level_enum level)
+{
+	switch (level)
+	{
+		case spdlog::level::off:
+			return nano::log::level::off;
+		case spdlog::level::critical:
+			return nano::log::level::critical;
+		case spdlog::level::err:
+			return nano::log::level::error;
+		case spdlog::level::warn:
+			return nano::log::level::warn;
+		case spdlog::level::info:
+			return nano::log::level::info;
+		case spdlog::level::debug:
+			return nano::log::level::debug;
+		case spdlog::level::trace:
+			return nano::log::level::trace;
+		case spdlog::level::n_levels:
+			break;
+	}
+	debug_assert (false, "Invalid log level");
+	return nano::log::level::off;
 }
