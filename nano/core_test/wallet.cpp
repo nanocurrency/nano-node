@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <future>
+
 using namespace std::chrono_literals;
 
 /*
@@ -1593,7 +1595,8 @@ TEST (wallet, restore_watched_seed_accounts)
 	// Restoring indexes 0..2 ends at the third account and continues allocation after it
 	auto restored = wallet->change_seed (seed, 2);
 	ASSERT_TRUE (restored);
-	EXPECT_EQ (nano::pub_key (third), restored.value ());
+	EXPECT_EQ (nano::pub_key (third), restored.value ().account);
+	EXPECT_EQ (3, restored.value ().count);
 	EXPECT_EQ (3, wallet->get_deterministic_index ());
 	EXPECT_FALSE (wallet->exists (nano::pub_key (nano::deterministic_key (seed, 3))));
 
@@ -1666,7 +1669,7 @@ TEST (wallet, precache_opened_deterministic_accounts)
 
 	// Each account joins the wallet after its open block is in the ledger
 	auto first = open (0);
-	ASSERT_EQ (first->account (), wallet->change_seed (seed).value ());
+	ASSERT_EQ (first->account (), wallet->change_seed (seed).value ().account);
 	auto second = open (1);
 	auto third = open (2);
 	ASSERT_EQ (second->account (), wallet->deterministic_insert (true).value ());
@@ -2149,4 +2152,94 @@ TEST (wallet, work_precache_config)
 	ASSERT_EQ (0, system.wallet (1)->get_work (delayed_key.pub).value ());
 	ASSERT_EQ (0, disabled.wallets.delayed_work->count (disabled_key.pub));
 	ASSERT_EQ (0, system.wallet (0)->get_work (disabled_key.pub).value ());
+}
+
+/*
+ * The initial password attempt tries the empty password on a wallet whose password is cleared: a wallet without
+ * a password of its own is unlocked by it, one that has a password stays locked
+ */
+TEST (wallet, enter_initial_password_after_lock)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+
+	// Locking clears the password, the attempt of the empty one unlocks the wallet again
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+	wallet->enter_initial_password ();
+	ASSERT_FALSE (wallet->is_locked ());
+
+	// With a password of its own the wallet stays locked
+	ASSERT_FALSE (wallet->rekey ("password"));
+	wallet->lock ();
+	wallet->enter_initial_password ();
+	ASSERT_TRUE (wallet->is_locked ());
+}
+
+/*
+ * Work generated for an account that has left the wallet in the meantime is dropped, the wallet does not take the account back
+ */
+TEST (wallet, work_cache_blocking_removed_account)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	auto wallet = system.wallet (0);
+	nano::keypair key;
+
+	// The account is gone from the wallet by the time work for it is generated and about to be stored
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	wallet->remove_account (key.pub);
+	wallet->work_cache_blocking (key.pub, node.ledger.latest_root (node.ledger.tx_begin_read (), key.pub));
+
+	// Nothing was stored for it
+	ASSERT_FALSE (wallet->exists (key.pub));
+	ASSERT_EQ (nano::error_common::account_not_found_wallet, wallet->get_work (key.pub).error ());
+}
+
+/*
+ * The check whether a wallet is unlocked with the empty password waits for no wallet writer: it reads the salt,
+ * derives the key and compares, and begins no write transaction for any of it
+ */
+TEST (wallet, unlocked_with_empty_password_during_write)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	auto wallet = system.wallet (0);
+
+	// A writer holds the wallet write transaction for as long as the check runs
+	auto write_txn = node.wallets_backend.tx_begin_write ();
+	auto check = std::async (std::launch::async, [wallet] () {
+		return wallet->unlocked_with_empty_password ();
+	});
+
+	// The check answers while the writer is still there
+	EXPECT_EQ (std::future_status::ready, check.wait_for (5s));
+	write_txn.commit ();
+	ASSERT_TRUE (check.get ());
+}
+
+/*
+ * Removing an account that the wallet does not hold changes nothing. Neither a second removal of an account
+ * nor the removal of one the wallet never held touches the accounts that are there
+ */
+TEST (wallet, remove_account_missing)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+	nano::keypair kept;
+	nano::keypair removed;
+	ASSERT_TRUE (wallet->insert_adhoc (kept.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (removed.prv, /* generate work */ false));
+
+	// The first removal takes the account out
+	wallet->remove_account (removed.pub);
+	ASSERT_FALSE (wallet->exists (removed.pub));
+
+	// Removing it again and removing an account the wallet never held leave the wallet as it is
+	wallet->remove_account (removed.pub);
+	nano::keypair unknown;
+	wallet->remove_account (unknown.pub);
+	ASSERT_FALSE (wallet->exists (removed.pub));
+	ASSERT_FALSE (wallet->exists (unknown.pub));
+	ASSERT_EQ (kept.prv, wallet->fetch_prv (kept.pub).value ());
 }

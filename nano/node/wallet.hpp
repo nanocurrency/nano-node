@@ -90,6 +90,8 @@ public:
 	bool attempt_password (nano::store::transaction const &, std::string const & password);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::store::transaction const &, std::string const & password) const;
+	// The same for a key already derived from the password and the wallet's salt
+	bool unlocked_with (nano::store::transaction const &, nano::raw_key const & password_key) const;
 	// Atomically clears the password, locking the wallet; serialized against rekey and attempt_password
 	void password_clear ();
 	nano::raw_key seed (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
@@ -123,7 +125,10 @@ public:
 	iterator begin (nano::store::transaction const &, nano::account const & key) const;
 	iterator begin (nano::store::transaction const &) const;
 	iterator end (nano::store::transaction const &) const;
+	// Derives the password key with the wallet's salt, read through the transaction
 	nano::raw_key derive_key (nano::store::transaction const &, std::string const & password) const;
+	// Derives the password key from a salt read earlier, so that the slow derivation needs no transaction
+	nano::raw_key derive_key (nano::uint256_union const & salt, std::string const & password) const;
 	void serialize_json (nano::store::transaction const &, std::string & json) const;
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
@@ -181,6 +186,7 @@ public:
 
 /**
  * A wallet is a set of account keys encrypted by a common encryption key
+ * It may be destroyed while it is still held. Its operations then leave the store alone and fail, with wallet_not_found where they return an error code, or read as empty
  */
 class wallet final : public std::enable_shared_from_this<wallet>
 {
@@ -192,6 +198,14 @@ public:
 		std::error_code error{};
 	};
 
+	// What changing the seed restored
+	struct change_seed_result
+	{
+		nano::public_key account; // Last account restored from the seed
+		uint32_t count; // Accounts restored from the seed, as counted by the transaction that restored them
+	};
+
+public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path);
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
 
@@ -219,7 +233,8 @@ public:
 
 	// Seed management
 	nano::result<nano::raw_key> get_seed () const;
-	nano::result<nano::public_key> change_seed (nano::raw_key const & seed, uint32_t count = 0);
+	// Replaces the seed and restores accounts 0..count from it, or up to the highest account in use when count is 0
+	nano::result<change_seed_result> change_seed (nano::raw_key const & seed, uint32_t count = 0);
 	// Inserts accounts up to the highest one with ledger activity, does nothing when the wallet is locked
 	void deterministic_restore ();
 	// Scans accounts from index, returns the highest index with ledger activity, if any
@@ -258,15 +273,13 @@ public:
 	void set_work (nano::public_key const & pub, uint64_t work);
 
 	// Receivable
+	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
 	bool search_receivable ();
 
 	// Import/export
 	bool import (std::string const & json, std::string const & password);
 	void serialize_json (std::string & json);
 	void write_backup (std::filesystem::path const & path);
-
-	// Status
-	bool live ();
 
 public:
 	std::function<void (bool, bool)> lock_observer;
@@ -288,8 +301,6 @@ private: // Internal implementation methods (accept transactions for batching sc
 	void work_ensure (nano::account const & account);
 	// Caches work for an account, discarding it if the root is no longer the account frontier
 	void work_update_impl (nano::store::write_transaction const &, nano::account const & account, nano::root const & root, uint64_t work);
-	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
-	bool search_receivable_impl (nano::store::transaction const &);
 	// Scans accounts from index, returns the highest index with ledger activity, if any
 	std::optional<uint32_t> deterministic_check_impl (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	// Inserts accounts until every index up to and including last exists, returns the last account inserted
@@ -301,6 +312,9 @@ private: // Internal implementation methods (accept transactions for batching sc
 
 private:
 	nano::locked<std::unordered_set<nano::account>> representatives;
+
+	// Set once the wallet is destroyed or a reload finds it gone. Changes only with the wallet write transaction and wallets::mutex both held, so an operation that holds either can rely on it and on the store staying usable
+	std::atomic<bool> closed{ false };
 
 public:
 	// Consecutive unused accounts scanned past the last used one before a seed scan gives up
@@ -388,7 +402,8 @@ public:
 	// Receivable
 	bool search_receivable (nano::wallet_id const &);
 	void search_receivable_all ();
-	void receive_confirmed (nano::block_hash const & hash, nano::account const & destination);
+	// Receives a cemented send into every local wallet that holds its destination
+	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
 
 	// Wallet actions queue
 	void do_wallet_actions ();
@@ -437,9 +452,12 @@ public:
 
 	nano::kdf kdf;
 
-	// Guards items, taken after a wallet write transaction and before a wallet read transaction
+	// Guards items and keeps a wallet from being destroyed under an operation reading it, taken after a wallet write transaction and before a wallet read transaction
 	mutable nano::mutex mutex;
+
+	// Guards actions, taken last: nothing is locked or begun while it is held
 	mutable nano::mutex action_mutex;
+
 	nano::condition_variable condition;
 	nano::condition_variable reps_condition;
 	nano::condition_variable receivable_condition;

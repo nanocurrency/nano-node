@@ -76,7 +76,8 @@ void wallets_backend_lmdb::entry_del (nano::store::write_transaction const & wal
 {
 	auto mdb_key = nano::store::lmdb::to_mdb_val (key);
 	auto status = mdb_del (environment.tx (wallet_txn), handle_for (handle), &mdb_key, nullptr);
-	release_assert (nano::store::lmdb::success (status), nano::store::lmdb::error_string (status));
+	// An entry that is already gone leaves nothing to delete
+	release_assert (nano::store::lmdb::success (status) || nano::store::lmdb::not_found (status), nano::store::lmdb::error_string (status));
 }
 
 bool wallets_backend_lmdb::entry_exists (nano::store::transaction const & wallet_txn, wallet_handle const & handle, nano::store::db_val const & key) const

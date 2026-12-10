@@ -1,0 +1,114 @@
+#include <nano/test_common/hooked_wallets_backend.hpp>
+
+nano::test::hooked_wallets_backend::hooked_wallets_backend (nano::wallet::wallets_backend & inner_a) :
+	inner{ inner_a }
+{
+}
+
+void nano::test::hooked_wallets_backend::notify () const
+{
+	if (before_read)
+	{
+		before_read ();
+	}
+}
+
+nano::store::read_transaction nano::test::hooked_wallets_backend::tx_begin_read () const
+{
+	return inner.tx_begin_read ();
+}
+
+nano::store::write_transaction nano::test::hooked_wallets_backend::tx_begin_write ()
+{
+	return inner.tx_begin_write ();
+}
+
+nano::wallet::wallet_handle nano::test::hooked_wallets_backend::wallet_open_or_create (nano::store::write_transaction const & txn, std::string const & wallet_id_hex)
+{
+	return inner.wallet_open_or_create (txn, wallet_id_hex);
+}
+
+void nano::test::hooked_wallets_backend::wallet_drop (nano::store::write_transaction const & txn, nano::wallet::wallet_handle & handle)
+{
+	inner.wallet_drop (txn, handle);
+}
+
+std::optional<nano::store::db_val> nano::test::hooked_wallets_backend::entry_get (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key) const
+{
+	notify ();
+	return inner.entry_get (txn, handle, key);
+}
+
+void nano::test::hooked_wallets_backend::entry_put (nano::store::write_transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key, nano::store::db_val const & value)
+{
+	inner.entry_put (txn, handle, key, value);
+}
+
+void nano::test::hooked_wallets_backend::entry_del (nano::store::write_transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key)
+{
+	inner.entry_del (txn, handle, key);
+}
+
+bool nano::test::hooked_wallets_backend::entry_exists (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key) const
+{
+	notify ();
+	return inner.entry_exists (txn, handle, key);
+}
+
+nano::store::iterator nano::test::hooked_wallets_backend::entries_begin (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle) const
+{
+	notify ();
+	return inner.entries_begin (txn, handle);
+}
+
+nano::store::iterator nano::test::hooked_wallets_backend::entries_begin (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key) const
+{
+	notify ();
+	return inner.entries_begin (txn, handle, key);
+}
+
+nano::store::iterator nano::test::hooked_wallets_backend::entries_end (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle) const
+{
+	notify ();
+	return inner.entries_end (txn, handle);
+}
+
+nano::store::iterator nano::test::hooked_wallets_backend::index_begin (nano::store::transaction const & txn) const
+{
+	return inner.index_begin (txn);
+}
+
+nano::store::iterator nano::test::hooked_wallets_backend::index_begin (nano::store::transaction const & txn, nano::store::db_val const & key) const
+{
+	return inner.index_begin (txn, key);
+}
+
+nano::store::iterator nano::test::hooked_wallets_backend::index_end (nano::store::transaction const & txn) const
+{
+	return inner.index_end (txn);
+}
+
+std::optional<nano::store::db_val> nano::test::hooked_wallets_backend::send_action_id_get (nano::store::transaction const & txn, nano::store::db_val const & id) const
+{
+	return inner.send_action_id_get (txn, id);
+}
+
+bool nano::test::hooked_wallets_backend::send_action_id_put (nano::store::write_transaction const & txn, nano::store::db_val const & id, nano::store::db_val const & value)
+{
+	return inner.send_action_id_put (txn, id, value);
+}
+
+void nano::test::hooked_wallets_backend::send_action_ids_clear (nano::store::write_transaction const & txn)
+{
+	inner.send_action_ids_clear (txn);
+}
+
+std::filesystem::path nano::test::hooked_wallets_backend::database_path () const
+{
+	return inner.database_path ();
+}
+
+void nano::test::hooked_wallets_backend::backup (nano::logger & logger) const
+{
+	inner.backup (logger);
+}
