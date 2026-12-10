@@ -306,7 +306,7 @@ nano::log::level nano::logger::find_level (nano::log::logger_id logger_id) const
 	return config.default_level;
 }
 
-bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger const & pace, nano::log::level level, nano::log::type type, uint64_t text_hash)
+bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger const & pace, nano::log::level level, nano::log::site site)
 {
 	auto const threshold = from_spdlog_level (spd_logger.level ());
 
@@ -322,8 +322,8 @@ bool nano::logger::admit_paced (spdlog::logger const & spd_logger, paced_logger 
 		return true;
 	}
 
-	// A message is its format string, type and level, paced apart for each key
-	auto id = nano::mix64 (text_hash ^ static_cast<uint64_t> (type));
+	// A message is the site it is written at, its type and its level, paced apart for each key
+	auto id = nano::mix64 (site.id ^ static_cast<uint64_t> (site.type));
 	id = nano::mix64 (id ^ static_cast<uint64_t> (level));
 	id = nano::mix64 (id ^ pace.key);
 

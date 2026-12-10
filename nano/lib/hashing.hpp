@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <source_location>
 #include <string_view>
 
 namespace nano
@@ -32,5 +33,13 @@ constexpr uint64_t fnv1a (std::string_view text)
 		hash *= 0x100000001b3ULL;
 	}
 	return hash;
+}
+
+// Hash of a place in the source, from its file, line and column, which can be taken while compiling
+constexpr uint64_t location_hash (std::source_location const & location)
+{
+	auto const file = fnv1a (location.file_name ());
+	auto const position = (uint64_t{ location.line () } << 32) | location.column ();
+	return mix64 (file ^ mix64 (position));
 }
 }

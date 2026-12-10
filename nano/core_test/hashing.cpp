@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <set>
+#include <source_location>
 
 /*
  * The mix is the finalizer of splitmix64, pinned by reference values so that a change to it is a deliberate one.
@@ -100,4 +101,21 @@ TEST (hashing, fnv1a_reference)
 	ASSERT_EQ (0xcbf29ce484222325ULL, nano::fnv1a (""));
 	ASSERT_EQ (0xaf63dc4c8601ec8cULL, nano::fnv1a ("a"));
 	ASSERT_EQ (0x85944171f73967e8ULL, nano::fnv1a ("foobar"));
+}
+
+/*
+ * The location hash tells places in the source apart and gives one place the same hash every time, and it can be taken while compiling.
+ */
+TEST (hashing, location_hash)
+{
+	// Two places, hashed while compiling
+	constexpr auto first = nano::location_hash (std::source_location::current ());
+	constexpr auto second = nano::location_hash (std::source_location::current ());
+	ASSERT_NE (first, second);
+
+	// One place, hashed each time it is reached
+	auto const place = [] () {
+		return nano::location_hash (std::source_location::current ());
+	};
+	ASSERT_EQ (place (), place ());
 }

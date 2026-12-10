@@ -192,3 +192,23 @@ TEST (log_pace_mode, is_paced)
 	ASSERT_TRUE (nano::log::is_paced (nano::log::level::warn, nano::log::level::debug, all_levels));
 	ASSERT_TRUE (nano::log::is_paced (nano::log::level::info, nano::log::level::info, all_levels));
 }
+
+/*
+ * A paced message is named by the place its log type is written: two places differ even for the same type, and one place keeps its identity however often it runs.
+ */
+TEST (log_site, identity)
+{
+	// One log type written at two places
+	nano::log::site first{ nano::log::type::test };
+	nano::log::site second{ nano::log::type::test };
+	ASSERT_NE (first.id, second.id);
+	ASSERT_EQ (nano::log::type::test, first.type);
+	ASSERT_EQ (nano::log::type::test, second.type);
+
+	// One place reached twice
+	auto const place = [] () {
+		nano::log::site here{ nano::log::type::test };
+		return here.id;
+	};
+	ASSERT_EQ (place (), place ());
+}
