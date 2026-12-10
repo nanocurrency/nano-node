@@ -24,10 +24,10 @@ namespace
 struct test_context
 {
 	nano::stats stats;
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	nano::bootstrap::topo_scan scan;
 
-	explicit test_context (nano::topo_scan_config config_a = {}) :
+	explicit test_context (nano::bootstrap::topo_scan_config config_a = {}) :
 		stats{ nano::default_logger () },
 		config{ config_a },
 		scan{ config, stats }
@@ -59,7 +59,7 @@ std::size_t repair_head_count (nano::bootstrap::topo_scan const & scan)
 }
 
 // Independent restatement of the scaling contract, to assert the engine against (not the engine's own code)
-std::size_t expected_repair_heads (nano::topo_scan_config const & config, uint64_t height)
+std::size_t expected_repair_heads (nano::bootstrap::topo_scan_config const & config, uint64_t height)
 {
 	uint64_t const band = config.repair_band_height > 0 ? config.repair_band_height : 1;
 	uint64_t const want = (height + band - 1) / band; // ceil
@@ -94,7 +94,7 @@ TEST (bootstrap_topo_scan, construction_seeds_floor)
  */
 TEST (bootstrap_topo_scan, count_follows_contract)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.repair_band_height = 1'000'000;
 	config.min_repair_heads = 2;
 	config.max_repair_heads = 10;
@@ -123,7 +123,7 @@ TEST (bootstrap_topo_scan, count_follows_contract)
  */
 TEST (bootstrap_topo_scan, heads_scale_custom_config)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.repair_band_height = 100;
 	config.min_repair_heads = 1;
 	config.max_repair_heads = 8;
@@ -144,7 +144,7 @@ TEST (bootstrap_topo_scan, heads_scale_custom_config)
  */
 TEST (bootstrap_topo_scan, design_target_16_heads_at_250M)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.repair_band_height = 250'000'000 / 16; // 15'625'000
 	config.min_repair_heads = 2;
 	config.max_repair_heads = 16;
@@ -164,7 +164,7 @@ TEST (bootstrap_topo_scan, design_target_16_heads_at_250M)
  */
 TEST (bootstrap_topo_scan, heads_never_shrink)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.repair_band_height = 1'000'000;
 	config.min_repair_heads = 2;
 	config.max_repair_heads = 10;
@@ -183,7 +183,7 @@ TEST (bootstrap_topo_scan, heads_never_shrink)
  */
 TEST (bootstrap_topo_scan, reset_returns_to_floor)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.repair_band_height = 1'000'000;
 	config.min_repair_heads = 3;
 	config.max_repair_heads = 12;
@@ -200,7 +200,7 @@ TEST (bootstrap_topo_scan, reset_returns_to_floor)
  */
 TEST (bootstrap_topo_scan, grow_stat_tracks_head_count)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.repair_band_height = 1'000'000;
 	config.min_repair_heads = 2;
 	config.max_repair_heads = 10;
@@ -221,7 +221,7 @@ TEST (bootstrap_topo_scan, grow_stat_tracks_head_count)
  */
 TEST (bootstrap_topo_scan, orient_restarts_spearhead_round_at_monotonic_target)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 2;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -262,7 +262,7 @@ TEST (bootstrap_topo_scan, orient_restarts_spearhead_round_at_monotonic_target)
  */
 TEST (bootstrap_topo_scan, orient_does_not_move_spearhead_backwards)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	test_context ctx{ config };
 	auto & scan = ctx.scan;
@@ -283,7 +283,7 @@ TEST (bootstrap_topo_scan, orient_does_not_move_spearhead_backwards)
  */
 TEST (bootstrap_topo_scan, orient_reinitializes_repair_head_ranges)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.min_repair_heads = 2;
 	config.max_repair_heads = 2;
 	config.repair_consideration = 1;
@@ -332,7 +332,7 @@ TEST (bootstrap_topo_scan, orient_reinitializes_repair_head_ranges)
  */
 TEST (bootstrap_topo_scan, requests_protocol_max_and_trims_new_candidates)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	config.candidates = 2;
 	test_context ctx{ config };
@@ -374,7 +374,7 @@ TEST (bootstrap_topo_scan, requests_protocol_max_and_trims_new_candidates)
  */
 TEST (bootstrap_topo_scan, spearhead_advances_only_to_supported_boundary)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 3;
 	config.candidates = 4;
 	test_context ctx{ config };
@@ -420,7 +420,7 @@ TEST (bootstrap_topo_scan, spearhead_advances_only_to_supported_boundary)
  */
 TEST (bootstrap_topo_scan, progress_refires_without_cooldown)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -456,7 +456,7 @@ TEST (bootstrap_topo_scan, progress_refires_without_cooldown)
  */
 TEST (bootstrap_topo_scan, partial_round_topup_ignores_cooldown)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 3;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -486,7 +486,7 @@ TEST (bootstrap_topo_scan, partial_round_topup_ignores_cooldown)
  */
 TEST (bootstrap_topo_scan, cooldown_topup_keeps_round_progress)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 2;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -537,7 +537,7 @@ TEST (bootstrap_topo_scan, cooldown_topup_keeps_round_progress)
  */
 TEST (bootstrap_topo_scan, empty_response_resets_round_and_keeps_cooldown)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -576,7 +576,7 @@ TEST (bootstrap_topo_scan, empty_response_resets_round_and_keeps_cooldown)
  */
 TEST (bootstrap_topo_scan, cancel_last_sample_retries_without_cooldown)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 2;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -606,7 +606,7 @@ TEST (bootstrap_topo_scan, cancel_last_sample_retries_without_cooldown)
  */
 TEST (bootstrap_topo_scan, zero_peer_exhaustion_retries_without_restart)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 2;
 	config.cooldown = 10ms;
 	test_context ctx{ config };
@@ -663,7 +663,7 @@ TEST (bootstrap_topo_scan, zero_peer_exhaustion_retries_without_restart)
  */
 TEST (bootstrap_topo_scan, orient_same_cursor_discards_inflight_reservations)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	test_context ctx{ config };
 	auto & scan = ctx.scan;
@@ -698,7 +698,7 @@ TEST (bootstrap_topo_scan, orient_same_cursor_discards_inflight_reservations)
  */
 TEST (bootstrap_topo_scan, stale_fast_forward_preserves_inflight_round)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	test_context ctx{ config };
 	auto & scan = ctx.scan;
@@ -729,7 +729,7 @@ TEST (bootstrap_topo_scan, stale_fast_forward_preserves_inflight_round)
  */
 TEST (bootstrap_topo_scan, fast_forward_advances_and_discards_old_round)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 1;
 	test_context ctx{ config };
 	auto & scan = ctx.scan;
@@ -762,7 +762,7 @@ TEST (bootstrap_topo_scan, fast_forward_advances_and_discards_old_round)
  */
 TEST (bootstrap_topo_scan, duplicate_peer_dispatch_is_rejected)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.consideration_count = 2;
 	test_context ctx{ config };
 	auto & scan = ctx.scan;
@@ -810,7 +810,7 @@ TEST (bootstrap_topo_scan, duplicate_peer_dispatch_is_rejected)
  */
 TEST (bootstrap_topo_scan, repair_heads_start_on_expected_bands)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.min_repair_heads = 3;
 	config.max_repair_heads = 3;
 	config.repair_consideration = 1;
@@ -855,7 +855,7 @@ TEST (bootstrap_topo_scan, repair_heads_start_on_expected_bands)
  */
 TEST (bootstrap_topo_scan, broad_gate_confines_repair_to_trailing_head)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.min_repair_heads = 3;
 	config.max_repair_heads = 3;
 	config.repair_consideration = 1;
@@ -888,7 +888,7 @@ TEST (bootstrap_topo_scan, broad_gate_confines_repair_to_trailing_head)
 
 TEST (bootstrap_topo_skip_policy, engages_until_page_needs_fetching)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.redundant_skip_threshold = 10;
 	config.redundant_skip_history_size = 16;
 	nano::bootstrap::topo_skip_policy policy{ config };
@@ -921,7 +921,7 @@ TEST (bootstrap_topo_skip_policy, engages_until_page_needs_fetching)
 
 TEST (bootstrap_topo_skip_policy, resets_and_disables)
 {
-	nano::topo_scan_config config;
+	nano::bootstrap::topo_scan_config config;
 	config.redundant_skip_threshold = 3;
 	config.redundant_skip_history_size = 2;
 	nano::bootstrap::topo_skip_policy policy{ config };

@@ -11,7 +11,10 @@ using namespace std::chrono_literals;
 namespace nano
 {
 class tomlconfig;
+}
 
+namespace nano::bootstrap
+{
 class account_sets_config final
 {
 public:
@@ -79,7 +82,10 @@ public:
 	std::size_t batch_size{ 512 }; // Accounts read from each ledger table at a time
 	std::size_t pull_count{ 2 }; // Blocks asked for in each pull, the block it starts from included
 };
+}
 
+namespace nano
+{
 class bootstrap_config final
 {
 public:
@@ -114,9 +120,9 @@ public:
 	std::size_t block_processor_threshold{ 1000 }; // A strategy waits while its block processor queue holds this many blocks
 	unsigned optimistic_request_percentage{ 75 }; // Share of priorities requests starting from the account frontier rather than the confirmed frontier
 
-	account_sets_config account_sets;
-	frontier_scan_config frontier_scan;
-	topo_scan_config topo_scan;
-	database_scan_config database_scan;
+	nano::bootstrap::account_sets_config account_sets;
+	nano::bootstrap::frontier_scan_config frontier_scan;
+	nano::bootstrap::topo_scan_config topo_scan;
+	nano::bootstrap::database_scan_config database_scan;
 };
 }

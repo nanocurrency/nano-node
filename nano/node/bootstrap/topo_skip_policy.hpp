@@ -19,7 +19,7 @@ namespace nano::bootstrap
 class topo_skip_policy
 {
 public:
-	explicit topo_skip_policy (nano::topo_scan_config const &);
+	explicit topo_skip_policy (topo_scan_config const &);
 
 	// Observe one spearhead page. Returns true when the caller should attempt a fast-forward.
 	bool observe (bool needs_fetch);
@@ -33,7 +33,7 @@ private:
 	void add_history (bool needs_fetch);
 	std::size_t next_threshold () const;
 
-	nano::topo_scan_config const & config;
+	topo_scan_config const & config;
 
 	std::deque<bool> history;
 

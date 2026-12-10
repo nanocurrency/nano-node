@@ -26,7 +26,7 @@ nano::block_hash random_hash ()
 TEST (account_sets, construction)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 }
 
@@ -35,7 +35,7 @@ TEST (account_sets, empty_blocked)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	ASSERT_FALSE (sets.blocked (account));
 }
@@ -45,7 +45,7 @@ TEST (account_sets, block)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.priority_up (account);
 	sets.block (account, random_hash ());
@@ -57,7 +57,7 @@ TEST (account_sets, unblock)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	auto hash = random_hash ();
 	sets.priority_up (account);
@@ -72,7 +72,7 @@ TEST (account_sets, priority_base)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	ASSERT_EQ (0.0, sets.priority (account));
 }
@@ -82,7 +82,7 @@ TEST (account_sets, priority_blocked)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.block (account, random_hash ());
 	ASSERT_EQ (0.0, sets.priority (account));
@@ -93,7 +93,7 @@ TEST (account_sets, priority_unblock)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.priority_up (account);
 	ASSERT_EQ (sets.priority (account), nano::bootstrap::account_sets_index::priority_initial);
@@ -109,7 +109,7 @@ TEST (account_sets, priority_up_down)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.priority_up (account);
 	ASSERT_EQ (sets.priority (account), nano::bootstrap::account_sets_index::priority_initial);
@@ -122,7 +122,7 @@ TEST (account_sets, priority_down_empty)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.priority_down (account);
 	ASSERT_EQ (0.0, sets.priority (account));
@@ -133,7 +133,7 @@ TEST (account_sets, priority_down_saturate)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.priority_up (account);
 	ASSERT_EQ (sets.priority (account), nano::bootstrap::account_sets_index::priority_initial);
@@ -149,7 +149,7 @@ TEST (account_sets, priority_set)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	sets.priority_set (account, 10.0);
 	ASSERT_EQ (sets.priority (account), 10.0);
@@ -161,7 +161,7 @@ TEST (account_sets, saturate_priority)
 	nano::test::system system;
 
 	nano::account account{ 1 };
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 	for (int n = 0; n < 1000; ++n)
 	{
@@ -175,7 +175,7 @@ TEST (account_sets, decay_blocking)
 	using namespace std::chrono_literals;
 
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.blocking_decay = 1s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -253,7 +253,7 @@ TEST (account_sets, decay_blocking)
 TEST (account_sets, dependency_request_cooldown)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 1s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -290,7 +290,7 @@ TEST (account_sets, dependency_request_cooldown)
 TEST (account_sets, dependency_request_cooldown_limit)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 1s;
 	config.max_backoff = 3s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
@@ -328,7 +328,7 @@ TEST (account_sets, dependency_request_cooldown_limit)
 TEST (account_sets, dependency_request_no_cooldown)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 0ms;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -354,7 +354,7 @@ TEST (account_sets, dependency_request_no_cooldown)
 TEST (account_sets, next_blocking_due_order)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 1s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -410,7 +410,7 @@ TEST (account_sets, next_blocking_due_order)
 TEST (account_sets, dependency_request_shared)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 1s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -443,7 +443,7 @@ TEST (account_sets, dependency_request_shared)
 TEST (account_sets, dependency_update_and_sync)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
 	auto const any = [] (nano::block_hash const &) { return true; };
@@ -482,7 +482,7 @@ TEST (account_sets, dependency_update_and_sync)
 TEST (account_sets, dependency_request_late_waiter)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 1s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -516,7 +516,7 @@ TEST (account_sets, dependency_request_late_waiter)
 TEST (account_sets, dependency_update_late_waiter)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 1s;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
 
@@ -556,7 +556,7 @@ TEST (account_sets, dependency_update_late_waiter)
 TEST (account_sets, dependency_request_cooldown_max_below_base)
 {
 	nano::test::system system;
-	nano::account_sets_config config;
+	nano::bootstrap::account_sets_config config;
 	config.dependency_cooldown = 2s;
 	config.max_backoff = 0ms;
 	nano::bootstrap::account_sets_index sets{ config, system.stats };
