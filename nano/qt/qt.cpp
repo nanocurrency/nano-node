@@ -2550,7 +2550,7 @@ void nano_qt::block_creation::create_send ()
 				else
 				{
 					show_label_error (*status);
-					status->setText (key_result.error ().get_message ().c_str ());
+					status->setText (make_error_code (key_result.error ()).message ().c_str ());
 				}
 			}
 			else
@@ -2625,7 +2625,7 @@ void nano_qt::block_creation::create_receive ()
 						else
 						{
 							show_label_error (*status);
-							status->setText (key_result.error ().get_message ().c_str ());
+							status->setText (make_error_code (key_result.error ()).message ().c_str ());
 						}
 					}
 					else
@@ -2706,7 +2706,7 @@ void nano_qt::block_creation::create_change ()
 				else
 				{
 					show_label_error (*status);
-					status->setText (key_result.error ().get_message ().c_str ());
+					status->setText (make_error_code (key_result.error ()).message ().c_str ());
 				}
 			}
 			else
@@ -2785,7 +2785,7 @@ void nano_qt::block_creation::create_open ()
 							else
 							{
 								show_label_error (*status);
-								status->setText (key_result.error ().get_message ().c_str ());
+								status->setText (make_error_code (key_result.error ()).message ().c_str ());
 							}
 						}
 						else
