@@ -1818,25 +1818,26 @@ nano::public_key wallet::change_seed_impl (nano::store::write_transaction const 
 	return account;
 }
 
-void wallet::deterministic_restore ()
+auto wallet::deterministic_restore () -> result<void>
 {
 	{
 		auto transaction = wallets.tx_begin_write ();
 
 		if (closed)
 		{
-			return;
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto cipher = store.unlock (transaction);
 		if (!cipher)
 		{
-			return;
+			return nano::error_wallet::wallet_locked;
 		}
 		deterministic_restore_impl (transaction, cipher.value ());
 	}
 	// The accounts were inserted inside the transaction, a full refresh registers the representatives among them now that it has committed
 	wallets.refresh_reps ();
+	return {};
 }
 
 void wallet::deterministic_restore_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher)

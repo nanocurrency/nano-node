@@ -1347,7 +1347,7 @@ TEST (wallets, seed_inserts_register_representatives)
 
 	// Account 2 comes into use afterwards, restoring finds it in the ledger, inserts it and registers it the same way
 	fund (keys[2]);
-	wallet->deterministic_restore ();
+	ASSERT_TRUE (wallet->deterministic_restore ());
 	ASSERT_TRUE (wallet->exists (keys[2].pub));
 	ASSERT_EQ (1, wallet->reps ().count (keys[2].pub));
 	ASSERT_TRUE (wallets.reps ().exists (keys[2].pub));
@@ -1672,9 +1672,11 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_representative (added.pub).error ());
 
+	// So does restoring accounts from the seed
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_restore ().error ());
+
 	// Calls without a result return, the initial password one after a lock so that it has a password to attempt
 	wallet->work_cache_blocking (key.pub, nano::dev::genesis->hash ());
-	wallet->deterministic_restore ();
 	wallet->lock ();
 	wallet->enter_initial_password ();
 

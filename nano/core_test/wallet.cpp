@@ -1098,7 +1098,7 @@ TEST (wallet, deterministic_restore)
 	ASSERT_NE (nullptr, block);
 	ASSERT_TIMELY (5s, nano::test::exists (*system.nodes[0], { block }));
 	{
-		wallet->deterministic_restore ();
+		ASSERT_TRUE (wallet->deterministic_restore ());
 		ASSERT_EQ (index + 1, wallet->get_deterministic_index ());
 	}
 	ASSERT_TRUE (wallet->exists (pub));
@@ -1124,7 +1124,7 @@ TEST (wallet, deterministic_restore_next)
 	auto block (wallet->send_action (nano::dev::genesis_key.pub, pub, 100));
 	ASSERT_NE (nullptr, block);
 	ASSERT_TIMELY (5s, nano::test::exists (*system.nodes[0], { block }));
-	wallet->deterministic_restore ();
+	ASSERT_TRUE (wallet->deterministic_restore ());
 	ASSERT_EQ (2, wallet->get_deterministic_index ());
 	ASSERT_TRUE (wallet->exists (pub));
 
@@ -1134,7 +1134,7 @@ TEST (wallet, deterministic_restore_next)
 	ASSERT_EQ (prv, recovered.value ());
 
 	// A repeated restore finds nothing further and leaves the index unchanged
-	wallet->deterministic_restore ();
+	ASSERT_TRUE (wallet->deterministic_restore ());
 	ASSERT_EQ (2, wallet->get_deterministic_index ());
 }
 
@@ -2463,4 +2463,23 @@ TEST (wallet, search_receivable_locked)
 	// Locked, it does not
 	wallet->lock ();
 	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->search_receivable ().error ());
+}
+
+/*
+ * A locked wallet restores no accounts from its seed and names the lock as the reason
+ */
+TEST (wallet, deterministic_restore_locked)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+	auto const index = wallet->get_deterministic_index ();
+
+	// Unlocked, the restore runs, and finds no account in use to add
+	ASSERT_TRUE (wallet->deterministic_restore ());
+	ASSERT_EQ (index, wallet->get_deterministic_index ());
+
+	// Locked, it is refused
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->deterministic_restore ().error ());
+	ASSERT_EQ (index, wallet->get_deterministic_index ());
 }
