@@ -127,6 +127,13 @@ void nano::vote_rebroadcaster::stop ()
 
 bool nano::vote_rebroadcaster::push (std::shared_ptr<nano::vote> const & vote, nano::rep_tier tier)
 {
+	// Rebroadcasts go out as confirm_ack to any peer, and a peer that predates version 2 cannot read a later vote
+	if (vote->version != nano::vote_version::v1)
+	{
+		stats.inc (nano::stat::type::vote_rebroadcaster, nano::stat::detail::newer_version);
+		return false;
+	}
+
 	bool added = false;
 	{
 		std::lock_guard guard{ mutex };
@@ -406,14 +413,14 @@ nano::vote_rebroadcaster_index::result nano::vote_rebroadcaster_index::check_and
 		}
 	};
 
-	bool should_rebroadcast = std::any_of (vote->hashes.begin (), vote->hashes.end (), check_hash);
+	bool should_rebroadcast = std::any_of (vote->hashes.begin (), vote->hashes.end (), [&check_hash] (auto const & hash) { return check_hash (hash.hash); });
 	if (!should_rebroadcast)
 	{
 		return result::rebroadcast_unnecessary;
 	}
 
 	// Update the history with the new vote info
-	for (auto const & hash : vote->hashes)
+	for (auto const & [hash, root] : vote->hashes)
 	{
 		if (auto existing = history.get<tag_block_hash> ().find (hash); existing != history.get<tag_block_hash> ().end ())
 		{

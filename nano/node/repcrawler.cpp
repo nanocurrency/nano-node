@@ -415,8 +415,8 @@ bool nano::rep_crawler::process (std::shared_ptr<nano::vote> const & vote, std::
 	{
 		// TODO: This linear search could be slow, especially with large votes.
 		auto const target_hash = it->hash;
-		bool found = std::any_of (vote->hashes.begin (), vote->hashes.end (), [&target_hash] (nano::block_hash const & hash) {
-			return hash == target_hash;
+		bool found = std::any_of (vote->hashes.begin (), vote->hashes.end (), [&target_hash] (nano::qualified_hash const & hash) {
+			return hash.hash == target_hash;
 		});
 		if (found)
 		{

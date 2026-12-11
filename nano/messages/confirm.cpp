@@ -31,7 +31,7 @@ confirm_req::confirm_req (nano::network_constants const & constants, std::vector
 	debug_assert (!roots_hashes.empty ());
 	debug_assert (roots_hashes.size () <= max_hashes);
 
-	// Version 1 is the only one this node reads, and older nodes read its bits as the block type not_a_block
+	// Version 1 unless the header is set otherwise, the bits older nodes read as the block type not_a_block
 	header.vote_version_set (nano::vote_version::v1);
 
 	header.flag_set (include_non_final_flag, finality_a == nano::vote_finality::any);
@@ -184,8 +184,8 @@ confirm_ack::confirm_ack (nano::network_constants const & constants, std::shared
 {
 	debug_assert (vote->hashes.size () <= nano::vote::max_hashes);
 
-	// Older nodes read the bits of version 1 as the block type not_a_block
-	header.vote_version_set (nano::vote_version::v1);
+	// Older nodes read the bits of version 1 as the block type not_a_block, and never get a later version
+	header.vote_version_set (vote->version);
 	header.flag_set (rebroadcasted_flag, rebroadcasted_a);
 
 	if (vote->hashes.size () >= 16)

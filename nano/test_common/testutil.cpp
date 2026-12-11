@@ -202,14 +202,14 @@ bool nano::test::active (nano::node & node, std::vector<std::shared_ptr<nano::bl
 
 std::shared_ptr<nano::vote> nano::test::make_vote (nano::keypair key, std::vector<nano::block_hash> hashes, uint64_t timestamp, uint8_t duration)
 {
-	return std::make_shared<nano::vote> (key.pub, key.prv, timestamp, duration, hashes);
+	return std::make_shared<nano::vote> (key.pub, key.prv, timestamp, duration, unrooted (hashes));
 }
 
 std::shared_ptr<nano::vote> nano::test::make_vote (nano::keypair key, std::vector<std::shared_ptr<nano::block>> blocks, uint64_t timestamp, uint8_t duration)
 {
-	std::vector<nano::block_hash> hashes;
-	std::transform (blocks.begin (), blocks.end (), std::back_inserter (hashes), [] (auto & block) { return block->hash (); });
-	return make_vote (key, hashes, timestamp, duration);
+	std::vector<nano::qualified_hash> hashes;
+	std::transform (blocks.begin (), blocks.end (), std::back_inserter (hashes), [] (auto & block) { return nano::qualified_hash{ block->hash (), block->qualified_root () }; });
+	return std::make_shared<nano::vote> (key.pub, key.prv, timestamp, duration, hashes);
 }
 
 std::shared_ptr<nano::vote> nano::test::make_final_vote (nano::keypair key, std::vector<nano::block_hash> hashes)
@@ -220,6 +220,20 @@ std::shared_ptr<nano::vote> nano::test::make_final_vote (nano::keypair key, std:
 std::shared_ptr<nano::vote> nano::test::make_final_vote (nano::keypair key, std::vector<std::shared_ptr<nano::block>> blocks)
 {
 	return make_vote (key, blocks, nano::vote::timestamp_max, nano::vote::duration_max);
+}
+
+std::vector<nano::qualified_hash> nano::test::unrooted (std::vector<nano::block_hash> const & hashes)
+{
+	std::vector<nano::qualified_hash> result;
+	std::transform (hashes.begin (), hashes.end (), std::back_inserter (result), [] (auto const & hash) { return nano::qualified_hash{ hash }; });
+	return result;
+}
+
+std::vector<nano::block_hash> nano::test::hashes_of (nano::vote const & vote)
+{
+	std::vector<nano::block_hash> result;
+	std::transform (vote.hashes.begin (), vote.hashes.end (), std::back_inserter (result), [] (auto const & hash) { return hash.hash; });
+	return result;
 }
 
 std::vector<nano::block_hash> nano::test::blocks_to_hashes (std::vector<std::shared_ptr<nano::block>> blocks)

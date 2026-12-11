@@ -3,6 +3,7 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/timer.hpp>
 #include <nano/lib/uniquer.hpp>
+#include <nano/secure/common.hpp>
 #include <nano/secure/fwd.hpp>
 
 #include <boost/property_tree/ptree_fwd.hpp>
@@ -51,6 +52,8 @@ std::string_view to_string (vote_source);
 enum class vote_version : uint8_t
 {
 	v1 = 1, // Signs and carries plain block hashes
+	v2 = 2, // Signs and carries each block hash with the qualified root it sits at
+	// 32 stays unused: its byte is the space that ends version 1's digest prefix "vote ", so its digests could match version 1's
 };
 
 // The serialized body of a vote, with the version it reads in
@@ -62,7 +65,7 @@ struct vote_body_view final
 
 /**
  * A representative's signed statement for a batch of block hashes.
- * The signature covers hash (): a fixed prefix, the hashes and the packed timestamp, so the same content signed by two representatives shares a hash () and differs only in full_hash ().
+ * The signature covers hash (): a prefix naming the version, the hashes, from version 2 on each with its qualified root, and the packed timestamp, so the same content signed by two representatives shares a hash () and differs only in full_hash ().
  * The timestamp packs milliseconds since epoch into the upper 60 bits and the duration exponent into the low 4 bits; the all-ones value is reserved for final votes.
  * On the wire a vote is a body of account, signature, packed timestamp and hashes, which says neither how many hashes it holds nor which version it is.
  * A message carrying several votes frames each body with its hash count and version through serialize (); confirm_ack keeps both in its header and carries the bare body.
@@ -71,21 +74,17 @@ class vote final
 {
 public:
 	vote () = default;
-	// Deserialize a framed vote, sets error on failure
+	// Deserialize a framed vote, sets error on failure, which includes a version this node cannot read; the rest of the stream stays unread
 	vote (bool & error, nano::stream &);
-	// Deserialize a body of count hashes in the given version, sets error on failure; the rest of the stream stays unread
+	// Deserialize a body of count hashes in the given version, sets error on failure, which includes a version this node cannot read; the rest of the stream stays unread
 	vote (bool & error, nano::stream &, uint8_t count, nano::vote_version);
-	// Sign the hashes with the representative's key; the timestamp is packed with the duration exponent and the hashes must fit max_hashes
-	vote (nano::account const &, nano::raw_key const &, nano::millis_t timestamp, uint8_t duration, std::vector<nano::block_hash> const & hashes);
+	// Sign the hashes with the representative's key in the given version, which from version 2 on signs their roots too and in version 1 leaves them zero; the timestamp is packed with the duration exponent and the hashes must fit max_hashes
+	vote (nano::account const &, nano::raw_key const &, nano::millis_t timestamp, uint8_t duration, std::vector<nano::qualified_hash> const & hashes, nano::vote_version = nano::vote_version::v1);
 
 	// Serialize framed: the hash count, the version, then the body
 	void serialize (nano::stream &) const;
-	// Deserialize a framed vote, returns true on error, which includes a version this node cannot read; the rest of the stream stays unread
-	bool deserialize (nano::stream &);
 	// Serialize the body alone: account, signature, packed timestamp, then the hashes
 	void serialize_body (nano::stream &) const;
-	// Deserialize a body of count hashes in the given version, returns true on error, which includes a version this node cannot read; the rest of the stream stays unread
-	bool deserialize_body (nano::stream &, uint8_t count, nano::vote_version);
 	// Bytes serialize () writes
 	std::size_t serialized_size () const;
 	// Bytes of a body holding count hashes in the given version
@@ -128,27 +127,49 @@ public:
 	// Most hashes one vote carries, the message header counts them in a single byte
 	static std::size_t constexpr max_hashes = 255;
 
+	// Highest version this node reads and signs
+	static nano::vote_version constexpr version_max = nano::vote_version::v2;
+	// Whether this node reads votes of the version
+	static bool readable (nano::vote_version);
+
 	// Split hashes into the votes they fit, keeping their order
-	static std::deque<std::vector<nano::block_hash>> batch_hashes (std::deque<nano::block_hash> const &);
+	static std::deque<std::vector<nano::qualified_hash>> batch_hashes (std::deque<nano::qualified_hash> const &);
 
 	// Whether a packed timestamp is the final vote marker
 	static bool is_final_timestamp (uint64_t timestamp);
 
+public:
+	nano::vote_version const version{ nano::vote_version::v1 }; // Version the vote is signed in, which decides its digest and its body on the wire
+
 public: // Payload
-	std::vector<nano::block_hash> hashes; // Block hashes the vote covers
+	std::vector<nano::qualified_hash> hashes; // Blocks the vote covers, each with the qualified root it sits at, which version 1 leaves zero
 	nano::account account{ 0 }; // Representative that cast the vote
 	nano::signature signature{ 0 }; // The account's signature over hash ()
 
 private: // Payload
-	uint64_t timestamp_m{ 0 }; // Timestamp packed with the duration exponent, read through timestamp () and duration_bits ()
+	uint64_t packed_timestamp{ 0 }; // Timestamp packed with the duration exponent, read through timestamp () and duration_bits ()
 
 private:
-	static std::size_t constexpr partial_size = sizeof (account) + sizeof (signature) + sizeof (timestamp_m); // Body size without the hashes
-	static std::string const hash_prefix; // Domain separator at the front of hash (), so a vote digest never collides with other signed material
+	static std::size_t constexpr partial_size = sizeof (account) + sizeof (signature) + sizeof (packed_timestamp); // Body size without the hashes
+	static std::string const hash_prefix; // Domain separator at the front of a version 1 hash (), so a vote digest never collides with other signed material
+
+	// The hash count and the version ahead of the body of a framed vote
+	struct frame
+	{
+		uint8_t count;
+		nano::vote_version version;
+	};
+
+	// Deserialize the body behind a frame read ahead of it, sets error on failure, which includes a stream that ended inside the frame
+	vote (bool & error, nano::stream &, std::optional<frame> const &);
 
 	// Combine a timestamp and a duration exponent into the packed form; rejects an exponent over duration_max and timestamp_max without it
-	static uint64_t packed_timestamp (uint64_t timestamp, uint8_t duration);
+	static uint64_t pack_timestamp (uint64_t timestamp, uint8_t duration);
 
+	// Read the frame ahead of a body, none if the stream ends inside it
+	static std::optional<frame> read_frame (nano::stream &);
+	// Read a body of count hashes in the vote's version, returns true on error, which includes a version this node cannot read; the rest of the stream stays unread
+	bool deserialize_body (nano::stream &, uint8_t count);
 	// Read the account, signature and timestamp ahead of the hashes, throws on a short stream
 	void read_fixed_part (nano::stream &);
 
