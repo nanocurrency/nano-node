@@ -392,27 +392,32 @@ auto wallet_store::fetch (nano::store::transaction const & transaction, nano::ac
 auto wallet_store::fetch (nano::store::transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub) const -> result<nano::raw_key>
 {
 	release_assert (cipher.issuer == this);
-	auto value = entry_get_raw (transaction, pub);
+	auto const held = entry_get (transaction, pub);
+	if (!held)
+	{
+		return held.error ();
+	}
+	auto const & entry = held.value ();
 
 	nano::raw_key prv;
-	switch (key_type (value))
+	switch (key_type (entry))
 	{
 		case key_type::watch:
 		{
-			return nano::error_wallet::account_not_found;
+			return nano::error_wallet::account_watch_only;
 		}
 		case key_type::deterministic:
 		{
 			// A seed entry holds the index its key is derived at
 			auto seed_l = seed_decrypt (transaction, cipher);
-			auto index = static_cast<uint32_t> (value.key.number () & static_cast<uint32_t> (-1));
+			auto index = static_cast<uint32_t> (entry.key.number () & static_cast<uint32_t> (-1));
 			prv = nano::deterministic_key (seed_l, index);
 			break;
 		}
 		case key_type::adhoc:
 		{
 			// An imported key is stored encrypted under the wallet key
-			prv = cipher.decrypt (value.key, pub.owords[0]);
+			prv = cipher.decrypt (entry.key, pub.owords[0]);
 			break;
 		}
 		default:

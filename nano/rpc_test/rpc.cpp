@@ -305,10 +305,10 @@ TEST (rpc, send_fail)
 	auto response (wait_response (system, rpc_ctx, request, 10s));
 	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), response.get<std::string> ("error"));
 
-	// A watched source has no key to sign with either, and the account keeps its head
+	// A watched source has no key to sign with, which is the reason given, and the account keeps its head
 	ASSERT_TRUE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 	auto watched = wait_response (system, rpc_ctx, request);
-	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), watched.get<std::string> ("error"));
+	ASSERT_EQ (std::error_code (nano::error_wallet::account_watch_only).message (), watched.get<std::string> ("error"));
 	ASSERT_EQ (nano::dev::genesis->hash (), node->latest (nano::dev::genesis_key.pub));
 }
 
@@ -8626,4 +8626,56 @@ TEST (rpc, work_get_watch_only)
 	auto response_absent = wait_response (system, rpc_ctx, request);
 	ASSERT_EQ ("Account not found in wallet", response_absent.get<std::string> ("error", ""));
 	ASSERT_EQ (0, response_absent.count ("work"));
+}
+
+/*
+ * sign and block_create answer that an account is watch-only when the wallet holds it without a key to sign with
+ */
+TEST (rpc, sign_watch_only)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto const wallet_id = node->wallets.wallet_ids ().front ().to_string ();
+	nano::keypair watched;
+	ASSERT_TRUE (system.wallet (0)->insert_watch (watched.pub));
+
+	// A block of the watched account is not signed
+	nano::block_builder builder;
+	auto block = builder
+				 .state ()
+				 .account (watched.pub)
+				 .previous (0)
+				 .representative (watched.pub)
+				 .balance (1)
+				 .link (0)
+				 .sign (watched.prv, watched.pub)
+				 .work (0)
+				 .build ();
+	std::string json;
+	block->serialize_json (json);
+	boost::property_tree::ptree request_sign;
+	request_sign.put ("action", "sign");
+	request_sign.put ("wallet", wallet_id);
+	request_sign.put ("account", watched.pub.to_account ());
+	request_sign.put ("block", json);
+	auto response_sign = wait_response (system, rpc_ctx, request_sign);
+	ASSERT_EQ ("Account is watch-only", response_sign.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_sign.count ("signature"));
+	ASSERT_EQ (0, response_sign.count ("block"));
+
+	// And none is created for it
+	boost::property_tree::ptree request_create;
+	request_create.put ("action", "block_create");
+	request_create.put ("type", "state");
+	request_create.put ("wallet", wallet_id);
+	request_create.put ("account", watched.pub.to_account ());
+	request_create.put ("previous", nano::block_hash{ 0 }.to_string ());
+	request_create.put ("representative", watched.pub.to_account ());
+	request_create.put ("balance", "1");
+	request_create.put ("link", nano::block_hash{ 0 }.to_string ());
+	request_create.put ("work", nano::to_string_hex (uint64_t{ 1 }));
+	auto response_create = wait_response (system, rpc_ctx, request_create);
+	ASSERT_EQ ("Account is watch-only", response_create.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_create.count ("block"));
 }

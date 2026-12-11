@@ -136,7 +136,7 @@ public:
 	value entry_get_raw (nano::store::transaction const &, nano::account const & pub) const;
 	// Stores an entry as it is, for an account or a special slot
 	void entry_put_raw (nano::store::write_transaction const &, nano::account const & pub, value const & entry);
-	// Private key of the account, or the reason there is none: a locked wallet or an account it cannot sign for
+	// Private key of the account, or the reason there is none: a locked wallet, an account it only watches or does not hold, or key data that does not yield the account's key
 	result<nano::raw_key> fetch (nano::store::transaction const &, nano::account const & pub) const;
 	// The same for a wallet that was unlocked earlier
 	result<nano::raw_key> fetch (nano::store::transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub) const;
@@ -314,6 +314,7 @@ public:
 	std::unordered_set<nano::account> reps () const;
 
 	// Key retrieval
+	// Private key of the account, or the reason there is none: a locked wallet, an account it only watches or does not hold, or key data that does not yield the account's key
 	result<nano::raw_key> fetch_prv (nano::account const & pub) const;
 
 	// Block actions

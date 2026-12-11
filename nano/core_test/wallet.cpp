@@ -1629,10 +1629,11 @@ TEST (wallet, move_accounts_batch)
 	// A watch-only destination entry must also survive a rejected move
 	ASSERT_TRUE (destination->insert_watch (last.pub));
 
-	// An unavailable account in the middle of the batch rejects the whole move
-	for (auto const & unavailable : { missing.pub, watched.pub })
+	// An unavailable account in the middle of the batch rejects the whole move with the reason it is unavailable
+	std::vector<std::pair<nano::public_key, nano::error_wallet>> const unavailable_accounts{ { missing.pub, nano::error_wallet::account_not_found }, { watched.pub, nano::error_wallet::account_watch_only } };
+	for (auto const & [unavailable, reason] : unavailable_accounts)
 	{
-		EXPECT_EQ (destination->move_accounts (*source, { first.pub, unavailable, last.pub }).error (), nano::error_wallet::account_not_found);
+		EXPECT_EQ (destination->move_accounts (*source, { first.pub, unavailable, last.pub }).error (), reason);
 		EXPECT_TRUE (source->exists (first.pub));
 		EXPECT_TRUE (source->exists (last.pub));
 		EXPECT_TRUE (source->exists (watched.pub));
@@ -1758,7 +1759,7 @@ TEST (wallet_store, deterministic_restore_existing_entries)
 	wallet.entry_put_raw (transaction, pub[1], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
 	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value ((uint64_t{ 1 } << 32) | 7, 9));
 	wallet.entry_put_raw (transaction, pub[3], nano::wallet::wallet_value (uint64_t{ 2 } << 32, 9));
-	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[0]).error (), nano::error_wallet::account_not_found);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[0]).error (), nano::error_wallet::account_watch_only);
 	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[1]).error (), nano::error_wallet::bad_private_key);
 	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[2]).error (), nano::error_wallet::bad_private_key);
 	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[3]).error (), nano::error_wallet::bad_private_key);
@@ -1997,8 +1998,8 @@ TEST (wallet, insert_watch_accounts)
 	// Unlocked, the same batch adds both accounts without a key
 	ASSERT_TRUE (wallet->enter_password ("password"));
 	ASSERT_TRUE (wallet->insert_watch_accounts ({ first.pub, last.pub }));
-	ASSERT_EQ (wallet->fetch_prv (first.pub).error (), nano::error_wallet::account_not_found);
-	ASSERT_EQ (wallet->fetch_prv (last.pub).error (), nano::error_wallet::account_not_found);
+	ASSERT_EQ (wallet->fetch_prv (first.pub).error (), nano::error_wallet::account_watch_only);
+	ASSERT_EQ (wallet->fetch_prv (last.pub).error (), nano::error_wallet::account_watch_only);
 	ASSERT_TRUE (wallet->exists (first.pub));
 	ASSERT_TRUE (wallet->exists (last.pub));
 }
@@ -2412,4 +2413,38 @@ TEST (wallet_store, work_get)
 
 	// A special entry is no account
 	ASSERT_EQ (nano::error_wallet::account_not_found, wallet.work_get (transaction, nano::wallet::wallet_store::salt_special).error ());
+}
+
+/*
+ * Fetching a key gives the reason an account has none. An account the wallet only watches is reported as
+ * watch-only, one it does not hold and each of its own special entries as not found
+ */
+TEST (wallet_store, fetch_unavailable)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+
+	// The wallet holds a key for one account and watches another
+	nano::keypair imported;
+	nano::keypair watched;
+	nano::keypair absent;
+	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
+	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
+	ASSERT_EQ (imported.prv, wallet.fetch (transaction, imported.pub).value ());
+
+	// The watched account has no key
+	ASSERT_EQ (nano::error_wallet::account_watch_only, wallet.fetch (transaction, watched.pub).error ());
+	ASSERT_EQ (nano::error_wallet::account_watch_only, wallet.fetch (transaction, cipher, watched.pub).error ());
+
+	// An account the wallet does not hold is not found
+	ASSERT_EQ (nano::error_wallet::account_not_found, wallet.fetch (transaction, absent.pub).error ());
+
+	// A special entry is no account, whatever it stores
+	for (uint64_t special = 0; special < nano::wallet::wallet_store::special_count; ++special)
+	{
+		ASSERT_EQ (nano::error_wallet::account_not_found, wallet.fetch (transaction, nano::account{ special }).error ()) << special;
+	}
 }
