@@ -912,7 +912,8 @@ auto wallet::enter_password_impl (nano::store::transaction const & transaction, 
 		auto this_l = shared_from_this ();
 		wallets.queue_wallet_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
 			// Wallets must survive node lifetime
-			this_l->search_receivable ();
+			// The search is refused if the wallet is locked again by then
+			std::ignore = this_l->search_receivable ();
 		});
 	}
 	else
@@ -1618,7 +1619,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 	});
 }
 
-bool wallet::search_receivable ()
+auto wallet::search_receivable () -> result<void>
 {
 	// Snapshot what to search, so that the ledger walk below holds no wallet transaction
 	nano::account representative;
@@ -1628,7 +1629,7 @@ bool wallet::search_receivable ()
 
 		if (closed)
 		{
-			return true;
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto transaction = wallets.tx_begin_read ();
@@ -1636,7 +1637,7 @@ bool wallet::search_receivable ()
 		if (!store.valid_password (transaction))
 		{
 			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet is locked. Blocks won't be auto-received until the wallet is unlocked");
-			return true;
+			return nano::error_wallet::wallet_locked;
 		}
 
 		representative = store.representative (transaction);
@@ -1694,7 +1695,7 @@ bool wallet::search_receivable ()
 
 	logger.debug (nano::log::type::wallet, "Receivable block search phase complete");
 
-	return false;
+	return {};
 }
 
 std::optional<uint32_t> wallet::deterministic_check (uint32_t index)
@@ -2339,14 +2340,14 @@ std::shared_ptr<wallet> wallets::create_from_json (nano::wallet_id const & id, s
 	return nullptr;
 }
 
-bool wallets::search_receivable (nano::wallet_id const & wallet_a)
+auto wallets::search_receivable (nano::wallet_id const & id) -> result<void>
 {
-	auto result (false);
-	if (auto wallet = open (wallet_a); wallet != nullptr)
+	auto const wallet = open (id);
+	if (wallet == nullptr)
 	{
-		result = wallet->search_receivable ();
+		return nano::error_wallet::wallet_not_found;
 	}
-	return result;
+	return wallet->search_receivable ();
 }
 
 void wallets::search_receivable_all ()
@@ -2354,7 +2355,8 @@ void wallets::search_receivable_all ()
 	auto wallets_l = all_wallets ();
 	for (auto const & [id, wallet] : wallets_l)
 	{
-		wallet->search_receivable ();
+		// A locked wallet is left out, it searches when it is unlocked
+		std::ignore = wallet->search_receivable ();
 	}
 }
 

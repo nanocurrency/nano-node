@@ -276,7 +276,7 @@ TEST (wallets, search_receivable)
 		}
 		else
 		{
-			node.wallets.search_receivable (wallet_id);
+			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
 		}
 		std::shared_ptr<nano::election> election;
 		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
@@ -300,7 +300,7 @@ TEST (wallets, search_receivable)
 		}
 		else
 		{
-			node.wallets.search_receivable (wallet_id);
+			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
 		}
 		ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
 		auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
@@ -1598,12 +1598,15 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_EQ (0, wallet->get_deterministic_index ());
 	EXPECT_TRUE (wallet->get_representative ().is_zero ());
 	EXPECT_FALSE (wallet->deterministic_check (/* index */ 0).has_value ());
-	EXPECT_TRUE (wallet->search_receivable ());
 
 	// Reads that return an error code name the reason
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_seed ().error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->fetch_prv (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
+
+	// The receivable search is refused for the same reason, asked of the wallet and asked for by its id
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->search_receivable ().error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.search_receivable (id).error ());
 
 	// Exports produce nothing
 	std::string json;
@@ -1864,7 +1867,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.fetch_prv (key.pub); },
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.get_work (key.pub); },
 		[] (nano::wallet::wallet & wallet) { wallet.deterministic_check (/* index */ 0); },
-		[] (nano::wallet::wallet & wallet) { wallet.search_receivable (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.search_receivable (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
 		[unknown] (nano::wallet::wallet & wallet) { wallet.send_action (unknown.pub, unknown.pub, 1, /* work */ 0, /* generate work */ false); },

@@ -343,8 +343,8 @@ public:
 	[[nodiscard]] result<void> set_work (nano::public_key const & pub, uint64_t work);
 
 	// Receivable
-	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
-	bool search_receivable ();
+	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, which a locked wallet refuses
+	[[nodiscard]] result<void> search_receivable ();
 
 	// Import/export
 	// Takes over the entries of a wallet exported as JSON, which password has to unlock
@@ -438,6 +438,11 @@ public:
 class wallets final
 {
 public:
+	// Outcome of an operation on the wallets: its value, void when it has none, or the reason it failed
+	template <typename T>
+	using result = nano::wallet::wallet_result<T>;
+
+public:
 	wallets (
 	nano::node &,
 	nano::wallet::wallets_backend &,
@@ -473,7 +478,9 @@ public:
 	bool exists_any (nano::account const &, nano::account const &);
 
 	// Receivable
-	bool search_receivable (nano::wallet_id const &);
+	// Searches the wallet with the id for receivables, refusing an id no wallet has and a locked wallet
+	[[nodiscard]] result<void> search_receivable (nano::wallet_id const &);
+	// Searches every wallet that is unlocked
 	void search_receivable_all ();
 	// Receives a cemented send into every local wallet that holds its destination
 	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);

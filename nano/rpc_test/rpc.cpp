@@ -8679,3 +8679,25 @@ TEST (rpc, sign_watch_only)
 	ASSERT_EQ ("Account is watch-only", response_create.get<std::string> ("error", ""));
 	ASSERT_EQ (0, response_create.count ("block"));
 }
+
+/*
+ * search_receivable answers whether the search started, which it does not for a locked wallet
+ */
+TEST (rpc, search_receivable_started)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	boost::property_tree::ptree request;
+	request.put ("action", "search_receivable");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// An unlocked wallet searches
+	ASSERT_TRUE (wait_response (system, rpc_ctx, request).get<bool> ("started"));
+
+	// A locked one does not
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+	ASSERT_FALSE (wait_response (system, rpc_ctx, request).get<bool> ("started"));
+}

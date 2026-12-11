@@ -1306,7 +1306,7 @@ TEST (wallet, search_receivable)
 
 	// Pending search should start an election
 	ASSERT_TRUE (node.active.empty ());
-	ASSERT_FALSE (wallet.search_receivable ());
+	ASSERT_TRUE (wallet.search_receivable ());
 	std::shared_ptr<nano::election> election;
 	ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
 
@@ -1323,7 +1323,7 @@ TEST (wallet, search_receivable)
 
 	// Pending search should create the receive block
 	ASSERT_EQ (2, node.ledger.block_count ());
-	ASSERT_FALSE (wallet.search_receivable ());
+	ASSERT_TRUE (wallet.search_receivable ());
 	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
 	auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
 	auto receive = node.block (receive_hash);
@@ -2447,4 +2447,20 @@ TEST (wallet_store, fetch_unavailable)
 	{
 		ASSERT_EQ (nano::error_wallet::account_not_found, wallet.fetch (transaction, nano::account{ special }).error ()) << special;
 	}
+}
+
+/*
+ * A locked wallet refuses to search for receivables and names the lock as the reason
+ */
+TEST (wallet, search_receivable_locked)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+
+	// Unlocked, the wallet searches
+	ASSERT_TRUE (wallet->search_receivable ());
+
+	// Locked, it does not
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->search_receivable ().error ());
 }

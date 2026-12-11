@@ -4053,8 +4053,8 @@ void nano::json_handler::search_receivable ()
 	auto wallet (wallet_impl ());
 	if (!ec)
 	{
-		auto error (wallet->search_receivable ());
-		response_l.put ("started", !error);
+		auto const searched = wallet->search_receivable ();
+		response_l.put ("started", searched.has_value ());
 	}
 	response_errors ();
 }
