@@ -1182,7 +1182,7 @@ TEST (configured_wallet, locked_wallet)
 	nano::wallet_config config;
 	auto opened = open_wallet_from_config_file (node, path, config);
 	ASSERT_FALSE (opened);
-	ASSERT_EQ (opened.error (), nano::error_common::wallet_locked);
+	ASSERT_EQ (opened.error (), nano::error_wallet::wallet_locked);
 	ASSERT_FALSE (std::filesystem::exists (nano::get_qtwallet_toml_config_path (path)));
 }
 
@@ -1599,9 +1599,9 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_TRUE (wallet->search_receivable ());
 
 	// Reads that return an error code name the reason
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->get_seed ().error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->fetch_prv (key.pub).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->get_work (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_seed ().error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->fetch_prv (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
 
 	// Exports produce nothing
 	std::string json;
@@ -1643,14 +1643,14 @@ TEST (wallets, destroyed_wallet_writes)
 
 	// Adding accounts reports the wallet as gone
 	nano::keypair added;
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }));
 	EXPECT_TRUE (wallet->insert_watch (added.pub));
 	nano::raw_key seed;
 	seed = 1;
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->change_seed (seed).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_seed (seed).error ());
 
 	// Password changes and an import fail
 	EXPECT_TRUE (wallet->enter_password (""));
@@ -1658,13 +1658,13 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_TRUE (wallet->import (json, ""));
 
 	// A move fails whichever side is gone and leaves the other wallet's account in place
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }));
-	EXPECT_EQ (nano::error_common::wallet_not_found, other->move_accounts (*wallet, { key.pub }));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, other->move_accounts (*wallet, { key.pub }));
 	EXPECT_TRUE (other->exists (other_key.pub));
 
 	// Removing the account it held and caching work for it report the wallet as gone
-	EXPECT_EQ (nano::wallet::wallet_error::wallet_not_found, wallet->remove_account (key.pub).error ());
-	EXPECT_EQ (nano::wallet::wallet_error::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->remove_account (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
 
 	// Calls without a result return, the initial password one after a lock so that it has a password to attempt
 	wallet->set_representative (added.pub);
@@ -1757,7 +1757,7 @@ TEST (wallets, destroyed_wallet_running_send)
 		// The send found the wallet gone and made no block
 		ASSERT_TIMELY (5s, sent.is_set ());
 		auto const [result] = sent.get ();
-		EXPECT_EQ (nano::error_common::wallet_not_found, result.error);
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, result.error);
 		EXPECT_TRUE (result.hash.is_zero ());
 		EXPECT_EQ (nullptr, result.block);
 		wallets.stop ();
@@ -1931,7 +1931,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	ASSERT_EQ (nullptr, wallets2.open (id));
 	EXPECT_TRUE (held->is_locked ());
 	EXPECT_TRUE (held->accounts ().empty ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, held->deterministic_insert (/* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->deterministic_insert (/* generate work */ false).error ());
 }
 
 /*
@@ -1996,7 +1996,7 @@ TEST (wallets, destroy_concurrent_operations)
 				}
 				else
 				{
-					EXPECT_EQ (nano::error_common::wallet_not_found, inserted.error ());
+					EXPECT_EQ (nano::error_wallet::wallet_not_found, inserted.error ());
 					++writes_gone;
 				}
 			}

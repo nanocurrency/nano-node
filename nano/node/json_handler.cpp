@@ -206,7 +206,7 @@ std::shared_ptr<nano::wallet::wallet> nano::json_handler::wallet_impl ()
 			}
 			else
 			{
-				ec = nano::error_common::wallet_not_found;
+				ec = nano::error_wallet::wallet_not_found;
 			}
 		}
 		else
@@ -224,7 +224,7 @@ bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::walle
 	{
 		if (wallet_a->is_locked ())
 		{
-			ec = nano::error_common::wallet_locked;
+			ec = nano::error_wallet::wallet_locked;
 			result = true;
 		}
 	}
@@ -242,7 +242,7 @@ bool nano::json_handler::wallet_account_impl (std::shared_ptr<nano::wallet::wall
 		}
 		else
 		{
-			ec = nano::error_common::account_not_found_wallet;
+			ec = nano::error_wallet::account_not_found;
 		}
 	}
 	return result;
@@ -789,7 +789,7 @@ void nano::json_handler::account_move ()
 					if (!rpc_l->ec)
 					{
 						auto const error = wallet->move_accounts (*source_wallet, accounts);
-						if (error == nano::error_common::wallet_locked)
+						if (error == nano::error_wallet::wallet_locked)
 						{
 							rpc_l->ec = error;
 						}
@@ -831,7 +831,7 @@ void nano::json_handler::account_remove ()
 				}
 				else
 				{
-					rpc_l->ec = to_error_code (removed.error ());
+					rpc_l->ec = removed.error ();
 				}
 			}
 		}
@@ -1693,7 +1693,7 @@ void nano::json_handler::block_create ()
 		}
 		else
 		{
-			ec = nano::error_common::wallet_not_found;
+			ec = nano::error_wallet::wallet_not_found;
 		}
 	}
 	auto key_text (request.get_optional<std::string> ("key"));
@@ -4831,7 +4831,7 @@ void nano::json_handler::wallet_change_seed ()
 					}
 					else
 					{
-						rpc_l->ec = nano::error_common::wallet_locked;
+						rpc_l->ec = nano::error_wallet::wallet_locked;
 					}
 				}
 			}
@@ -4874,7 +4874,7 @@ void nano::json_handler::wallet_create ()
 			}
 			else
 			{
-				rpc_l->ec = nano::error_common::wallet_lmdb_max_dbs;
+				rpc_l->ec = nano::error_wallet::wallet_lmdb_max_dbs;
 			}
 			if (!rpc_l->ec && seed)
 			{
@@ -4886,7 +4886,7 @@ void nano::json_handler::wallet_create ()
 				}
 				else
 				{
-					rpc_l->ec = nano::error_common::wallet_locked;
+					rpc_l->ec = nano::error_wallet::wallet_locked;
 				}
 			}
 		}
@@ -4907,7 +4907,7 @@ void nano::json_handler::wallet_destroy ()
 			}
 			else
 			{
-				rpc_l->ec = nano::error_common::wallet_not_found;
+				rpc_l->ec = nano::error_wallet::wallet_not_found;
 			}
 		}
 		else
@@ -5155,7 +5155,7 @@ void nano::json_handler::wallet_representative_set ()
 			bool update_existing_accounts (rpc_l->request.get<bool> ("update_existing_accounts", false));
 			if (update_existing_accounts && wallet->is_locked ())
 			{
-				rpc_l->ec = nano::error_common::wallet_locked;
+				rpc_l->ec = nano::error_wallet::wallet_locked;
 			}
 			else
 			{
@@ -5432,7 +5432,7 @@ void nano::json_handler::work_set ()
 			}
 			else
 			{
-				rpc_l->ec = to_error_code (cached.error ());
+				rpc_l->ec = cached.error ();
 			}
 		}
 		rpc_l->response_errors ();

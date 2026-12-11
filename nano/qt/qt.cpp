@@ -473,7 +473,7 @@ nano::error nano_qt::wallets_viewer::add_wallet (std::optional<nano::raw_key> co
 	if (created == nullptr)
 	{
 		// create has logged the cause
-		return nano::error (nano::error_common::wallet_create_failed);
+		return nano::error (nano::error_wallet::wallet_create_failed);
 	}
 	if (seed_a)
 	{
@@ -1691,7 +1691,7 @@ nano::error nano_qt::wallet::select_wallet (nano::wallet_id const & id)
 	auto wallet_l = node.wallets.open (id);
 	if (wallet_l == nullptr)
 	{
-		return nano::error (nano::error_common::wallet_not_found);
+		return nano::error (nano::error_wallet::wallet_not_found);
 	}
 	if (wallet_l == wallet_m)
 	{
