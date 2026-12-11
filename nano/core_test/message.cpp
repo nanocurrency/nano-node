@@ -1285,8 +1285,8 @@ TEST (message, vote_relay_req_serialization)
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::messages::message_type::vote_relay_req, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
-	// Id, flags, version, count, the requested blocks at 65 bytes each, count, the representatives
-	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + 1 + 7 * nano::qualified_hash::size + 1 + 3 * sizeof (nano::account), header.payload_length_bytes ());
+	// Version, id, flags, vote version, count, the requested blocks at 65 bytes each, count, the representatives
+	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1 + 1 + 7 * nano::qualified_hash::size + 1 + 3 * sizeof (nano::account), header.payload_length_bytes ());
 
 	nano::messages::vote_relay_req req2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -1373,8 +1373,8 @@ TEST (message, vote_relay_req_invalid)
 			nano::vectorstream stream (bytes);
 			req.serialize (stream);
 		}
-		// The shape byte follows the header, the id, the flags, the version, the count, the hash and the root
-		auto const shape = nano::messages::message_header::size + sizeof (uint64_t) + 1 + 1 + 1 + sizeof (nano::block_hash) + sizeof (nano::root);
+		// The shape byte follows the header, the version, the id, the flags, the vote version, the count, the hash and the root
+		auto const shape = nano::messages::message_header::size + 1 + sizeof (uint64_t) + 1 + 1 + 1 + sizeof (nano::block_hash) + sizeof (nano::root);
 		ASSERT_EQ (0, bytes[shape]);
 		bytes[shape] = 2;
 
@@ -1395,8 +1395,8 @@ TEST (message, vote_relay_ack_oversize)
 	ack.id = 1;
 	auto bytes = *ack.to_bytes ();
 
-	// The vote count follows the header, the id and the flags, and ends an ack without votes
-	auto const count_offset = nano::messages::message_header::size + sizeof (nano::messages::vote_relay_ack::id_t) + sizeof (uint8_t);
+	// The vote count follows the header, the version, the id and the flags, and ends an ack without votes
+	auto const count_offset = nano::messages::message_header::size + sizeof (nano::messages::vote_message_version) + sizeof (nano::messages::vote_relay_ack::id_t) + sizeof (uint8_t);
 	ASSERT_EQ (bytes.size (), count_offset + 1);
 	bytes[count_offset] = nano::narrow_cast<uint8_t> (nano::messages::vote_relay_ack::max_votes + 1);
 
@@ -1746,12 +1746,11 @@ TEST (message, vote_relay_ack_batch_votes_size)
 }
 
 /*
- * Votes that fill the payload as far as it goes stay in one ack, only the vote after them opens the next
- * Every framed vote adds an even number of bytes to the even number ahead of the votes, so the fullest ack ends one byte short of the odd limit
+ * Votes that fill the payload exactly stay in one ack, only the vote after them opens the next
  */
 TEST (message, vote_relay_ack_batch_votes_full)
 {
-	// 18 votes holding 1988 hashes fill the payload to one byte short of the limit: 10 bytes of id, flags and count, 106 per vote for its hash count, version, account, signature and timestamp, 32 per hash
+	// 18 votes holding 1988 hashes fill the payload exactly: 11 bytes of version, id, flags and count, 106 per vote for its hash count, version, account, signature and timestamp, 32 per hash
 	nano::keypair key;
 	std::deque<std::shared_ptr<nano::vote>> votes;
 	uint64_t next_hash{ 1 };
@@ -1765,14 +1764,14 @@ TEST (message, vote_relay_ack_batch_votes_full)
 		votes.push_back (nano::test::make_final_vote (key, hashes));
 	}
 
-	// The 18 votes alone serialize to one byte short of max_payload
+	// The 18 votes alone serialize to exactly max_payload
 	nano::messages::vote_relay_ack full{ nano::dev::network_params.network, 1, std::vector<std::shared_ptr<nano::vote>> (votes.begin (), votes.end ()) };
 	std::vector<uint8_t> bytes;
 	{
 		nano::vectorstream stream (bytes);
 		full.serialize (stream);
 	}
-	ASSERT_EQ (nano::messages::vote_relay_ack::max_payload - 1, bytes.size () - nano::messages::message_header::size);
+	ASSERT_EQ (nano::messages::vote_relay_ack::max_payload, bytes.size () - nano::messages::message_header::size);
 
 	// One more vote, as small as a vote gets
 	votes.push_back (nano::test::make_final_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ next_hash } }));
@@ -1886,14 +1885,14 @@ TEST (message, vote_req_serialization)
 		req.serialize (stream);
 	}
 
-	// Id, flags, version, count, the requested blocks at 65 bytes each
+	// Version, id, flags, vote version, count, the requested blocks at 65 bytes each
 	bool error = false;
 	nano::bufferstream stream2 (bytes.data (), bytes.size ());
 	nano::messages::message_header header (error, stream2);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::messages::message_type::vote_req, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
-	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + 1 + 7 * nano::qualified_hash::size, header.payload_length_bytes ());
+	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1 + 1 + 7 * nano::qualified_hash::size, header.payload_length_bytes ());
 
 	nano::messages::vote_req const req2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -1980,8 +1979,8 @@ TEST (message, vote_req_invalid)
 			nano::vectorstream stream (bytes);
 			req.serialize (stream);
 		}
-		// The shape byte follows the header, the id, the flags, the version, the count, the hash and the root
-		auto const shape = nano::messages::message_header::size + sizeof (uint64_t) + 1 + 1 + 1 + sizeof (nano::block_hash) + sizeof (nano::root);
+		// The shape byte follows the header, the version, the id, the flags, the vote version, the count, the hash and the root
+		auto const shape = nano::messages::message_header::size + 1 + sizeof (uint64_t) + 1 + 1 + 1 + sizeof (nano::block_hash) + sizeof (nano::root);
 		ASSERT_EQ (0, bytes[shape]);
 		bytes[shape] = 2;
 
@@ -1992,7 +1991,7 @@ TEST (message, vote_req_invalid)
 		nano::messages::vote_req req2 (error, stream2, header);
 		ASSERT_TRUE (error);
 	}
-	// A payload that ends inside the id, before the flags, the version and the count
+	// A payload that ends inside the id, before the flags, the vote version and the count
 	{
 		nano::messages::vote_req const req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
 
@@ -2001,7 +2000,7 @@ TEST (message, vote_req_invalid)
 			nano::vectorstream stream (bytes);
 			req.serialize (stream);
 		}
-		bytes.resize (nano::messages::message_header::size + sizeof (uint64_t) / 2);
+		bytes.resize (nano::messages::message_header::size + 1 + sizeof (uint64_t) / 2);
 
 		bool error = false;
 		nano::bufferstream stream2 (bytes.data (), bytes.size ());
@@ -2057,14 +2056,14 @@ TEST (message, vote_ack_serialization)
 		ack.serialize (stream);
 	}
 
-	// Id, flags, vote count, the votes in their frames
+	// Version, id, flags, vote count, the votes in their frames
 	bool error = false;
 	nano::bufferstream stream2 (bytes.data (), bytes.size ());
 	nano::messages::message_header header (error, stream2);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::messages::message_type::vote_ack, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
-	ASSERT_EQ (sizeof (uint64_t) + 1 + 1 + votes[0]->serialized_size () + votes[1]->serialized_size (), header.payload_length_bytes ());
+	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1 + votes[0]->serialized_size () + votes[1]->serialized_size (), header.payload_length_bytes ());
 
 	nano::messages::vote_ack const ack2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -2091,12 +2090,12 @@ TEST (message, vote_ack_without_votes)
 		ack.serialize (stream);
 	}
 
-	// Id, flags and a vote count of zero
+	// Version, id, flags and a vote count of zero
 	bool error = false;
 	nano::bufferstream stream2 (bytes.data (), bytes.size ());
 	nano::messages::message_header header (error, stream2);
 	ASSERT_FALSE (error);
-	ASSERT_EQ (sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
+	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
 	nano::messages::vote_ack const ack2 (error, stream2, header);
 	ASSERT_FALSE (error);
 	ASSERT_TRUE (nano::at_end (stream2));
@@ -2121,13 +2120,13 @@ TEST (message, vote_ack_refusal)
 		ack.serialize (stream);
 	}
 
-	// Id, flags and a vote count of zero
+	// Version, id, flags and a vote count of zero
 	bool error = false;
 	nano::bufferstream stream2 (bytes.data (), bytes.size ());
 	nano::messages::message_header header (error, stream2);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
-	ASSERT_EQ (sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
+	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
 
 	nano::messages::vote_ack const ack2 (error, stream2, header);
 	ASSERT_FALSE (error);
@@ -2187,7 +2186,7 @@ TEST (message, vote_ack_invalid)
 
 	// The whole ack reads, cut after the flags or inside the vote it does not
 	ASSERT_FALSE (fails (bytes.size ()));
-	ASSERT_TRUE (fails (nano::messages::message_header::size + sizeof (uint64_t) + 1));
+	ASSERT_TRUE (fails (nano::messages::message_header::size + 1 + sizeof (uint64_t) + 1));
 	ASSERT_TRUE (fails (bytes.size () - 10));
 }
 
@@ -2315,8 +2314,8 @@ TEST (message, vote_req_version)
 {
 	nano::messages::vote_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
 
-	// Version 1 by default, after the header, the id and the flags
-	auto const offset = nano::messages::message_header::size + sizeof (uint64_t) + 1;
+	// Version 1 by default, after the header, the message version, the id and the flags
+	auto const offset = nano::messages::message_header::size + 1 + sizeof (uint64_t) + 1;
 	ASSERT_EQ (nano::vote_version::v1, req.vote_version);
 	ASSERT_EQ (1, req.to_bytes ()->at (offset));
 
@@ -2358,8 +2357,8 @@ TEST (message, vote_relay_req_version)
 {
 	nano::messages::vote_relay_req req{ nano::dev::network_params.network, 1, { { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } } };
 
-	// Version 1 by default, after the header, the id and the flags
-	auto const offset = nano::messages::message_header::size + sizeof (uint64_t) + 1;
+	// Version 1 by default, after the header, the message version, the id and the flags
+	auto const offset = nano::messages::message_header::size + 1 + sizeof (uint64_t) + 1;
 	ASSERT_EQ (nano::vote_version::v1, req.vote_version);
 	ASSERT_EQ (1, req.to_bytes ()->at (offset));
 
@@ -2469,15 +2468,16 @@ TEST (message, vote_publish_serialization)
 	ASSERT_FALSE (message.rebroadcasted ());
 	auto const bytes = message.to_bytes ();
 
-	// The flags byte, then the vote exactly as it frames itself
+	// The version, the flags, then the vote exactly as it frames itself
 	std::vector<uint8_t> frame;
 	{
 		nano::vectorstream stream (frame);
 		vote->serialize (stream);
 	}
-	ASSERT_EQ (nano::messages::message_header::size + 1 + frame.size (), bytes->size ());
-	ASSERT_EQ (0, bytes->at (nano::messages::message_header::size));
-	ASSERT_TRUE (std::equal (frame.begin (), frame.end (), bytes->begin () + nano::messages::message_header::size + 1));
+	ASSERT_EQ (nano::messages::message_header::size + 2 + frame.size (), bytes->size ());
+	ASSERT_EQ (1, bytes->at (nano::messages::message_header::size));
+	ASSERT_EQ (0, bytes->at (nano::messages::message_header::size + 1));
+	ASSERT_TRUE (std::equal (frame.begin (), frame.end (), bytes->begin () + nano::messages::message_header::size + 2));
 
 	// The header declares the payload length and the message reads back with the same vote
 	bool error = false;
@@ -2485,7 +2485,7 @@ TEST (message, vote_publish_serialization)
 	nano::messages::message_header header (error, stream);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (nano::messages::message_type::vote_publish, header.type);
-	ASSERT_EQ (1 + frame.size (), header.payload_length_bytes ());
+	ASSERT_EQ (2 + frame.size (), header.payload_length_bytes ());
 	nano::messages::vote_publish const read (error, stream, header);
 	ASSERT_FALSE (error);
 	ASSERT_TRUE (nano::at_end (stream));
@@ -2504,7 +2504,7 @@ TEST (message, vote_publish_rebroadcast)
 	ASSERT_TRUE (message.rebroadcasted ());
 	ASSERT_EQ (nano::messages::vote_publish::flag_rebroadcasted, message.flags);
 	auto const bytes = message.to_bytes ();
-	ASSERT_EQ (nano::messages::vote_publish::flag_rebroadcasted, bytes->at (nano::messages::message_header::size));
+	ASSERT_EQ (nano::messages::vote_publish::flag_rebroadcasted, bytes->at (nano::messages::message_header::size + 1));
 
 	bool error = false;
 	nano::bufferstream stream (bytes->data (), bytes->size ());
@@ -2542,13 +2542,40 @@ TEST (message, vote_publish_invalid)
 		ASSERT_TRUE (fails (std::vector<uint8_t> (payload.begin (), payload.begin () + length))) << length;
 	}
 
-	// A vote version this node cannot read fails, the byte after the flags and the hash count
+	// A vote version this node cannot read fails, the byte after the message version, the flags and the hash count
 	auto unknown = payload;
-	unknown[2] = 2;
+	unknown[3] = 2;
 	ASSERT_TRUE (fails (unknown));
 
 	// Bytes past the vote are ignored
 	auto longer = payload;
 	longer.push_back (0xab);
 	ASSERT_FALSE (fails (longer));
+}
+
+/*
+ * Every vote message leads its payload with the version of its layout, which is 1 for all of them so far
+ */
+TEST (message, vote_messages_version)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::keypair key;
+	auto const vote = nano::test::make_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } });
+	std::vector<nano::qualified_hash> const blocks{ { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } };
+
+	// One message of each kind
+	std::vector<std::unique_ptr<nano::messages::message>> messages;
+	messages.push_back (std::make_unique<nano::messages::vote_req> (network, 1, blocks));
+	messages.push_back (std::make_unique<nano::messages::vote_ack> (network, 1, std::vector<std::shared_ptr<nano::vote>>{ vote }));
+	messages.push_back (std::make_unique<nano::messages::vote_publish> (network, vote));
+	messages.push_back (std::make_unique<nano::messages::vote_relay_req> (network, 1, blocks));
+	messages.push_back (std::make_unique<nano::messages::vote_relay_ack> (network, 1, std::vector<std::shared_ptr<nano::vote>>{ vote }));
+
+	// The first byte after the header is the version, and the log writes it as a number
+	for (auto const & message : messages)
+	{
+		SCOPED_TRACE (nano::messages::to_string (message->type ()));
+		ASSERT_EQ (1, message->to_bytes ()->at (nano::messages::message_header::size));
+		ASSERT_NE (std::string::npos, nano::object_stream_adapters::to_json (*message).find ("\"version\":1"));
+	}
 }

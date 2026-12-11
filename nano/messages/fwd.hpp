@@ -8,6 +8,7 @@ enum class message_type : uint8_t;
 enum class bulk_pull_account_flags : uint8_t;
 enum class asc_pull_type : uint8_t;
 enum class telemetry_maker : uint8_t;
+enum class vote_message_version : uint8_t;
 
 class message;
 class message_header;

@@ -39,6 +39,22 @@ bool is_block (nano::block_type type)
 	}
 	return false;
 }
+
+// Status of a vote message that failed to read, which depends on the version its payload leads with
+nano::deserialize_message_status vote_message_failure (nano::buffer_view payload, nano::deserialize_message_status invalid)
+{
+	bool const newer = !payload.empty () && payload[0] > static_cast<uint8_t> (nano::messages::vote_message_version::v1);
+	if (newer)
+	{
+		// A version newer than this node reads gets skipped: the header gave the payload's length, so the next message still reads
+		return nano::deserialize_message_status::newer_message_version;
+	}
+	else
+	{
+		// Version 1 that does not read, or version 0, which no node sends, is malformed
+		return invalid;
+	}
+}
 }
 
 auto nano::deserialize_message_header (nano::buffer_view buffer, nano::network_constants const & network_constants) -> deserialize_message_header_result
@@ -235,7 +251,7 @@ nano::vote_uniquer * vote_uniquer)
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
-			return { nullptr, deserialize_message_status::invalid_vote_relay_req_message };
+			return { nullptr, vote_message_failure (buffer, deserialize_message_status::invalid_vote_relay_req_message) };
 		}
 		break;
 		case nano::messages::message_type::vote_relay_ack:
@@ -246,7 +262,7 @@ nano::vote_uniquer * vote_uniquer)
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
-			return { nullptr, deserialize_message_status::invalid_vote_relay_ack_message };
+			return { nullptr, vote_message_failure (buffer, deserialize_message_status::invalid_vote_relay_ack_message) };
 		}
 		break;
 		case nano::messages::message_type::vote_req:
@@ -257,7 +273,7 @@ nano::vote_uniquer * vote_uniquer)
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
-			return { nullptr, deserialize_message_status::invalid_vote_req_message };
+			return { nullptr, vote_message_failure (buffer, deserialize_message_status::invalid_vote_req_message) };
 		}
 		break;
 		case nano::messages::message_type::vote_ack:
@@ -268,7 +284,7 @@ nano::vote_uniquer * vote_uniquer)
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
-			return { nullptr, deserialize_message_status::invalid_vote_ack_message };
+			return { nullptr, vote_message_failure (buffer, deserialize_message_status::invalid_vote_ack_message) };
 		}
 		break;
 		case nano::messages::message_type::vote_publish:
@@ -279,7 +295,7 @@ nano::vote_uniquer * vote_uniquer)
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
-			return { nullptr, deserialize_message_status::invalid_vote_publish_message };
+			return { nullptr, vote_message_failure (buffer, deserialize_message_status::invalid_vote_publish_message) };
 		}
 		break;
 		case nano::messages::message_type::invalid:

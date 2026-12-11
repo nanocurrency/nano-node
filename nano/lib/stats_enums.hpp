@@ -389,6 +389,7 @@ enum class detail
 	invalid_vote_ack_message,
 	invalid_vote_publish_message,
 	outdated_version,
+	newer_message_version,
 
 	// network
 	loop_keepalive,

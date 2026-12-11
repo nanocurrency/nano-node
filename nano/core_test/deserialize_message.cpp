@@ -1059,3 +1059,42 @@ TEST (deserialize_message_payload, confirm_req_vote_version)
 	ASSERT_EQ (nano::deserialize_message_status::success, parse (0xf));
 	ASSERT_EQ (nano::deserialize_message_status::invalid_confirm_req_message, parse (0));
 }
+
+/*
+ * A vote message naming a version newer than this node reads is reported as such, to be skipped, rather than refused as malformed
+ * Version 0, which no node sends, is malformed
+ */
+TEST (deserialize_message, vote_message_version)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::keypair key;
+	auto const vote = nano::test::make_vote (key, std::vector<nano::block_hash>{ nano::block_hash{ 1 } });
+	std::vector<nano::qualified_hash> const blocks{ { nano::block_hash{ 42 }, nano::qualified_root{ nano::root{ 42 }, nano::block_hash{ 42 } } } };
+
+	// One message of each kind, with the status that refuses it as malformed
+	std::vector<std::pair<std::unique_ptr<nano::messages::message>, nano::deserialize_message_status>> messages;
+	messages.emplace_back (std::make_unique<nano::messages::vote_req> (network, 1, blocks), nano::deserialize_message_status::invalid_vote_req_message);
+	messages.emplace_back (std::make_unique<nano::messages::vote_ack> (network, 1, std::vector<std::shared_ptr<nano::vote>>{ vote }), nano::deserialize_message_status::invalid_vote_ack_message);
+	messages.emplace_back (std::make_unique<nano::messages::vote_publish> (network, vote), nano::deserialize_message_status::invalid_vote_publish_message);
+	messages.emplace_back (std::make_unique<nano::messages::vote_relay_req> (network, 1, blocks), nano::deserialize_message_status::invalid_vote_relay_req_message);
+	messages.emplace_back (std::make_unique<nano::messages::vote_relay_ack> (network, 1, std::vector<std::shared_ptr<nano::vote>>{ vote }), nano::deserialize_message_status::invalid_vote_relay_ack_message);
+
+	for (auto const & [message, invalid] : messages)
+	{
+		SCOPED_TRACE (nano::messages::to_string (message->type ()));
+		auto const bytes = *message->to_bytes ();
+
+		// Parses the message with its version byte set to the given value
+		auto status = [&bytes, &network] (uint8_t version) {
+			auto copy = bytes;
+			copy[nano::messages::message_header::size] = version;
+			return std::get<1> (nano::deserialize_message (copy, network));
+		};
+
+		// Version 1 reads, 0 is malformed, and every later version is newer than this node reads
+		ASSERT_EQ (nano::deserialize_message_status::success, status (1));
+		ASSERT_EQ (invalid, status (0));
+		ASSERT_EQ (nano::deserialize_message_status::newer_message_version, status (2));
+		ASSERT_EQ (nano::deserialize_message_status::newer_message_version, status (0xff));
+	}
+}

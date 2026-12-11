@@ -38,12 +38,13 @@ bool vote_publish::rebroadcasted () const
 
 std::optional<nano::vote_body_view> vote_publish::vote_body (std::span<uint8_t const> payload)
 {
-	// The vote's frame follows the flags
-	if (payload.size () < sizeof (flags))
+	// The vote's frame follows the version and the flags, in the only layout this node reads
+	std::size_t constexpr prefix = sizeof (nano::messages::vote_message_version) + sizeof (flags);
+	if (payload.size () < prefix || payload[0] != static_cast<uint8_t> (nano::messages::vote_message_version::v1))
 	{
 		return std::nullopt;
 	}
-	return nano::vote::framed_body (payload.subspan (sizeof (flags)));
+	return nano::vote::framed_body (payload.subspan (prefix));
 }
 
 void vote_publish::visit (message_visitor & visitor) const
@@ -54,6 +55,7 @@ void vote_publish::visit (message_visitor & visitor) const
 void vote_publish::serialize (nano::stream & stream) const
 {
 	serialize_header (stream, payload_size ());
+	nano::write (stream, version);
 	nano::write (stream, flags);
 	vote->serialize (stream);
 }
@@ -64,6 +66,14 @@ bool vote_publish::deserialize (nano::stream & stream, nano::vote_uniquer * uniq
 	bool error = false;
 	try
 	{
+		nano::read (stream, version);
+
+		// Version 1 is the only layout this node reads
+		if (version != nano::messages::vote_message_version::v1)
+		{
+			return true;
+		}
+
 		nano::read (stream, flags);
 		auto parsed = nano::make_shared<nano::vote> (error, stream);
 		if (!error)
@@ -80,7 +90,7 @@ bool vote_publish::deserialize (nano::stream & stream, nano::vote_uniquer * uniq
 
 std::size_t vote_publish::payload_size () const
 {
-	return sizeof (flags) + vote->serialized_size ();
+	return sizeof (version) + sizeof (flags) + vote->serialized_size ();
 }
 
 std::size_t vote_publish::size (message_header const & header)
@@ -93,6 +103,7 @@ void vote_publish::operator() (nano::object_stream & obs) const
 {
 	message::operator() (obs); // Write common data
 
+	obs.write ("version", static_cast<uint16_t> (version));
 	obs.write ("rebroadcasted", rebroadcasted ());
 	obs.write ("vote", vote);
 }

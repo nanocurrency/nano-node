@@ -53,6 +53,7 @@ void vote_req::serialize (nano::stream & stream) const
 	debug_assert (roots_hashes.size () <= max_hashes);
 
 	serialize_header (stream, payload_size ());
+	nano::write (stream, version);
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, vote_version);
@@ -69,6 +70,14 @@ bool vote_req::deserialize (nano::stream & stream)
 	bool error = false;
 	try
 	{
+		nano::read (stream, version);
+
+		// Version 1 is the only layout this node reads
+		if (version != nano::messages::vote_message_version::v1)
+		{
+			return true;
+		}
+
 		nano::read_big_endian (stream, id);
 		nano::read (stream, flags);
 		nano::read (stream, vote_version);
@@ -101,7 +110,7 @@ bool vote_req::deserialize (nano::stream & stream)
 
 std::size_t vote_req::payload_size () const
 {
-	return sizeof (id) + sizeof (flags) + sizeof (vote_version) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size;
+	return sizeof (version) + sizeof (id) + sizeof (flags) + sizeof (vote_version) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size;
 }
 
 std::size_t vote_req::size (message_header const & header)
@@ -114,6 +123,7 @@ void vote_req::operator() (nano::object_stream & obs) const
 {
 	message::operator() (obs); // Write common data
 
+	obs.write ("version", static_cast<uint16_t> (version));
 	obs.write ("id", id);
 	obs.write ("finality", finality ());
 	obs.write ("vote_version", static_cast<uint16_t> (vote_version));
@@ -180,6 +190,7 @@ void vote_ack::serialize (nano::stream & stream) const
 	auto const payload_length = payload_size ();
 	debug_assert (payload_length <= max_payload);
 	serialize_header (stream, payload_length);
+	nano::write (stream, version);
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, nano::narrow_cast<uint8_t> (votes.size ()));
@@ -195,6 +206,14 @@ bool vote_ack::deserialize (nano::stream & stream, nano::vote_uniquer * uniquer)
 	bool error = false;
 	try
 	{
+		nano::read (stream, version);
+
+		// Version 1 is the only layout this node reads
+		if (version != nano::messages::vote_message_version::v1)
+		{
+			return true;
+		}
+
 		nano::read_big_endian (stream, id);
 		nano::read (stream, flags);
 
@@ -244,6 +263,7 @@ void vote_ack::operator() (nano::object_stream & obs) const
 {
 	message::operator() (obs); // Write common data
 
+	obs.write ("version", static_cast<uint16_t> (version));
 	obs.write ("id", id);
 	obs.write ("refused", refused ());
 	obs.write ("count", votes.size ());

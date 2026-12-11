@@ -322,7 +322,7 @@ TEST (message_filter, advance_wrap)
 /*
  * A vote_publish digests by the body of its vote alone: sent by its representative's node or rebroadcast by a peer, and with bytes appended, it is one vote
  * A confirm_ack carrying the same vote stays apart, since it may answer a confirm_req
- * A vote_publish whose vote cannot be located, cut short or in a version this node cannot read, digests as a whole and matches no vote
+ * A vote_publish whose vote cannot be located, cut short or in a message or vote version this node cannot read, digests as a whole and matches no vote
  */
 TEST (message_filter, vote_digest)
 {
@@ -357,9 +357,11 @@ TEST (message_filter, vote_digest)
 	auto const intact = payload_of (published);
 	std::vector<uint8_t> const cut (intact.begin (), intact.end () - 1);
 	auto unknown = intact;
-	unknown[2] = 2; // The version, after the flags and the hash count
+	unknown[3] = 2; // The vote version, after the message version, the flags and the hash count
+	auto newer = intact;
+	newer[0] = 2; // The message version
 	std::vector<uint8_t> const empty;
-	for (auto const & payload : { cut, unknown, empty })
+	for (auto const & payload : { cut, unknown, newer, empty })
 	{
 		ASSERT_NE (digest, filter.hash (published.header, payload));
 	}

@@ -56,6 +56,7 @@ void vote_relay_req::serialize (nano::stream & stream) const
 	debug_assert (reps.size () <= max_reps);
 
 	serialize_header (stream, payload_size ());
+	nano::write (stream, version);
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, vote_version);
@@ -77,6 +78,14 @@ bool vote_relay_req::deserialize (nano::stream & stream)
 	bool error = false;
 	try
 	{
+		nano::read (stream, version);
+
+		// Version 1 is the only layout this node reads
+		if (version != nano::messages::vote_message_version::v1)
+		{
+			return true;
+		}
+
 		nano::read_big_endian (stream, id);
 		nano::read (stream, flags);
 		nano::read (stream, vote_version);
@@ -120,7 +129,7 @@ bool vote_relay_req::deserialize (nano::stream & stream)
 
 std::size_t vote_relay_req::payload_size () const
 {
-	return sizeof (id) + sizeof (flags) + sizeof (vote_version) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
+	return sizeof (version) + sizeof (id) + sizeof (flags) + sizeof (vote_version) + sizeof (uint8_t) + roots_hashes.size () * nano::qualified_hash::size + sizeof (uint8_t) + reps.size () * sizeof (nano::account);
 }
 
 std::size_t vote_relay_req::size (message_header const & header)
@@ -133,6 +142,7 @@ void vote_relay_req::operator() (nano::object_stream & obs) const
 {
 	message::operator() (obs); // Write common data
 
+	obs.write ("version", static_cast<uint16_t> (version));
 	obs.write ("id", id);
 	obs.write ("finality", finality ());
 	obs.write ("vote_version", static_cast<uint16_t> (vote_version));
@@ -200,6 +210,7 @@ void vote_relay_ack::serialize (nano::stream & stream) const
 	auto const payload_length = payload_size ();
 	debug_assert (payload_length <= max_payload);
 	serialize_header (stream, payload_length);
+	nano::write (stream, version);
 	nano::write_big_endian (stream, id);
 	nano::write (stream, flags);
 	nano::write (stream, nano::narrow_cast<uint8_t> (votes.size ()));
@@ -215,6 +226,14 @@ bool vote_relay_ack::deserialize (nano::stream & stream, nano::vote_uniquer * un
 	bool error = false;
 	try
 	{
+		nano::read (stream, version);
+
+		// Version 1 is the only layout this node reads
+		if (version != nano::messages::vote_message_version::v1)
+		{
+			return true;
+		}
+
 		nano::read_big_endian (stream, id);
 		nano::read (stream, flags);
 		uint8_t count{ 0 };
@@ -288,6 +307,7 @@ void vote_relay_ack::operator() (nano::object_stream & obs) const
 {
 	message::operator() (obs); // Write common data
 
+	obs.write ("version", static_cast<uint16_t> (version));
 	obs.write ("id", id);
 	obs.write ("refused", refused ());
 	obs.write ("completed", completed ());

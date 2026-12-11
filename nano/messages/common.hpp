@@ -4,9 +4,16 @@
 #include <nano/lib/stream.hpp>
 
 #include <cstddef>
+#include <cstdint>
 
 namespace nano::messages
 {
+// Version of a vote message's payload, its first byte, which decides how the rest of the payload reads; 0 is never a version
+enum class vote_message_version : uint8_t
+{
+	v1 = 1,
+};
+
 struct empty_payload
 {
 	void serialize (nano::stream &) const

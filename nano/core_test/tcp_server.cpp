@@ -1164,3 +1164,26 @@ TEST (tcp_server, same_vote_passes_duplicate_filter)
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message));
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::message, nano::stat::detail::vote_publish, nano::stat::dir::in));
 }
+
+/*
+ * A vote message in a version newer than this node reads is counted and skipped, and the connection carries on with the next message
+ */
+TEST (tcp_server, newer_message_version_skipped)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// A vote_publish naming version 2, then one in version 1
+	auto const vote = nano::test::make_final_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () });
+	nano::messages::vote_publish newer{ network, vote };
+	newer.version = static_cast<nano::messages::vote_message_version> (2);
+	ASSERT_TRUE (peer.send (newer));
+	ASSERT_TRUE (peer.send (nano::messages::vote_publish{ network, vote }));
+
+	// The newer one is counted as such, and the one after it still arrives over the same connection
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message, nano::stat::detail::vote_publish, nano::stat::dir::in));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::detail::newer_message_version, nano::stat::dir::in));
+}

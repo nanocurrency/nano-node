@@ -17,6 +17,7 @@ namespace nano::messages
  *
  * Binary Format:
  * [message_header] Common message header
+ * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
  * [8 bytes] Request id (big endian)
  * [1 byte] Flags
  * - [0x01] Include non-final votes, otherwise only final votes are wanted
@@ -56,6 +57,7 @@ public:
 	nano::vote_finality finality () const;
 
 public: // Payload
+	nano::messages::vote_message_version version{ nano::messages::vote_message_version::v1 }; // Layout version of the payload, its first byte
 	id_t id{ 0 };
 	uint8_t flags{ 0 };
 	nano::vote_version vote_version{ nano::vote_version::v1 }; // Highest vote version the requester reads, the answer carries no newer votes
@@ -71,6 +73,7 @@ public: // Logging
  *
  * Binary Format:
  * [message_header] Common message header
+ * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
  * [8 bytes] Request id (big endian)
  * [1 byte] Flags
  * - [0x01] The request was refused, no votes follow
@@ -116,10 +119,11 @@ public:
 	std::size_t payload_size () const override;
 
 private:
-	// Payload bytes besides the votes: id, flags and the vote count
-	constexpr static std::size_t base_size = sizeof (id_t) + sizeof (uint8_t) + sizeof (uint8_t);
+	// Payload bytes besides the votes: version, id, flags and the vote count
+	constexpr static std::size_t base_size = sizeof (nano::messages::vote_message_version) + sizeof (id_t) + sizeof (uint8_t) + sizeof (uint8_t);
 
 public: // Payload
+	nano::messages::vote_message_version version{ nano::messages::vote_message_version::v1 }; // Layout version of the payload, its first byte
 	id_t id{ 0 };
 	uint8_t flags{ 0 };
 	std::vector<std::shared_ptr<nano::vote>> votes; // Votes of the node's representatives for the requested blocks

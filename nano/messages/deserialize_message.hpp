@@ -39,6 +39,7 @@ enum class deserialize_message_status
 	invalid_vote_publish_message,
 	invalid_network,
 	outdated_version,
+	newer_message_version,
 	duplicate_publish_message,
 	duplicate_confirm_ack_message,
 	duplicate_vote_publish_message,

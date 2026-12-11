@@ -277,6 +277,9 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 					node.stats.inc (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message);
 				}
 				break;
+				// A message in a newer version than this node reads is skipped, and the connection carries on
+				case nano::deserialize_message_status::newer_message_version:
+					break;
 				default:
 				{
 					node.logger.debug (nano::log::type::tcp_server, "Error deserializing message: {} ({})",

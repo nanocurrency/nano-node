@@ -16,6 +16,7 @@ namespace nano::messages
  *
  * Binary Format:
  * [message_header] Common message header
+ * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
  * [1 byte] Flags
  * - [0x01] Rebroadcasted by a peer, not sent by the node of the representative that signed the vote
  * [variable] Vote, framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
@@ -53,6 +54,7 @@ public:
 	std::size_t payload_size () const override;
 
 public: // Payload
+	nano::messages::vote_message_version version{ nano::messages::vote_message_version::v1 }; // Layout version of the payload, its first byte
 	uint8_t flags{ 0 };
 	std::shared_ptr<nano::vote> vote;
 
