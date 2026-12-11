@@ -340,8 +340,11 @@ public:
 	bool search_receivable ();
 
 	// Import/export
-	bool import (std::string const & json, std::string const & password);
+	// Takes over the entries of a wallet exported as JSON, which password has to unlock
+	[[nodiscard]] result<void> import (std::string const & json, std::string const & password);
+	// Sets json to the wallet's export, a destroyed wallet leaves it as it is
 	void serialize_json (std::string & json);
+	// Writes that export to a file, a destroyed wallet writes none
 	void write_backup (std::filesystem::path const & path);
 
 public:

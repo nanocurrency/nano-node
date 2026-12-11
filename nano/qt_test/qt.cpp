@@ -818,6 +818,9 @@ TEST (qt_wallet, import)
 	ASSERT_FALSE (system.wallet (1)->exists (key1.pub));
 	QTest::mouseClick (wallet->import.perform, Qt::LeftButton);
 	ASSERT_TRUE (system.wallet (1)->exists (key1.pub));
+
+	// The dialog took the import as done and cleared the file name for the next one
+	ASSERT_TRUE (wallet->import.filename->text ().isEmpty ());
 }
 
 TEST (qt_wallet, republish)

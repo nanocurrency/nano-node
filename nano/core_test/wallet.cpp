@@ -504,8 +504,7 @@ TEST (wallet_store, import_json)
 	std::string json;
 	wallet1->serialize_json (json);
 	ASSERT_FALSE (wallet2->exists (key1.pub));
-	auto error (wallet2->import (json, ""));
-	ASSERT_FALSE (error);
+	ASSERT_TRUE (wallet2->import (json, ""));
 	ASSERT_TRUE (wallet2->exists (key1.pub));
 }
 
@@ -551,8 +550,7 @@ TEST (wallet_store, fail_import_bad_password)
 	std::string json;
 	wallet1->serialize_json (json);
 	ASSERT_FALSE (wallet2->exists (key1.pub));
-	auto error (wallet2->import (json, "1"));
-	ASSERT_TRUE (error);
+	ASSERT_EQ (nano::error_wallet::invalid_password, wallet2->import (json, "1").error ());
 }
 
 TEST (wallet_store, fail_import_corrupt)
@@ -560,8 +558,7 @@ TEST (wallet_store, fail_import_corrupt)
 	nano::test::system system (2);
 	auto wallet1 (system.wallet (1));
 	std::string json;
-	auto error (wallet1->import (json, "1"));
-	ASSERT_TRUE (error);
+	ASSERT_EQ (nano::error_wallet::wallet_import_failed, wallet1->import (json, "1").error ());
 }
 
 TEST (wallet_store, deterministic_keys)
@@ -1560,7 +1557,7 @@ TEST (wallet_store, import_json_watch_only)
 	source->serialize_json (json);
 
 	// The import succeeds and the watched account arrives without a key
-	EXPECT_FALSE (destination->import (json, ""));
+	EXPECT_TRUE (destination->import (json, ""));
 	EXPECT_TRUE (destination->exists (watched.pub));
 	EXPECT_FALSE (destination->fetch_prv (watched.pub));
 

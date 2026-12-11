@@ -1655,7 +1655,7 @@ TEST (wallets, destroyed_wallet_writes)
 	// Password changes and an import fail
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->enter_password ("").error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->rekey ("password").error ());
-	EXPECT_TRUE (wallet->import (json, ""));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->import (json, "").error ());
 
 	// A move fails whichever side is gone and leaves the other wallet's account in place
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }).error ());

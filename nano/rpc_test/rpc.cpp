@@ -687,7 +687,7 @@ TEST (rpc, wallet_export)
 	// Verify exported JSON is valid by importing it into a new wallet
 	auto new_wallet = node->wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, new_wallet);
-	ASSERT_FALSE (new_wallet->import (wallet_json, ""));
+	ASSERT_TRUE (new_wallet->import (wallet_json, ""));
 	ASSERT_TRUE (new_wallet->exists (nano::dev::genesis_key.pub));
 }
 
