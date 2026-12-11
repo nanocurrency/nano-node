@@ -8429,3 +8429,40 @@ TEST (rpc, account_create_index)
 	// The wallet holds no new account
 	EXPECT_EQ (accounts, wallet->accounts ().size ());
 }
+
+/*
+ * work_set answers with an error for an account the wallet cannot cache work for, one it only watches and one it
+ * does not hold, and leaves the wallet as it was
+ */
+TEST (rpc, work_set_refused)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	boost::property_tree::ptree request;
+	request.put ("action", "work_set");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("work", nano::to_string_hex (uint64_t{ 100 }));
+
+	// A watch-only account has no key to cache work for, it stays watch-only and without work
+	nano::keypair watched;
+	ASSERT_FALSE (wallet->insert_watch (watched.pub));
+	request.put ("account", watched.pub.to_account ());
+	auto response_watched = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account is watch-only", response_watched.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_watched.count ("success"));
+	ASSERT_EQ (nano::wallet::key_type::watch, wallet->key_type (watched.pub));
+	{
+		auto transaction = node->wallets_backend.tx_begin_read ();
+		ASSERT_EQ (0, wallet->store.entry_get_raw (transaction, watched.pub).work);
+	}
+
+	// An account the wallet does not hold is not added to it
+	nano::keypair absent;
+	request.put ("account", absent.pub.to_account ());
+	auto response_absent = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account not found in wallet", response_absent.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_absent.count ("success"));
+	ASSERT_FALSE (wallet->exists (absent.pub));
+}

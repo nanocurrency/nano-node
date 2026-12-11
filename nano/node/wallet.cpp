@@ -503,12 +503,30 @@ std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const &
 	return std::nullopt;
 }
 
-void wallet_store::work_put (nano::store::write_transaction const & transaction_a, nano::public_key const & pub_a, uint64_t work_a)
+wallet_result<void> wallet_store::work_put (nano::store::write_transaction const & transaction, nano::public_key const & pub, uint64_t work)
 {
-	auto entry (entry_get_raw (transaction_a, pub_a));
-	debug_assert (key_type (entry) != key_type::watch);
-	entry.work = work_a;
-	entry_put_raw (transaction_a, pub_a, entry);
+	// Special entries hold wallet settings, not accounts
+	if (!valid_public_key (pub))
+	{
+		return wallet_error::account_not_found;
+	}
+
+	auto const stored = backend.entry_get (transaction, handle, pub);
+	if (!stored)
+	{
+		return wallet_error::account_not_found;
+	}
+
+	// Work is cached for the account's next block, which a watch-only account cannot sign
+	nano::wallet::wallet_value entry{ stored.value () };
+	if (key_type (entry) == key_type::watch)
+	{
+		return wallet_error::account_watch_only;
+	}
+
+	entry.work = work;
+	entry_put_raw (transaction, pub, entry);
+	return {};
 }
 
 unsigned wallet_store::version (nano::store::transaction const & transaction_a) const
@@ -1483,12 +1501,16 @@ void wallet::send_async_with_result (nano::account const & source_a, nano::accou
 void wallet::work_update_impl (nano::store::write_transaction const & transaction_a, nano::account const & account_a, nano::root const & root_a, uint64_t work_a)
 {
 	debug_assert (!wallets.network_params.work.validate_entry (nano::work_version::work_1, root_a, work_a));
-	debug_assert (store.exists (transaction_a, account_a));
 	auto ledger_txn = wallets.ledger.tx_begin_read ();
 	auto latest (wallets.ledger.latest_root (ledger_txn, account_a));
 	if (latest == root_a)
 	{
-		store.work_put (transaction_a, account_a, work_a);
+		// The account may have left the wallet or turned watch-only while the work was generated
+		auto const cached = store.work_put (transaction_a, account_a, work_a);
+		if (!cached)
+		{
+			logger.debug (nano::log::type::wallet, "Discarding work generated for account: {} ({})", account_a, to_error_code (cached.error ()).message ());
+		}
 	}
 	else
 	{
@@ -1959,16 +1981,14 @@ nano::result<uint64_t> wallet::get_work (nano::public_key const & pub) const
 	return nano::error (nano::error_common::account_not_found_wallet);
 }
 
-void wallet::set_work (nano::public_key const & pub_a, uint64_t work_a)
+wallet_result<void> wallet::set_work (nano::public_key const & pub, uint64_t work)
 {
 	auto transaction = wallets.tx_begin_write ();
-
 	if (closed)
 	{
-		return;
+		return wallet_error::wallet_not_found;
 	}
-
-	store.work_put (transaction, pub_a, work_a);
+	return store.work_put (transaction, pub, work);
 }
 
 nano::result<nano::raw_key> wallet::fetch_prv (nano::account const & pub_a) const
@@ -2004,10 +2024,7 @@ void wallet::work_cache_blocking (nano::account const & account_a, nano::root co
 				return;
 			}
 
-			if (store.exists (transaction_l, account_a))
-			{
-				work_update_impl (transaction_l, account_a, root_a, opt_work_l.value ());
-			}
+			work_update_impl (transaction_l, account_a, root_a, opt_work_l.value ());
 		}
 		else if (!wallets.node.stopped)
 		{
