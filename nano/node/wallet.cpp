@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <future>
 #include <stdexcept>
+#include <tuple>
 #include <type_traits>
 
 template class nano::store::typed_iterator<nano::account, nano::wallet::wallet_value>;
@@ -139,7 +140,8 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 		password.value_set (key);
 		key = entry_get_raw (transaction_a, wallet_store::wallet_key_special).key;
 		wallet_key_mem.value_set (key);
-		attempt_password (transaction_a, default_password);
+		// A wallet with a password of its own stays locked until that password is entered
+		std::ignore = attempt_password (transaction_a, default_password);
 	}
 	catch (...)
 	{
@@ -192,7 +194,8 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 		nano::raw_key key;
 		key = entry_get_raw (transaction_a, wallet_store::wallet_key_special).key;
 		wallet_key_mem.value_set (key);
-		attempt_password (transaction_a, default_password);
+		// A wallet with a password of its own stays locked until that password is entered
+		std::ignore = attempt_password (transaction_a, default_password);
 	}
 	catch (...)
 	{
@@ -712,16 +715,16 @@ bool wallet_store::valid_password (nano::store::transaction const & transaction_
 	return unlock (transaction_a).has_value ();
 }
 
-bool wallet_store::attempt_password (nano::store::transaction const & transaction_a, std::string const & password_a)
+auto wallet_store::attempt_password (nano::store::transaction const & transaction_a, std::string const & password_a) -> result<void>
 {
-	bool result = false;
+	bool unlocked = false;
 	{
 		nano::lock_guard<std::recursive_mutex> lock{ mutex };
 		auto password_l = derive_key (transaction_a, password_a);
 		password.value_set (password_l);
-		result = !valid_password (transaction_a);
+		unlocked = valid_password (transaction_a);
 	}
-	if (!result)
+	if (unlocked)
 	{
 		switch (version (transaction_a))
 		{
@@ -730,8 +733,13 @@ bool wallet_store::attempt_password (nano::store::transaction const & transactio
 			default:
 				debug_assert (false);
 		}
+		return {};
 	}
-	return result;
+	else
+	{
+		// The wrong password stays the one the wallet is tried with, which keeps it locked
+		return nano::error_wallet::invalid_password;
+	}
 }
 
 bool wallet_store::unlocked_with (nano::store::transaction const & transaction, std::string const & password) const
@@ -855,28 +863,26 @@ void wallet::enter_initial_password ()
 	}
 }
 
-bool wallet::enter_password (std::string const & password_a)
+auto wallet::enter_password (std::string const & password) -> result<void>
 {
-	bool result;
+	result<void> entered;
 	{
 		auto transaction = wallets.tx_begin_write ();
-
 		if (closed)
 		{
-			return true;
+			return nano::error_wallet::wallet_not_found;
 		}
-
-		result = enter_password_impl (transaction, password_a);
+		entered = enter_password_impl (transaction, password);
 	}
 	// Refresh even on failure: a failed attempt overwrites the password and locks the wallet, so cached rep keys must not outlive it
 	wallets.refresh_rep_keys_cache ();
-	return result;
+	return entered;
 }
 
-bool wallet::enter_password_impl (nano::store::transaction const & transaction_a, std::string const & password_a)
+auto wallet::enter_password_impl (nano::store::transaction const & transaction, std::string const & password) -> result<void>
 {
-	auto result (store.attempt_password (transaction_a, password_a));
-	if (!result)
+	auto const entered = store.attempt_password (transaction, password);
+	if (entered)
 	{
 		logger.info (nano::log::type::wallet, "Wallet unlocked");
 
@@ -890,8 +896,8 @@ bool wallet::enter_password_impl (nano::store::transaction const & transaction_a
 	{
 		logger.warn (nano::log::type::wallet, "Invalid password, wallet locked");
 	}
-	lock_observer (result, password_a.empty ());
-	return result;
+	lock_observer (!entered, password.empty ());
+	return entered;
 }
 
 nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, bool generate_work)
@@ -1096,7 +1102,7 @@ bool wallet::import (std::string const & json_a, std::string const & password_a)
 	try
 	{
 		auto temp = std::make_unique<wallet_store> (wallets.kdf, transaction, wallets.backend, 1, id.to_string (), json_a);
-		if (!temp->attempt_password (transaction, password_a))
+		if (temp->attempt_password (transaction, password_a))
 		{
 			auto const imported = store.import (transaction, *temp);
 			error = !imported;

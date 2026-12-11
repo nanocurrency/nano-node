@@ -450,7 +450,7 @@ TEST (node, unlock_search)
 	system.wallet (0)->insert_adhoc (key2.prv);
 	system.wallet (0)->lock ();
 	{
-		ASSERT_FALSE (system.wallet (0)->enter_password (""));
+		ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	}
 	ASSERT_TIMELY (10s, !node->balance (key2.pub).is_zero ());
 }
@@ -465,7 +465,7 @@ TEST (node, confirm_locked)
 {
 	nano::test::system system (1);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	system.wallet (0)->enter_password ("1");
+	ASSERT_FALSE (system.wallet (0)->enter_password ("1"));
 	auto block = nano::send_block_builder ()
 				 .previous (0)
 				 .destination (0)

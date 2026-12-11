@@ -100,8 +100,8 @@ public:
 	bool valid_password (nano::store::transaction const &) const;
 	// Whether the key can be an account, which the keys of the wallet's own entries cannot
 	bool valid_public_key (nano::public_key const &) const;
-	// Makes password the one the wallet is tried with, returns true when it does not unlock the wallet
-	bool attempt_password (nano::store::transaction const &, std::string const & password);
+	// Makes password the one the wallet is tried with and reports whether it unlocks the wallet
+	[[nodiscard]] result<void> attempt_password (nano::store::transaction const &, std::string const & password);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::store::transaction const &, std::string const & password) const;
 	// The same for a key already derived from the password and the wallet's salt
@@ -257,8 +257,8 @@ public:
 	// Password and lock management
 	// Unlocks a wallet that still has the empty password it was created with
 	void enter_initial_password ();
-	// Tries to unlock the wallet with the password, returns true when it stays locked
-	bool enter_password (std::string const & password);
+	// Unlocks the wallet with the password, a wrong one leaves it locked
+	[[nodiscard]] result<void> enter_password (std::string const & password);
 	// Changes the password of an unlocked wallet, which stays unlocked with the new one
 	[[nodiscard]] result<void> rekey (std::string const & password);
 	// Whether the wallet is locked, which a destroyed wallet reads as too
@@ -352,8 +352,8 @@ public:
 
 private: // Internal implementation methods (accept transactions for batching scenarios)
 	send_result send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id);
-	// Attempts to unlock with the password and queues a receivable search on success, returns true if the password was wrong
-	bool enter_password_impl (nano::store::transaction const &, std::string const & password);
+	// Attempts to unlock with the password and queues a receivable search on success
+	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
 	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, bool generate_work = true);
 	// Inserts the account at an explicit index unless the wallet can already sign for it, leaving the stored index untouched

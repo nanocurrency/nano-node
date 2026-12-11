@@ -564,7 +564,7 @@ TEST (wallets, rep_keys_cache_unlock_repopulates)
 	}
 
 	// Unlock the wallet
-	ASSERT_FALSE (system.wallet (0)->enter_password ("pass"));
+	ASSERT_TRUE (system.wallet (0)->enter_password ("pass"));
 	ASSERT_FALSE (system.wallet (0)->is_locked ());
 
 	// Cache should be repopulated
@@ -1060,7 +1060,7 @@ TEST (wallets, rep_keys_cache_failed_password_attempt)
 	}
 
 	// A wrong password locks the wallet as a side effect
-	ASSERT_TRUE (system.wallet (0)->enter_password ("wrong"));
+	ASSERT_EQ (nano::error_wallet::invalid_password, system.wallet (0)->enter_password ("wrong").error ());
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
 
 	// The locked wallet must no longer serve its rep key from the cache
@@ -1518,7 +1518,7 @@ TEST (wallets, representative_in_multiple_wallets)
 	EXPECT_EQ (1, signer_count ());
 	secondary->lock ();
 	EXPECT_EQ (0, signer_count ());
-	ASSERT_FALSE (primary->enter_password ("primary"));
+	ASSERT_TRUE (primary->enter_password ("primary"));
 	EXPECT_EQ (1, signer_count ());
 }
 
@@ -1653,7 +1653,7 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_seed (seed).error ());
 
 	// Password changes and an import fail
-	EXPECT_TRUE (wallet->enter_password (""));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->enter_password ("").error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->rekey ("password").error ());
 	EXPECT_TRUE (wallet->import (json, ""));
 

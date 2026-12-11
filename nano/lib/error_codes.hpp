@@ -200,6 +200,7 @@ enum class error_wallet
 	account_watch_only, // The wallet holds the account without a key
 	bad_private_key, // The key data stored for the account does not yield its key
 	bad_public_key, // The key is one of the wallet's own entries, not an account
+	invalid_password, // The password does not unlock the wallet
 	wallet_create_failed, // The wallet could not be created
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet
 	wallet_locked, // The wallet has to be unlocked first

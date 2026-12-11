@@ -339,7 +339,7 @@ TEST (rpc, wallet_concurrent_lock_create)
 		ASSERT_EQ ("1", responses[4].get<std::string> ("valid", ""));
 
 		// The wallet must be functional again once unlocked
-		ASSERT_FALSE (wallet->enter_password (""));
+		ASSERT_TRUE (wallet->enter_password (""));
 		ASSERT_TRUE (wallet->deterministic_insert (false));
 	}
 }

@@ -498,9 +498,9 @@ TEST (rpc, wallet_password_change)
 	std::string account_text1 (response.get<std::string> ("changed"));
 	ASSERT_EQ (account_text1, "1");
 	ASSERT_FALSE (system.wallet (0)->is_locked ());
-	ASSERT_TRUE (system.wallet (0)->enter_password (""));
+	ASSERT_FALSE (system.wallet (0)->enter_password (""));
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
-	ASSERT_FALSE (system.wallet (0)->enter_password ("test"));
+	ASSERT_TRUE (system.wallet (0)->enter_password ("test"));
 	ASSERT_FALSE (system.wallet (0)->is_locked ());
 }
 
@@ -805,7 +805,7 @@ TEST (rpc, account_move_locked)
 
 	// Lock destination wallet
 	ASSERT_TRUE (destination->rekey ("password"));
-	destination->enter_password ("");
+	ASSERT_FALSE (destination->enter_password (""));
 	ASSERT_TRUE (destination->is_locked ());
 
 	auto const rpc_ctx = add_rpc (system, node);
@@ -5367,7 +5367,7 @@ TEST (rpc, accounts_create_locked)
 
 	// Lock the wallet
 	ASSERT_TRUE (system.wallet (0)->rekey ("password"));
-	system.wallet (0)->enter_password ("");
+	ASSERT_FALSE (system.wallet (0)->enter_password (""));
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
 
 	boost::property_tree::ptree request;
@@ -8529,7 +8529,33 @@ TEST (rpc, wallet_password_change_locked)
 	ASSERT_EQ (0, response.count ("changed"));
 
 	// Only the old password unlocks the wallet
-	ASSERT_TRUE (wallet->enter_password ("new"));
-	ASSERT_FALSE (wallet->enter_password ("old"));
+	ASSERT_FALSE (wallet->enter_password ("new"));
+	ASSERT_TRUE (wallet->enter_password ("old"));
+	ASSERT_FALSE (wallet->is_locked ());
+}
+
+/*
+ * password_enter answers valid: 0 for a wrong password, which leaves the wallet locked, and valid: 1 for the
+ * right one
+ */
+TEST (rpc, wallet_password_enter_invalid)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->rekey ("secret"));
+	boost::property_tree::ptree request;
+	request.put ("action", "password_enter");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// A wrong password is not valid and locks the wallet
+	request.put ("password", "wrong");
+	ASSERT_EQ ("0", wait_response (system, rpc_ctx, request).get<std::string> ("valid"));
+	ASSERT_TRUE (wallet->is_locked ());
+
+	// The right one unlocks it again
+	request.put ("password", "secret");
+	ASSERT_EQ ("1", wait_response (system, rpc_ctx, request).get<std::string> ("valid"));
 	ASSERT_FALSE (wallet->is_locked ());
 }
