@@ -831,7 +831,7 @@ void nano::json_handler::account_remove ()
 				}
 				else
 				{
-					rpc_l->ec = nano::wallet::to_error_code (removed.error ());
+					rpc_l->ec = to_error_code (removed.error ());
 				}
 			}
 		}
@@ -5432,7 +5432,7 @@ void nano::json_handler::work_set ()
 			}
 			else
 			{
-				rpc_l->ec = nano::wallet::to_error_code (cached.error ());
+				rpc_l->ec = to_error_code (cached.error ());
 			}
 		}
 		rpc_l->response_errors ();

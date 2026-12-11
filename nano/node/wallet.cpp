@@ -273,7 +273,7 @@ bool wallet_store::insert_watch (nano::store::write_transaction const & transact
 	return error;
 }
 
-wallet_result<void> wallet_store::erase (nano::store::write_transaction const & transaction, nano::account const & pub)
+auto wallet_store::erase (nano::store::write_transaction const & transaction, nano::account const & pub) -> result<void>
 {
 	// Special entries hold wallet settings, not accounts
 	if (!valid_public_key (pub))
@@ -524,7 +524,7 @@ std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const &
 	return std::nullopt;
 }
 
-wallet_result<void> wallet_store::work_put (nano::store::write_transaction const & transaction, nano::public_key const & pub, uint64_t work)
+auto wallet_store::work_put (nano::store::write_transaction const & transaction, nano::public_key const & pub, uint64_t work) -> result<void>
 {
 	// Special entries hold wallet settings, not accounts
 	if (!valid_public_key (pub))
@@ -539,7 +539,7 @@ wallet_result<void> wallet_store::work_put (nano::store::write_transaction const
 	}
 
 	// Work is cached for the account's next block, which a watch-only account cannot sign
-	nano::wallet::wallet_value entry{ stored.value () };
+	value entry{ stored.value () };
 	if (key_type (entry) == key_type::watch)
 	{
 		return wallet_error::account_watch_only;
@@ -1870,23 +1870,23 @@ bool wallet::unlocked_with_empty_password () const
 	return store.unlocked_with (transaction, password_key);
 }
 
-wallet_result<void> wallet::remove_account (nano::account const & account)
+auto wallet::remove_account (nano::account const & account) -> result<void>
 {
-	wallet_result<void> result;
+	result<void> erased;
 	{
 		auto transaction = wallets.tx_begin_write ();
 		if (closed)
 		{
 			return wallet_error::wallet_not_found;
 		}
-		result = store.erase (transaction, account);
+		erased = store.erase (transaction, account);
 	}
-	if (result)
+	if (erased)
 	{
 		// The node must stop voting with a removed representative key
 		wallets.refresh_rep_keys_cache ();
 	}
-	return result;
+	return erased;
 }
 
 std::vector<nano::account> wallet::accounts () const
@@ -2008,7 +2008,7 @@ nano::result<uint64_t> wallet::get_work (nano::public_key const & pub) const
 	return nano::error (nano::error_common::account_not_found_wallet);
 }
 
-wallet_result<void> wallet::set_work (nano::public_key const & pub, uint64_t work)
+auto wallet::set_work (nano::public_key const & pub, uint64_t work) -> result<void>
 {
 	auto transaction = wallets.tx_begin_write ();
 	if (closed)

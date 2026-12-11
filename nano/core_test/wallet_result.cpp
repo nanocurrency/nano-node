@@ -52,8 +52,8 @@ TEST (wallet_result, value)
  */
 TEST (wallet_result, to_error_code)
 {
-	ASSERT_FALSE (nano::wallet::to_error_code (nano::wallet::wallet_error::none));
-	ASSERT_EQ (nano::error_common::wallet_not_found, nano::wallet::to_error_code (nano::wallet::wallet_error::wallet_not_found));
-	ASSERT_EQ (nano::error_common::account_not_found_wallet, nano::wallet::to_error_code (nano::wallet::wallet_error::account_not_found));
-	ASSERT_EQ (nano::error_common::account_watch_only, nano::wallet::to_error_code (nano::wallet::wallet_error::account_watch_only));
+	ASSERT_FALSE (to_error_code (nano::wallet::wallet_error::none));
+	ASSERT_EQ (nano::error_common::wallet_not_found, to_error_code (nano::wallet::wallet_error::wallet_not_found));
+	ASSERT_EQ (nano::error_common::account_not_found_wallet, to_error_code (nano::wallet::wallet_error::account_not_found));
+	ASSERT_EQ (nano::error_common::account_watch_only, to_error_code (nano::wallet::wallet_error::account_watch_only));
 }
