@@ -525,7 +525,7 @@ TEST (wallets, rep_keys_cache_lock_clears)
 	}
 
 	// Lock the wallet
-	system.wallet (0)->rekey ("pass");
+	ASSERT_TRUE (system.wallet (0)->rekey ("pass"));
 	system.wallet (0)->lock ();
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
 
@@ -550,7 +550,7 @@ TEST (wallets, rep_keys_cache_unlock_repopulates)
 	node.wallets.refresh_reps ();
 
 	// Lock the wallet
-	system.wallet (0)->rekey ("pass");
+	ASSERT_TRUE (system.wallet (0)->rekey ("pass"));
 	system.wallet (0)->lock ();
 
 	// Pre-condition: cache is empty
@@ -601,7 +601,7 @@ TEST (wallets, rep_keys_cache_rekey_preserves)
 	ASSERT_EQ (nano::dev::genesis_key.pub, pub_before);
 
 	// Rekey
-	ASSERT_FALSE (system.wallet (0)->rekey ("newpass"));
+	ASSERT_TRUE (system.wallet (0)->rekey ("newpass"));
 	ASSERT_FALSE (system.wallet (0)->is_locked ());
 
 	// Capture key pair after rekey — should be identical
@@ -837,7 +837,7 @@ TEST (wallets, rep_keys_cache_multiple_wallets_partial_lock)
 	}
 
 	// Lock wallet2 only
-	wallet2->rekey ("pass");
+	ASSERT_TRUE (wallet2->rekey ("pass"));
 	wallet2->lock ();
 
 	// Only wallet1's rep should remain
@@ -1173,7 +1173,7 @@ TEST (configured_wallet, locked_wallet)
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	auto wallet = system.wallet (0);
-	wallet->rekey ("password");
+	ASSERT_TRUE (wallet->rekey ("password"));
 	wallet->lock ();
 	ASSERT_TRUE (wallet->is_locked ());
 	auto path = nano::unique_path ();
@@ -1512,8 +1512,8 @@ TEST (wallets, representative_in_multiple_wallets)
 	EXPECT_EQ (1, signer_count ());
 
 	// Signing continues while either wallet is unlocked
-	ASSERT_FALSE (primary->rekey ("primary"));
-	ASSERT_FALSE (secondary->rekey ("secondary"));
+	ASSERT_TRUE (primary->rekey ("primary"));
+	ASSERT_TRUE (secondary->rekey ("secondary"));
 	primary->lock ();
 	EXPECT_EQ (1, signer_count ());
 	secondary->lock ();
@@ -1654,7 +1654,7 @@ TEST (wallets, destroyed_wallet_writes)
 
 	// Password changes and an import fail
 	EXPECT_TRUE (wallet->enter_password (""));
-	EXPECT_TRUE (wallet->rekey ("password"));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->rekey ("password").error ());
 	EXPECT_TRUE (wallet->import (json, ""));
 
 	// A move fails whichever side is gone and leaves the other wallet's account in place

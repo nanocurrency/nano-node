@@ -299,7 +299,7 @@ TEST (qt_wallet, enter_password)
 	QTest::mouseClick (wallet->settings.lock_toggle, Qt::LeftButton);
 	test_application->processEvents ();
 	ASSERT_NE (wallet->status->text ().toStdString ().rfind ("Status: Wallet password empty", 0), std::string::npos);
-	ASSERT_FALSE (system.wallet (0)->rekey ("abc"));
+	ASSERT_TRUE (system.wallet (0)->rekey ("abc"));
 	QTest::mouseClick (wallet->settings_button, Qt::LeftButton);
 	QTest::mouseClick (wallet->settings.lock_toggle, Qt::LeftButton);
 	test_application->processEvents ();
@@ -992,7 +992,7 @@ TEST (qt_wallet, import_locked)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	auto key1 = system.wallet (0)->deterministic_insert ().value ();
-	system.wallet (0)->rekey ("1");
+	ASSERT_TRUE (system.wallet (0)->rekey ("1"));
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1));
 	wallet->start ();
 	QTest::mouseClick (wallet->show_advanced, Qt::LeftButton);
@@ -1403,12 +1403,12 @@ TEST (qt_wallet, use_wallet_lock_state)
 	auto const id_locked = nano::random_wallet_id ();
 	auto locked = node.wallets.create (id_locked);
 	ASSERT_TRUE (locked->deterministic_insert ());
-	ASSERT_FALSE (locked->rekey ("password"));
+	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A locked wallet without accounts
 	auto const id_empty = nano::random_wallet_id ();
 	auto empty = node.wallets.create (id_empty);
-	ASSERT_FALSE (empty->rekey ("password"));
+	ASSERT_TRUE (empty->rekey ("password"));
 	empty->lock ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, open, key);
 	wallet->start ();
@@ -1466,7 +1466,7 @@ TEST (qt_wallet, use_wallet_clears_typed_input)
 	auto const id_locked = nano::random_wallet_id ();
 	auto locked = node.wallets.create (id_locked);
 	auto key = locked->deterministic_insert ().value ();
-	ASSERT_FALSE (locked->rekey ("password"));
+	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A second wallet to switch to
 	auto const id_other = nano::random_wallet_id ();

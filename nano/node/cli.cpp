@@ -1322,8 +1322,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				if (vm.count ("password") > 0)
 				{
 					std::string password (vm["password"].as<std::string> ());
-					auto error (wallet->rekey (password));
-					if (error)
+					auto const changed = wallet->rekey (password);
+					if (!changed)
 					{
 						std::cerr << "Password change error\n";
 						ec = nano::error_cli::invalid_arguments;
