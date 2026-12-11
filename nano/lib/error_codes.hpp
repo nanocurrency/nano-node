@@ -89,7 +89,8 @@ enum class error_common
 	wallet_create_failed,
 	wallet_lmdb_max_dbs,
 	wallet_locked,
-	wallet_not_found
+	wallet_not_found,
+	account_watch_only
 };
 
 /** Block related errors */
