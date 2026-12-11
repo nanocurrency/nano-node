@@ -7,6 +7,18 @@
 
 namespace nano::messages
 {
+/*
+ * Legacy bootstrap request for blocks of one account chain, which this node does not serve.
+ *
+ * Payload:
+ * [32]      start: a block hash, or an account for its whole chain
+ * [32]      end: block hash to stop at, zero for none
+ * [8]       with the count flag only: [1] zero, [4] most blocks to send, little endian, [3] zero; a nonzero first byte is refused
+ *
+ * Header extensions:
+ * [0x0001]  count: the 8 bytes with a nonzero count follow; without the flag there is no limit
+ * [0x0002]  ascending: blocks go up the chain towards the head rather than down towards the open block
+ */
 class bulk_pull final : public message
 {
 public:

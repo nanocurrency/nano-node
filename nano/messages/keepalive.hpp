@@ -8,12 +8,14 @@
 namespace nano::messages
 {
 /*
- * Binary Format:
- * [message_header] Common message header
- * [8x (16 bytes (IP) + 2 bytes (port)] Array of 8 peers
+ * Peers the sender knows, exchanged periodically so nodes find each other.
  *
- * Header extensions:
- * - No specific bits from the `extensions` field are used for `keepalive`.
+ * Payload:
+ * [8 x 18]  peers, all zero in an unused slot:
+ *           [16] IPv6 address, an IPv4 address as v4-mapped
+ *           [2]  port, little endian
+ *
+ * A first slot with an unspecified address and a nonzero port tells the receiver which port the sender listens on
  */
 class keepalive final : public message
 {

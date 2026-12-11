@@ -110,6 +110,11 @@ public: // Logging
 	void operator() (nano::object_stream &) const;
 };
 
+/*
+ * Request for a peer's telemetry_ack; this node ignores it, since nodes broadcast their telemetry periodically.
+ *
+ * No payload
+ */
 class telemetry_req final : public message
 {
 public:
@@ -123,6 +128,38 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 };
 
+/*
+ * A node's signed report about itself, broadcast periodically to peers.
+ *
+ * Payload:
+ * [64]      signature by the node id over all bytes that follow it
+ * [32]      node id
+ * [8]       block count, big endian
+ * [8]       cemented count, big endian
+ * [8]       unchecked count, big endian
+ * [8]       account count, big endian
+ * [8]       bandwidth cap in bytes per second, zero for none, big endian
+ * [4]       peer count, big endian
+ * [1]       protocol version
+ * [8]       uptime in seconds, big endian
+ * [32]      genesis block hash
+ * [1]       major version
+ * [1]       minor version
+ * [1]       patch version
+ * [1]       pre-release version
+ * [1]       maker, see telemetry_maker
+ * [8]       timestamp in milliseconds since epoch, big endian
+ * [8]       active difficulty: the base work threshold, big endian
+ * [1]       database backend, see telemetry_database_backend; from v2
+ * [4]       confirmation latency p50 in milliseconds, big endian; from v2
+ * [4]       confirmation latency p90 in milliseconds, big endian; from v2
+ * [4]       confirmation latency p99 in milliseconds, big endian; from v2
+ * [1]       bootstrap status, see telemetry_bootstrap_status; from v2
+ * [...]     fields of newer versions, kept as they are and covered by the signature
+ *
+ * Header extensions:
+ * [0x03ff]  payload length, zero for no payload; 202 to 215 bytes is v1, 216 or more v2, anything shorter is refused
+ */
 class telemetry_ack final : public message
 {
 public:

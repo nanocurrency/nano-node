@@ -14,15 +14,13 @@ namespace nano::messages
 /*
  * A vote flooded to peers, sent by the node of the representative that signed it or rebroadcast by a peer.
  *
- * Binary Format:
- * [message_header] Common message header
- * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
- * [1 byte] Flags
- * - [0x01] Rebroadcasted by a peer, not sent by the node of the representative that signed the vote
- * [variable] Vote, framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
+ * Payload:
+ * [1]       payload version, 1; a node skips a newer version it does not read, and 0 is malformed
+ * [1]       flags: 0x01 rebroadcasted by a peer, not sent by the node of the representative that signed the vote
+ * [...]     vote, framed as [1] hash count, [1] vote version, then the body, see nano::vote
  *
  * Header extensions:
- * - [0xffff] Payload length in bytes
+ * [0xffff]  payload length
  *
  * Bytes past the fields above are ignored, which leaves room for fields added by newer versions
  */

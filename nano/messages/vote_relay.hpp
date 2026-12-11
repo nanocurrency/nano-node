@@ -17,21 +17,18 @@ namespace nano::messages
 /*
  * Request for known votes on a set of blocks, served by peers advertising the vote_relay capability.
  *
- * Binary Format:
- * [message_header] Common message header
- * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
- * [8 bytes] Request id (big endian)
- * [1 byte] Flags
- * - [0x01] Include non-final votes (voting nodes), otherwise only final votes are served
- * [1 byte] Highest vote version the requester reads, at least 1; the relay serves no newer votes
- * [1 byte] Count of requested blocks
- * [N x 65 bytes] Requested blocks, each a block hash with the qualified root it sits at, see nano::qualified_hash
- * [1 byte] Count of requested representatives
- * [M x 32 bytes] Representatives whose votes are wanted, votes from other representatives are not served
- * - An empty list means votes from any representative are wanted
+ * Payload:
+ * [1]       payload version, 1; a node skips a newer version it does not read, and 0 is malformed
+ * [8]       id, big endian
+ * [1]       flags: 0x01 include non-final votes (voting nodes), otherwise only final votes are served
+ * [1]       highest vote version the requester reads, at least 1; the relay serves no newer votes
+ * [1]       count of requested blocks, 1 to 255
+ * [N x 65]  requested blocks, each [32] block hash, [32] root, then [1] 1 when the root is an account, 0 when it is the previous block's hash
+ * [1]       count of requested representatives
+ * [M x 32]  representatives whose votes are wanted, votes from other representatives are not served; none means votes from any representative are wanted
  *
  * Header extensions:
- * - [0xffff] Payload length in bytes
+ * [0xffff]  payload length
  *
  * Bytes past the fields above are ignored, which leaves room for fields added by newer versions
  */
@@ -76,19 +73,15 @@ public: // Logging
 /*
  * Response carrying a batch of votes for a previously issued vote relay request.
  *
- * Binary Format:
- * [message_header] Common message header
- * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
- * [8 bytes] Request id (big endian)
- * [1 byte] Flags
- * - [0x01] The relay refused the request, no votes follow
- * - [0x02] Last ack of the request, no more votes follow
- * [1 byte] Count of votes
- * - An ack without votes ends its request as well
- * [N x vote] Votes, each framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
+ * Payload:
+ * [1]       payload version, 1; a node skips a newer version it does not read, and 0 is malformed
+ * [8]       id of the request, big endian
+ * [1]       flags: 0x01 the relay refused the request, no votes follow; 0x02 last ack of the request, no more votes follow
+ * [1]       count of votes, at most 64; an ack without votes ends its request as well
+ * [N x ...] votes, each framed as [1] hash count, [1] vote version, then the body, see nano::vote
  *
  * Header extensions:
- * - [0xffff] Payload length in bytes
+ * [0xffff]  payload length
  *
  * Bytes past the fields above are ignored, which leaves room for fields added by newer versions
  */

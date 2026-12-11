@@ -18,6 +18,28 @@ enum class handshake_version
 	v3,
 };
 
+/*
+ * Handshake in which each side proves it holds the key of the node id it claims, by signing a random cookie from the other side.
+ *
+ * Payload:
+ * [32]      cookie for the receiver to sign, present in a query
+ * [...]     answer to the receiver's query, present in a response:
+ *           [32] node id
+ *           [32] random salt, from v2
+ *           [32] genesis block hash, from v2
+ *           [8]  capabilities, big endian, see nano::node_capabilities; from v3
+ *           [8]  reserved, zero; from v3
+ *           [64] signature by the node id over the receiver's cookie followed by salt, genesis, capabilities and reserved as present
+ *
+ * Header extensions:
+ * [0x0001]  query: the cookie is present
+ * [0x0002]  response: the answer is present
+ * [0x0004]  v2: a query takes v2 answers, an answer is v2
+ * [0x0008]  v3: a query takes v3 answers, an answer is v3; takes precedence over v2
+ *
+ * In a message with both a query and an answer, the version flags describe the answer
+ * An answer with neither version flag is v1, which this node neither sends nor accepts
+ */
 class node_id_handshake final : public message
 {
 public: // Payload definitions

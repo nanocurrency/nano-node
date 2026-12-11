@@ -4,6 +4,11 @@
 
 namespace nano::messages
 {
+/*
+ * Legacy bootstrap message the sender followed with blocks pushed to the receiver; this node does not take them.
+ *
+ * No payload
+ */
 class bulk_push final : public message
 {
 public:

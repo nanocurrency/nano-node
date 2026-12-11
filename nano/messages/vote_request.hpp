@@ -15,18 +15,16 @@ namespace nano::messages
 /*
  * Request for votes on a set of blocks, each named with the qualified root it sits at, answered by exactly one vote_ack carrying the same id.
  *
- * Binary Format:
- * [message_header] Common message header
- * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
- * [8 bytes] Request id (big endian)
- * [1 byte] Flags
- * - [0x01] Include non-final votes, otherwise only final votes are wanted
- * [1 byte] Highest vote version the requester reads, at least 1; the answer carries no newer votes
- * [1 byte] Count of requested blocks, at least one
- * [N x 65 bytes] Requested blocks, each a block hash with the qualified root it sits at, see nano::qualified_hash
+ * Payload:
+ * [1]       payload version, 1; a node skips a newer version it does not read, and 0 is malformed
+ * [8]       id, big endian
+ * [1]       flags: 0x01 include non-final votes, otherwise only final votes are wanted
+ * [1]       highest vote version the requester reads, at least 1; the answer carries no newer votes
+ * [1]       count of requested blocks, 1 to 255
+ * [N x 65]  requested blocks, each [32] block hash, [32] root, then [1] 1 when the root is an account, 0 when it is the previous block's hash
  *
  * Header extensions:
- * - [0xffff] Payload length in bytes
+ * [0xffff]  payload length
  *
  * Bytes past the fields above are ignored, which leaves room for fields added by newer versions
  */
@@ -71,17 +69,15 @@ public: // Logging
  * Answer to the vote_req with the same id: the votes the node gives for the requested blocks.
  * A request gets exactly one ack.
  *
- * Binary Format:
- * [message_header] Common message header
- * [1 byte] Version of the payload, 1; a node skips a newer version it does not read, and 0 is malformed
- * [8 bytes] Request id (big endian)
- * [1 byte] Flags
- * - [0x01] The request was refused, no votes follow
- * [1 byte] Count of votes, none when refused
- * [N x vote] Votes, each framed as [1 byte] hash count, [1 byte] vote version, then the vote body, see nano::vote
+ * Payload:
+ * [1]       payload version, 1; a node skips a newer version it does not read, and 0 is malformed
+ * [8]       id of the request, big endian
+ * [1]       flags: 0x01 the request was refused, no votes follow
+ * [1]       count of votes; a refusal with votes is malformed
+ * [N x ...] votes, each framed as [1] hash count, [1] vote version, then the body, see nano::vote; a vote this node cannot read makes the ack malformed
  *
  * Header extensions:
- * - [0xffff] Payload length in bytes
+ * [0xffff]  payload length
  *
  * Bytes past the fields above are ignored, which leaves room for fields added by newer versions
  */
