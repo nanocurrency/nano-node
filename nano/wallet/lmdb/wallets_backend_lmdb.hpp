@@ -21,7 +21,7 @@ public:
 
 	std::optional<nano::store::db_val> entry_get (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const override;
 	void entry_put (nano::store::write_transaction const &, wallet_handle const &, nano::store::db_val const & key, nano::store::db_val const & value) override;
-	void entry_del (nano::store::write_transaction const &, wallet_handle const &, nano::store::db_val const & key) override;
+	bool entry_del (nano::store::write_transaction const &, wallet_handle const &, nano::store::db_val const & key) override;
 	bool entry_exists (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const override;
 
 	nano::store::iterator entries_begin (nano::store::transaction const &, wallet_handle const &) const override;

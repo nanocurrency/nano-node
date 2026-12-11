@@ -273,9 +273,25 @@ bool wallet_store::insert_watch (nano::store::write_transaction const & transact
 	return error;
 }
 
-void wallet_store::erase (nano::store::write_transaction const & transaction_a, nano::account const & pub)
+wallet_result<void> wallet_store::erase (nano::store::write_transaction const & transaction, nano::account const & pub)
 {
-	backend.entry_del (transaction_a, handle, pub);
+	// Special entries hold wallet settings, not accounts
+	if (!valid_public_key (pub))
+	{
+		return wallet_error::account_not_found;
+	}
+
+	auto const erased = backend.entry_del (transaction, handle, pub);
+	if (erased)
+	{
+		// The wallet held the account
+		return {};
+	}
+	else
+	{
+		// There was no entry to erase
+		return wallet_error::account_not_found;
+	}
 }
 
 nano::wallet::wallet_value wallet_store::entry_get_raw (nano::store::transaction const & transaction_a, nano::account const & pub_a) const
@@ -456,7 +472,9 @@ std::error_code wallet_store::move (nano::store::write_transaction const & trans
 	for (auto const & [account, entry] : entries)
 	{
 		entry_put_signing (transaction, cipher.value (), account, entry);
-		other.erase (transaction, account);
+		// The source entry was read in this transaction, so it is there to erase
+		[[maybe_unused]] auto const erased = other.erase (transaction, account);
+		debug_assert (erased);
 	}
 	return {};
 }
@@ -488,7 +506,10 @@ std::error_code wallet_store::import (nano::store::write_transaction const & tra
 			error = prv.error ();
 			continue;
 		}
-		other.erase (transaction, account);
+
+		// The source entry was read in this transaction, so it is there to erase
+		[[maybe_unused]] auto const erased = other.erase (transaction, account);
+		debug_assert (erased);
 	}
 	return error;
 }
@@ -661,7 +682,9 @@ void wallet_store::deterministic_clear (nano::store::write_transaction const & t
 			case key_type::deterministic:
 			{
 				auto const & key (i->first);
-				erase (transaction_a, key);
+				// The entry was read from the wallet just now, so it is there to erase
+				[[maybe_unused]] auto const erased = erase (transaction_a, key);
+				debug_assert (erased);
 				i = begin (transaction_a, key);
 				break;
 			}
@@ -1847,19 +1870,23 @@ bool wallet::unlocked_with_empty_password () const
 	return store.unlocked_with (transaction, password_key);
 }
 
-void wallet::remove_account (nano::account const & account_a)
+wallet_result<void> wallet::remove_account (nano::account const & account)
 {
+	wallet_result<void> result;
 	{
 		auto transaction = wallets.tx_begin_write ();
-
 		if (closed)
 		{
-			return;
+			return wallet_error::wallet_not_found;
 		}
-
-		store.erase (transaction, account_a);
+		result = store.erase (transaction, account);
 	}
-	wallets.refresh_rep_keys_cache ();
+	if (result)
+	{
+		// The node must stop voting with a removed representative key
+		wallets.refresh_rep_keys_cache ();
+	}
+	return result;
 }
 
 std::vector<nano::account> wallet::accounts () const

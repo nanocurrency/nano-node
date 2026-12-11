@@ -25,7 +25,7 @@ public: // nano::wallet::wallets_backend
 	void wallet_drop (nano::store::write_transaction const &, nano::wallet::wallet_handle &) override;
 	std::optional<nano::store::db_val> entry_get (nano::store::transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) const override;
 	void entry_put (nano::store::write_transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key, nano::store::db_val const & value) override;
-	void entry_del (nano::store::write_transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) override;
+	bool entry_del (nano::store::write_transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) override;
 	bool entry_exists (nano::store::transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) const override;
 	nano::store::iterator entries_begin (nano::store::transaction const &, nano::wallet::wallet_handle const &) const override;
 	nano::store::iterator entries_begin (nano::store::transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) const override;

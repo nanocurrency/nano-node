@@ -215,7 +215,7 @@ TEST (wallets_backend, entry_del_removes)
 	backend->entry_put (wallet_txn, handle, nano::account{ 5 }, make_value (1));
 	ASSERT_TRUE (backend->entry_exists (wallet_txn, handle, nano::account{ 5 }));
 
-	backend->entry_del (wallet_txn, handle, nano::account{ 5 });
+	ASSERT_TRUE (backend->entry_del (wallet_txn, handle, nano::account{ 5 }));
 	ASSERT_FALSE (backend->entry_exists (wallet_txn, handle, nano::account{ 5 }));
 	ASSERT_FALSE (backend->entry_get (wallet_txn, handle, nano::account{ 5 }).has_value ());
 }
@@ -607,4 +607,23 @@ TEST (wallets_backend, backup_is_openable_copy_of_database)
 	auto entry = restored->entry_get (wallet_txn, handle, nano::account{ 42 });
 	ASSERT_TRUE (entry.has_value ());
 	ASSERT_EQ (nano::wallet::wallet_value{ *entry }.work, 777);
+}
+
+/*
+ * Deleting under a key that has no entry reports that there was none and leaves the entries that are there
+ */
+TEST (wallets_backend, entry_del_missing)
+{
+	auto backend = make_wallets_backend ();
+	auto wallet_txn = backend->tx_begin_write ();
+	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	backend->entry_put (wallet_txn, handle, nano::account{ 5 }, make_value (1));
+
+	// Nothing is stored under the key
+	ASSERT_FALSE (backend->entry_del (wallet_txn, handle, nano::account{ 6 }));
+	ASSERT_TRUE (backend->entry_exists (wallet_txn, handle, nano::account{ 5 }));
+
+	// A second delete of an entry finds it gone
+	ASSERT_TRUE (backend->entry_del (wallet_txn, handle, nano::account{ 5 }));
+	ASSERT_FALSE (backend->entry_del (wallet_txn, handle, nano::account{ 5 }));
 }

@@ -584,7 +584,7 @@ TEST (wallet_store, deterministic_keys)
 	ASSERT_EQ (2, wallet.deterministic_index_get (transaction));
 	wallet.deterministic_index_set (transaction, 1);
 	ASSERT_EQ (1, wallet.deterministic_index_get (transaction));
-	wallet.erase (transaction, key4);
+	ASSERT_TRUE (wallet.erase (transaction, key4));
 	ASSERT_FALSE (wallet.exists (transaction, key4));
 	auto key8 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
 	ASSERT_EQ (key4, key8);
@@ -1312,7 +1312,7 @@ TEST (wallet, search_receivable)
 	ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
 
 	// Erase the key so the confirmation does not trigger an automatic receive
-	wallet.remove_account (nano::dev::genesis_key.pub);
+	ASSERT_TRUE (wallet.remove_account (nano::dev::genesis_key.pub));
 
 	// Now confirm the election
 	election->force_confirm ();
@@ -2188,7 +2188,7 @@ TEST (wallet, work_cache_blocking_removed_account)
 
 	// The account is gone from the wallet by the time work for it is generated and about to be stored
 	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
-	wallet->remove_account (key.pub);
+	ASSERT_TRUE (wallet->remove_account (key.pub));
 	wallet->work_cache_blocking (key.pub, node.ledger.latest_root (node.ledger.tx_begin_read (), key.pub));
 
 	// Nothing was stored for it
@@ -2219,8 +2219,8 @@ TEST (wallet, unlocked_with_empty_password_during_write)
 }
 
 /*
- * Removing an account that the wallet does not hold changes nothing. Neither a second removal of an account
- * nor the removal of one the wallet never held touches the accounts that are there
+ * Removing an account reports whether the wallet held it. A second removal of an account and the removal of one
+ * the wallet never held report it as not found, and neither touches the accounts that are there
  */
 TEST (wallet, remove_account_missing)
 {
@@ -2232,13 +2232,13 @@ TEST (wallet, remove_account_missing)
 	ASSERT_TRUE (wallet->insert_adhoc (removed.prv, /* generate work */ false));
 
 	// The first removal takes the account out
-	wallet->remove_account (removed.pub);
+	ASSERT_TRUE (wallet->remove_account (removed.pub));
 	ASSERT_FALSE (wallet->exists (removed.pub));
 
-	// Removing it again and removing an account the wallet never held leave the wallet as it is
-	wallet->remove_account (removed.pub);
+	// Removing it again and removing an account the wallet never held find nothing and leave the wallet as it is
+	ASSERT_EQ (nano::wallet::wallet_error::account_not_found, wallet->remove_account (removed.pub).error ());
 	nano::keypair unknown;
-	wallet->remove_account (unknown.pub);
+	ASSERT_EQ (nano::wallet::wallet_error::account_not_found, wallet->remove_account (unknown.pub).error ());
 	ASSERT_FALSE (wallet->exists (removed.pub));
 	ASSERT_FALSE (wallet->exists (unknown.pub));
 	ASSERT_EQ (kept.prv, wallet->fetch_prv (kept.pub).value ());
@@ -2304,4 +2304,40 @@ TEST (wallet, work_cache_blocking_watch_only)
 	ASSERT_EQ (nano::wallet::key_type::watch, wallet->key_type (nano::dev::genesis_key.pub));
 	auto transaction = node.wallets_backend.tx_begin_read ();
 	ASSERT_EQ (0, wallet->store.entry_get_raw (transaction, nano::dev::genesis_key.pub).work);
+}
+
+/*
+ * Erasing an account reports whether the wallet held it. An entry with a key and a watch-only one are erased, an
+ * account the wallet does not hold is reported as not found, and so is a special entry, which stays in place
+ */
+TEST (wallet_store, erase)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+
+	// The wallet holds an imported key and watches a second account
+	nano::keypair imported;
+	nano::keypair watched;
+	nano::keypair absent;
+	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
+	ASSERT_FALSE (wallet.insert_watch (transaction, watched.pub));
+
+	// Both entries are erased
+	ASSERT_TRUE (wallet.erase (transaction, imported.pub));
+	ASSERT_TRUE (wallet.erase (transaction, watched.pub));
+	ASSERT_FALSE (wallet.exists (transaction, imported.pub));
+	ASSERT_FALSE (wallet.exists (transaction, watched.pub));
+
+	// An account that is gone already and one the wallet never held are reported as not found
+	ASSERT_EQ (nano::wallet::wallet_error::account_not_found, wallet.erase (transaction, imported.pub).error ());
+	ASSERT_EQ (nano::wallet::wallet_error::account_not_found, wallet.erase (transaction, absent.pub).error ());
+
+	// A special entry is no account, it is reported as not found and keeps what it stores
+	auto const salt = wallet.entry_get_raw (transaction, nano::wallet::wallet_store::salt_special);
+	ASSERT_FALSE (salt.key.is_zero ());
+	ASSERT_EQ (nano::wallet::wallet_error::account_not_found, wallet.erase (transaction, nano::wallet::wallet_store::salt_special).error ());
+	ASSERT_EQ (salt.key, wallet.entry_get_raw (transaction, nano::wallet::wallet_store::salt_special).key);
 }

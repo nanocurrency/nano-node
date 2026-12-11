@@ -1574,13 +1574,10 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 					nano::account account_id;
 					if (!account_id.decode_account (vm["account"].as<std::string> ()))
 					{
-						if (wallet->exists (account_id))
+						auto const removed = wallet->remove_account (account_id);
+						if (!removed)
 						{
-							wallet->remove_account (account_id);
-						}
-						else
-						{
-							std::cerr << "Account not found in wallet\n";
+							std::cerr << nano::wallet::to_error_code (removed.error ()).message () << "\n";
 							ec = nano::error_cli::invalid_arguments;
 						}
 					}
