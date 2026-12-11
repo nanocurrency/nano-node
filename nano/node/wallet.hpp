@@ -161,9 +161,9 @@ public:
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
 
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
-	std::error_code move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
+	[[nodiscard]] result<void> move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
 	// Takes over every entry of source it can read, returns the reason one could not be read
-	std::error_code import (nano::store::write_transaction const &, wallet_store & source);
+	[[nodiscard]] result<void> import (nano::store::write_transaction const &, wallet_store & source);
 
 	// Work cached for an account the wallet holds a key for, none for one it only watches or does not hold
 	std::optional<uint64_t> work_get (nano::store::transaction const &, nano::public_key const &) const;
@@ -275,7 +275,7 @@ public:
 	// Whether the wallet holds the account, with a key or watch-only
 	bool exists (nano::public_key const & pub);
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
-	std::error_code move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
+	[[nodiscard]] result<void> move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
 	// How the wallet holds the account, watch-only also for one it does not hold
 	nano::wallet::key_type key_type (nano::account const & account) const;
 

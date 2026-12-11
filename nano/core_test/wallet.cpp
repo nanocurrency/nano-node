@@ -452,7 +452,7 @@ TEST (wallet_store, move)
 	ASSERT_TRUE (wallet2.exists (transaction, key2.pub));
 	std::vector<nano::public_key> keys;
 	keys.push_back (key2.pub);
-	ASSERT_FALSE (wallet1.move (transaction, wallet2, keys));
+	ASSERT_TRUE (wallet1.move (transaction, wallet2, keys));
 	ASSERT_TRUE (wallet1.exists (transaction, key2.pub));
 	ASSERT_FALSE (wallet2.exists (transaction, key2.pub));
 }
@@ -477,7 +477,7 @@ TEST (wallet_store, move_locked)
 	wallet1.password.value_set (bad_password);
 	ASSERT_FALSE (wallet1.valid_password (transaction));
 
-	ASSERT_EQ (wallet1.move (transaction, wallet2, keys), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet1.move (transaction, wallet2, keys).error (), nano::error_wallet::wallet_locked);
 	// Key should not have been moved
 	ASSERT_FALSE (wallet1.exists (transaction, key2.pub));
 	ASSERT_TRUE (wallet2.exists (transaction, key2.pub));
@@ -488,7 +488,7 @@ TEST (wallet_store, move_locked)
 	wallet2.password.value_set (bad_password);
 	ASSERT_FALSE (wallet2.valid_password (transaction));
 
-	ASSERT_EQ (wallet1.move (transaction, wallet2, keys), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet1.move (transaction, wallet2, keys).error (), nano::error_wallet::wallet_locked);
 	ASSERT_FALSE (wallet1.exists (transaction, key2.pub));
 	ASSERT_TRUE (wallet2.exists (transaction, key2.pub));
 }
@@ -524,7 +524,7 @@ TEST (wallet_store, import_locked)
 	wallet1.password.value_set (bad_password);
 	ASSERT_FALSE (wallet1.valid_password (transaction));
 
-	ASSERT_EQ (wallet1.import (transaction, wallet2), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet1.import (transaction, wallet2).error (), nano::error_wallet::wallet_locked);
 	// Key should not have been moved
 	ASSERT_FALSE (wallet1.exists (transaction, key1.pub));
 	ASSERT_TRUE (wallet2.exists (transaction, key1.pub));
@@ -535,7 +535,7 @@ TEST (wallet_store, import_locked)
 	wallet2.password.value_set (bad_password);
 	ASSERT_FALSE (wallet2.valid_password (transaction));
 
-	ASSERT_EQ (wallet1.import (transaction, wallet2), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet1.import (transaction, wallet2).error (), nano::error_wallet::wallet_locked);
 	ASSERT_FALSE (wallet1.exists (transaction, key1.pub));
 	ASSERT_TRUE (wallet2.exists (transaction, key1.pub));
 }
@@ -901,7 +901,7 @@ TEST (wallet, move_accounts)
 	ASSERT_FALSE (wallet1->exists (key2.pub));
 	ASSERT_TRUE (wallet2->exists (key1.pub));
 	ASSERT_TRUE (wallet2->exists (key2.pub));
-	ASSERT_FALSE (wallet1->move_accounts (*wallet2, { key1.pub, key2.pub }));
+	ASSERT_TRUE (wallet1->move_accounts (*wallet2, { key1.pub, key2.pub }));
 	ASSERT_TRUE (wallet1->exists (key1.pub));
 	ASSERT_TRUE (wallet1->exists (key2.pub));
 	ASSERT_FALSE (wallet2->exists (key1.pub));
@@ -929,7 +929,7 @@ TEST (wallet, move_accounts_locked)
 	wallet1->enter_password ("");
 	ASSERT_TRUE (wallet1->is_locked ());
 
-	ASSERT_EQ (wallet1->move_accounts (*wallet2, { key1.pub }), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet1->move_accounts (*wallet2, { key1.pub }).error (), nano::error_wallet::wallet_locked);
 	// Key should not have been moved
 	ASSERT_FALSE (wallet1->exists (key1.pub));
 	ASSERT_TRUE (wallet2->exists (key1.pub));
@@ -1633,7 +1633,7 @@ TEST (wallet, move_accounts_batch)
 	// An unavailable account in the middle of the batch rejects the whole move
 	for (auto const & unavailable : { missing.pub, watched.pub })
 	{
-		EXPECT_EQ (destination->move_accounts (*source, { first.pub, unavailable, last.pub }), nano::error_wallet::account_not_found);
+		EXPECT_EQ (destination->move_accounts (*source, { first.pub, unavailable, last.pub }).error (), nano::error_wallet::account_not_found);
 		EXPECT_TRUE (source->exists (first.pub));
 		EXPECT_TRUE (source->exists (last.pub));
 		EXPECT_TRUE (source->exists (watched.pub));
@@ -1642,7 +1642,7 @@ TEST (wallet, move_accounts_batch)
 	}
 
 	// A batch of signing keys moves, a repeated account included, and leaves the watched account behind
-	EXPECT_FALSE (destination->move_accounts (*source, { first.pub, last.pub, first.pub }));
+	EXPECT_TRUE (destination->move_accounts (*source, { first.pub, last.pub, first.pub }));
 	EXPECT_FALSE (source->exists (first.pub));
 	EXPECT_FALSE (source->exists (last.pub));
 	EXPECT_TRUE (source->exists (watched.pub));
@@ -1713,7 +1713,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 	ASSERT_TRUE (source->insert_adhoc (watched.prv, false));
 
 	// Both accounts leave the source
-	ASSERT_FALSE (destination->move_accounts (*source, { account.value (), watched.pub }));
+	ASSERT_TRUE (destination->move_accounts (*source, { account.value (), watched.pub }));
 	EXPECT_TRUE (source->accounts ().empty ());
 
 	// The seed account keeps its type and work, and the watched account can now sign
@@ -1888,7 +1888,7 @@ TEST (wallet_store, import_existing_entries)
 	source.entry_put_raw (transaction, damaged.pub, unusable_entry);
 
 	// The import reports the unreadable entry and leaves it in the source, which is otherwise emptied
-	ASSERT_EQ (destination.import (transaction, source), nano::error_wallet::bad_private_key);
+	ASSERT_EQ (destination.import (transaction, source).error (), nano::error_wallet::bad_private_key);
 	ASSERT_FALSE (destination.exists (transaction, damaged.pub));
 	ASSERT_EQ (std::vector<nano::account>{ damaged.pub }, source.accounts (transaction));
 
@@ -1947,13 +1947,13 @@ TEST (wallet_store, move_existing_entries)
 	source.entry_put_raw (transaction, damaged.pub, unusable_entry);
 
 	// A batch that includes the unreadable entry is refused before anything moves
-	ASSERT_EQ (destination.move (transaction, source, { absent.pub, damaged.pub, watched.pub }), nano::error_wallet::bad_private_key);
+	ASSERT_EQ (destination.move (transaction, source, { absent.pub, damaged.pub, watched.pub }).error (), nano::error_wallet::bad_private_key);
 	ASSERT_FALSE (destination.exists (transaction, absent.pub));
 	ASSERT_FALSE (destination.fetch (transaction, cipher, watched.pub));
 	ASSERT_EQ (6, source.accounts (transaction).size ());
 
 	// The five readable accounts move and leave only the unreadable entry in the source
-	ASSERT_FALSE (destination.move (transaction, source, { watched.pub, unusable.pub, absent.pub, seeded, imported.pub }));
+	ASSERT_TRUE (destination.move (transaction, source, { watched.pub, unusable.pub, absent.pub, seeded, imported.pub }));
 	ASSERT_EQ (std::vector<nano::account>{ damaged.pub }, source.accounts (transaction));
 
 	// The watched, the unusable and the missing account arrived as imported keys
