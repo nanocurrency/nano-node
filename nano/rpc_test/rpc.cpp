@@ -303,12 +303,12 @@ TEST (rpc, send_fail)
 	request.put ("destination", nano::dev::genesis_key.pub.to_account ());
 	request.put ("amount", "100");
 	auto response (wait_response (system, rpc_ctx, request, 10s));
-	ASSERT_EQ (std::error_code (nano::error_common::account_not_found_wallet).message (), response.get<std::string> ("error"));
+	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), response.get<std::string> ("error"));
 
 	// A watched source has no key to sign with either, and the account keeps its head
 	ASSERT_FALSE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 	auto watched = wait_response (system, rpc_ctx, request);
-	ASSERT_EQ (std::error_code (nano::error_common::account_not_found_wallet).message (), watched.get<std::string> ("error"));
+	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), watched.get<std::string> ("error"));
 	ASSERT_EQ (nano::dev::genesis->hash (), node->latest (nano::dev::genesis_key.pub));
 }
 
@@ -5821,7 +5821,7 @@ TEST (rpc, wallet_create_fail)
 	boost::property_tree::ptree request;
 	request.put ("action", "wallet_create");
 	auto response (wait_response (system, rpc_ctx, request));
-	ASSERT_EQ (std::error_code (nano::error_common::wallet_lmdb_max_dbs).message (), response.get<std::string> ("error"));
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_lmdb_max_dbs).message (), response.get<std::string> ("error"));
 }
 
 TEST (rpc, wallet_ledger)
@@ -5961,7 +5961,7 @@ TEST (rpc, wallet_add_watch)
 	wallet->lock ();
 	request.put_child ("accounts", peers_l);
 	auto response_locked = wait_response (system, rpc_ctx, request);
-	ASSERT_EQ (std::error_code (nano::error_common::wallet_locked).message (), response_locked.get<std::string> ("error"));
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_locked).message (), response_locked.get<std::string> ("error"));
 	ASSERT_FALSE (wallet->exists (fresh.pub));
 }
 

@@ -1577,7 +1577,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 						auto const removed = wallet->remove_account (account_id);
 						if (!removed)
 						{
-							std::cerr << to_error_code (removed.error ()).message () << "\n";
+							std::cerr << make_error_code (removed.error ()).message () << "\n";
 							ec = nano::error_cli::invalid_arguments;
 						}
 					}

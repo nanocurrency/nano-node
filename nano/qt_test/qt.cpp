@@ -957,7 +957,7 @@ TEST (qt_wallet, seed_work_generation)
 	auto pub (nano::pub_key (prv));
 	QTest::keyClicks (wallet->import.seed, seed.to_string ().c_str ());
 	QTest::keyClicks (wallet->import.clear_line, "clear keys");
-	nano::result<uint64_t> work_result = nano::error (nano::error_common::account_not_found_wallet);
+	nano::result<uint64_t> work_result = nano::error (nano::error_wallet::account_not_found);
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	system.deadline_set (10s);
 	while (!work_result || work_result.value () == 0)
@@ -1007,7 +1007,7 @@ TEST (qt_wallet, import_locked)
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	auto seed2 = system.wallet (0)->get_seed ();
 	ASSERT_FALSE (seed2);
-	ASSERT_EQ (seed2.error (), nano::error_common::wallet_locked);
+	ASSERT_EQ (seed2.error (), nano::error_wallet::wallet_locked);
 	system.wallet (0)->enter_password ("1");
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	auto seed3 = system.wallet (0)->get_seed ();
@@ -1379,7 +1379,7 @@ TEST (qt_wallet, use_wallet_destroyed)
 	ASSERT_TRUE (node.wallets.destroy (id));
 	use_wallet (*wallet, id);
 	ASSERT_EQ (system_wallet, wallet->wallet_m);
-	ASSERT_EQ (nano::error (nano::error_common::wallet_not_found).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
+	ASSERT_EQ (nano::error (nano::error_wallet::wallet_not_found).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
 
 	// The failed pick refreshes the list without it
 	ASSERT_EQ (-1, wallet_row (*wallet, id));
@@ -1450,7 +1450,7 @@ TEST (qt_wallet, use_wallet_lock_state)
 	ASSERT_EQ (open, wallet->wallet_m);
 	ASSERT_EQ (key, wallet->account);
 	ASSERT_TRUE (empty->accounts ().empty ());
-	ASSERT_EQ (nano::error (nano::error_common::wallet_locked).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
+	ASSERT_EQ (nano::error (nano::error_wallet::wallet_locked).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
 }
 
 /*
