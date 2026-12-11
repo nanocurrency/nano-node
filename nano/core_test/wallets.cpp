@@ -1667,12 +1667,12 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, other->move_accounts (*wallet, { key.pub }).error ());
 	EXPECT_TRUE (other->exists (other_key.pub));
 
-	// Removing the account it held and caching work for it report the wallet as gone
+	// Removing the account it held, caching work for it and setting a representative report the wallet as gone
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->remove_account (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_representative (added.pub).error ());
 
 	// Calls without a result return, the initial password one after a lock so that it has a password to attempt
-	wallet->set_representative (added.pub);
 	wallet->work_cache_blocking (key.pub, nano::dev::genesis->hash ());
 	wallet->deterministic_restore ();
 	wallet->lock ();

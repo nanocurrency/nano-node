@@ -1656,7 +1656,12 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 						auto wallet (node->wallets.open (wallet_id));
 						if (wallet != nullptr)
 						{
-							wallet->set_representative (account);
+							auto const changed = wallet->set_representative (account);
+							if (!changed)
+							{
+								std::cerr << make_error_code (changed.error ()).message () << "\n";
+								ec = nano::error_cli::invalid_arguments;
+							}
 						}
 						else
 						{

@@ -5160,10 +5160,13 @@ void nano::json_handler::wallet_representative_set ()
 			{
 				rpc_l->ec = nano::error_wallet::wallet_locked;
 			}
+			else if (auto const changed = wallet->set_representative (representative))
+			{
+				rpc_l->response_l.put ("set", "1");
+			}
 			else
 			{
-				wallet->set_representative (representative);
-				rpc_l->response_l.put ("set", "1");
+				rpc_l->ec = changed.error ();
 			}
 			// Change representative for all wallet accounts
 			if (!rpc_l->ec && update_existing_accounts)

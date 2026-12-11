@@ -1979,16 +1979,15 @@ key_type wallet::key_type (nano::account const & account) const
 	return store.key_type (value);
 }
 
-void wallet::set_representative (nano::account const & rep_a)
+auto wallet::set_representative (nano::account const & rep) -> result<void>
 {
 	auto transaction = wallets.tx_begin_write ();
-
 	if (closed)
 	{
-		return;
+		return nano::error_wallet::wallet_not_found;
 	}
-
-	store.representative_set (transaction, rep_a);
+	store.representative_set (transaction, rep);
+	return {};
 }
 
 nano::account wallet::get_representative () const

@@ -1467,7 +1467,7 @@ TEST (wallet, receive_weight_change)
 	// The receiving wallet represents its accounts by the key itself
 	nano::keypair key;
 	system.wallet (1)->insert_adhoc (key.prv);
-	system.wallet (1)->set_representative (key.pub);
+	ASSERT_TRUE (system.wallet (1)->set_representative (key.pub));
 
 	// Sending the receive minimum to the key opens its account and the weight lands on its representative
 	ASSERT_NE (nullptr, system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, amount));

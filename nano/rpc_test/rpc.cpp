@@ -7416,7 +7416,7 @@ TEST (rpc, receive_unopened)
 	ASSERT_FALSE (node->store.account.exists (node->ledger.tx_begin_read (), key2.pub));
 	ASSERT_TRUE (node->ledger.any.block_exists (node->ledger.tx_begin_read (), send2->hash ()));
 	nano::public_key rep;
-	wallet->set_representative (rep);
+	ASSERT_TRUE (wallet->set_representative (rep));
 	wallet->insert_adhoc (key2.prv); // should not auto receive, amount sent was lower than minimum
 	request.put ("account", key2.pub.to_account ());
 	request.put ("block", send2->hash ().to_string ());
@@ -8700,4 +8700,37 @@ TEST (rpc, search_receivable_started)
 	wallet->lock ();
 	ASSERT_TRUE (wallet->is_locked ());
 	ASSERT_FALSE (wait_response (system, rpc_ctx, request).get<bool> ("started"));
+}
+
+/*
+ * wallet_representative_set gives a locked wallet a new representative, which needs no key, but refuses to update
+ * the accounts the wallet holds, which does
+ */
+TEST (rpc, wallet_representative_set_locked)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const representative_before = wallet->get_representative ();
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+	nano::keypair key;
+	boost::property_tree::ptree request;
+	request.put ("action", "wallet_representative_set");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("representative", key.pub.to_account ());
+
+	// A request that also updates the existing accounts is refused and changes nothing
+	request.put ("update_existing_accounts", true);
+	auto response_update = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Wallet is locked", response_update.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_update.count ("set"));
+	ASSERT_EQ (representative_before, wallet->get_representative ());
+
+	// The representative alone is set
+	request.put ("update_existing_accounts", false);
+	auto response_set = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("1", response_set.get<std::string> ("set"));
+	ASSERT_EQ (key.pub, wallet->get_representative ());
 }

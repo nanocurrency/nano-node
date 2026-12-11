@@ -307,7 +307,9 @@ public:
 	uint32_t get_deterministic_index () const;
 
 	// Representative management
-	void set_representative (nano::account const & rep);
+	// Sets the representative the wallet opens new accounts with
+	[[nodiscard]] result<void> set_representative (nano::account const & rep);
+	// Representative the wallet opens new accounts with, zero for a destroyed wallet
 	nano::account get_representative () const;
 
 	// Local wallet representatives

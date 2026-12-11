@@ -1908,7 +1908,8 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 			if (!this->wallet.wallet_m->is_locked ())
 			{
 				change_rep->setEnabled (false);
-				this->wallet.wallet_m->set_representative (representative_l);
+				// Fails only for a destroyed wallet, which the change below makes no block for either
+				std::ignore = this->wallet.wallet_m->set_representative (representative_l);
 				this->wallet.wallet_m->change_sync (this->wallet.account, representative_l);
 				change_rep->setEnabled (true);
 				show_button_success (*change_rep);
