@@ -16,6 +16,7 @@ TEST (wallet_result, error)
 	ASSERT_TRUE (succeeded);
 	std::error_code const no_error = succeeded.error ();
 	ASSERT_FALSE (no_error);
+	ASSERT_EQ (std::error_code{}, no_error);
 
 	// A failed one keeps its reason
 	nano::wallet::wallet_result<void> const failed{ nano::error_wallet::account_watch_only };

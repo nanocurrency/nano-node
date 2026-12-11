@@ -46,6 +46,7 @@ add_executable(
   enum_fair_queue.cpp
   enums.cpp
   epochs.cpp
+  error_codes.cpp
   fair_queue.cpp
   fair_ring.cpp
   fork_cache.cpp
