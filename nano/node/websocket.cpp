@@ -254,8 +254,8 @@ bool nano::websocket::vote_options::should_filter (nano::websocket::message cons
 	return should_filter_l;
 }
 
-nano::websocket::session::session (nano::websocket::listener & listener_a, socket_type socket_a, nano::logger & logger_a) :
-	ws_listener (listener_a),
+nano::websocket::session::session (std::shared_ptr<nano::websocket::listener> listener_a, socket_type socket_a, nano::logger & logger_a) :
+	ws_listener (std::move (listener_a)),
 	ws (std::move (socket_a)),
 	logger (logger_a)
 {
@@ -277,7 +277,7 @@ nano::websocket::session::~session ()
 		nano::unique_lock<nano::mutex> lk (subscriptions_mutex);
 		for (auto & subscription : subscriptions)
 		{
-			ws_listener.decrease_subscriber_count (subscription.first);
+			ws_listener->decrease_subscriber_count (subscription.first);
 		}
 	}
 }
@@ -510,7 +510,7 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 		std::unique_ptr<nano::websocket::options> options_l{ nullptr };
 		if (options_text_l && topic_l == nano::websocket::topic::confirmation)
 		{
-			options_l = std::make_unique<nano::websocket::confirmation_options> (options_text_l.value (), ws_listener.get_wallets (), logger);
+			options_l = std::make_unique<nano::websocket::confirmation_options> (options_text_l.value (), ws_listener->get_wallets (), logger);
 		}
 		else if (options_text_l && topic_l == nano::websocket::topic::vote)
 		{
@@ -532,7 +532,7 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 			logger.info (nano::log::type::websocket, "New subscription to topic: {} ({})", from_topic (topic_l), nano::util::to_str (remote));
 
 			subscriptions.emplace (topic_l, std::move (options_l));
-			ws_listener.increase_subscriber_count (topic_l);
+			ws_listener->increase_subscriber_count (topic_l);
 		}
 		action_succeeded = true;
 	}
@@ -556,7 +556,7 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 		{
 			logger.info (nano::log::type::websocket, "Removed subscription to topic: {} ({})", from_topic (topic_l), nano::util::to_str (remote));
 
-			ws_listener.decrease_subscriber_count (topic_l);
+			ws_listener->decrease_subscriber_count (topic_l);
 		}
 		action_succeeded = true;
 	}
@@ -640,7 +640,7 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 	{
 		// Create the session and initiate websocket handshake
 		std::shared_ptr<nano::websocket::session> session;
-		session = std::make_shared<nano::websocket::session> (*this, std::move (socket), logger);
+		session = std::make_shared<nano::websocket::session> (shared_from_this (), std::move (socket), logger);
 
 		// TODO: Why is this locking and unlocking mutex manually??
 		sessions_mutex.lock ();
