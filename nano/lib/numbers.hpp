@@ -1,5 +1,7 @@
 #pragma once
 
+#include <nano/lib/fwd.hpp>
+
 #include <boost/functional/hash_fwd.hpp>
 #include <boost/multiprecision/cpp_int.hpp>
 
@@ -183,6 +185,11 @@ public:
 
 public:
 	operator nano::uint256_t () const;
+
+	// Writes the 32 bytes of the hash
+	void serialize (nano::stream &) const;
+	// Reads the 32 bytes of the hash, returns true on error, which includes a stream that ends early
+	bool deserialize (nano::stream &);
 
 	auto operator<=> (nano::block_hash const & other) const
 	{
@@ -456,6 +463,21 @@ public:
 	using uint512_union::uint512_union;
 };
 
+// A qualified root as its compact form holds it: the root, and a flag byte telling apart the only two shapes a qualified root takes
+struct compact_root final
+{
+	// Bytes of the wire form
+	static std::size_t constexpr size = sizeof (nano::root) + sizeof (uint8_t);
+
+	nano::root root;
+	uint8_t flag; // 1 when the root is an account, which makes the previous zero; 0 when it is the previous block's hash
+
+	// Writes the wire form
+	void serialize (nano::stream &) const;
+	// Reads the wire form, returns true on error, which includes a flag other than 0 and 1
+	bool deserialize (nano::stream &);
+};
+
 class qualified_root : public uint512_union
 {
 public:
@@ -464,6 +486,8 @@ public:
 		uint512_union{ root.as_union (), previous.as_union () } {};
 	qualified_root (nano::uint512_t const & value) :
 		uint512_union{ value } {};
+	// The qualified root a compact form stands for: previous zero for flag 1, previous equal to the root for flag 0
+	explicit qualified_root (nano::compact_root const &);
 
 	nano::root root () const
 	{
@@ -475,6 +499,9 @@ public:
 		result.bytes = uint256s[1].bytes;
 		return result;
 	}
+
+	// The two parts of the compact form
+	nano::compact_root compact () const;
 };
 
 nano::signature sign_message (nano::raw_key const &, nano::public_key const &, nano::uint256_union const &);

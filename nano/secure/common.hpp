@@ -52,6 +52,26 @@ public:
 std::optional<topo_key> next_key (topo_key const & current);
 
 /**
+ * A block named by its hash together with the qualified root it sits at, so that forks of one root stay apart from blocks at other roots.
+ * On the wire it is the hash followed by the compact form of the qualified root.
+ */
+struct qualified_hash final
+{
+	// Bytes of the wire form
+	static std::size_t constexpr size = sizeof (nano::block_hash) + nano::compact_root::size;
+
+	nano::block_hash hash; // The named block
+	nano::qualified_root root; // Root the block sits at
+
+	// Writes the wire form
+	void serialize (nano::stream &) const;
+	// Reads the wire form, returns true on error
+	bool deserialize (nano::stream &);
+
+	bool operator== (nano::qualified_hash const &) const = default;
+};
+
+/**
  * Information on an unchecked block
  */
 class unchecked_info final

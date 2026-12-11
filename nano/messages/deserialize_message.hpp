@@ -34,10 +34,15 @@ enum class deserialize_message_status
 	invalid_asc_pull_ack_message,
 	invalid_vote_relay_req_message,
 	invalid_vote_relay_ack_message,
+	invalid_vote_req_message,
+	invalid_vote_ack_message,
+	invalid_vote_publish_message,
 	invalid_network,
 	outdated_version,
+	newer_message_version,
 	duplicate_publish_message,
 	duplicate_confirm_ack_message,
+	duplicate_vote_publish_message,
 };
 
 nano::stat::detail to_stat_detail (deserialize_message_status);
@@ -50,7 +55,7 @@ using deserialize_message_result = std::tuple<std::unique_ptr<nano::messages::me
 deserialize_message_header_result deserialize_message_header (nano::buffer_view, nano::network_constants const &);
 
 // Parses the payload that follows a header accepted by `deserialize_message_header`
-// A publish or confirm_ack carries `digest`, the one it entered a duplicate filter under, zero if it went through none
+// A publish, confirm_ack or vote_publish carries `digest`, the one it entered a duplicate filter under, zero if it went through none
 deserialize_message_result deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,

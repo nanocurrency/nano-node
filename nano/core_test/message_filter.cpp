@@ -93,7 +93,7 @@ TEST (message_filter, same_payload)
 	nano::messages::publish const publish{ network, make_receive () };
 	auto const payload = payload_of (publish);
 	ASSERT_EQ (payload.size (), nano::block::size (nano::block_type::change));
-	ASSERT_EQ (payload.size (), nano::vote::size (/* count */ 1));
+	ASSERT_EQ (payload.size (), nano::vote::body_size (/* count */ 1, nano::vote_version::v1));
 
 	// Headers under which the same payload is a change block and a vote
 	auto change_header = publish.header;
@@ -145,11 +145,10 @@ TEST (message_filter, header_flags)
 	versioned_header.version_using = voted.header.version_using - 1;
 	ASSERT_EQ (filter.hash (voted.header, payload_of (voted)), filter.hash (versioned_header, payload_of (voted)));
 
-	// The block type a vote's header still has room for says nothing about the vote
-	auto typed_header = voted.header;
-	typed_header.block_type_set (nano::block_type::state);
-	ASSERT_NE (voted.header.extensions, typed_header.extensions);
-	ASSERT_EQ (filter.hash (voted.header, payload_of (voted)), filter.hash (typed_header, payload_of (voted)));
+	// The vote version in a vote's header decides how its body reads, so the same bytes under another version are another vote
+	auto versioned_vote_header = voted.header;
+	versioned_vote_header.vote_version_set (static_cast<nano::vote_version> (2));
+	ASSERT_NE (filter.hash (voted.header, payload_of (voted)), filter.hash (versioned_vote_header, payload_of (voted)));
 }
 
 /*
@@ -200,11 +199,11 @@ TEST (message_filter, deduplicates)
 	auto const config = make_config (/* size */ 4);
 	nano::transport::message_filter const filter{ config };
 
-	// Of all the message types only publish and confirm_ack are deduplicated
+	// Of all the message types only publish, confirm_ack and vote_publish are deduplicated
 	for (auto const type : nano::enum_values<nano::messages::message_type> ())
 	{
 		SCOPED_TRACE (nano::messages::to_string (type));
-		auto const expected = type == nano::messages::message_type::publish || type == nano::messages::message_type::confirm_ack;
+		auto const expected = type == nano::messages::message_type::publish || type == nano::messages::message_type::confirm_ack || type == nano::messages::message_type::vote_publish;
 		ASSERT_EQ (expected, filter.deduplicates (type));
 	}
 
@@ -214,6 +213,7 @@ TEST (message_filter, deduplicates)
 	nano::transport::message_filter const disabled{ disabled_config };
 	ASSERT_FALSE (disabled.deduplicates (nano::messages::message_type::publish));
 	ASSERT_FALSE (disabled.deduplicates (nano::messages::message_type::confirm_ack));
+	ASSERT_FALSE (disabled.deduplicates (nano::messages::message_type::vote_publish));
 }
 
 /*
@@ -317,4 +317,53 @@ TEST (message_filter, advance_wrap)
 	filter.clear ();
 	ASSERT_FALSE (filter.contains (digest));
 	ASSERT_TRUE (filter.insert (digest));
+}
+
+/*
+ * A vote_publish digests by the body of its vote alone: sent by its representative's node or rebroadcast by a peer, and with bytes appended, it is one vote
+ * A confirm_ack carrying the same vote stays apart, since it may answer a confirm_req
+ * A vote_publish whose vote cannot be located, cut short or in a message or vote version this node cannot read, digests as a whole and matches no vote
+ */
+TEST (message_filter, vote_digest)
+{
+	auto const & network = nano::dev::network_params.network;
+	auto const config = make_config (/* size */ 4);
+	nano::transport::message_filter filter{ config };
+
+	// One vote in both kinds of vote_publish
+	nano::keypair key;
+	auto const vote = nano::test::make_vote (key, { nano::test::random_hash (), nano::test::random_hash () });
+	nano::messages::vote_publish const published{ network, vote };
+	auto const rebroadcast = nano::messages::vote_publish::rebroadcast (network, vote);
+
+	// Both digest alike
+	auto const digest = filter.hash (published.header, payload_of (published));
+	ASSERT_EQ (digest, filter.hash (rebroadcast.header, payload_of (rebroadcast)));
+
+	// Bytes past the vote leave the digest as it is
+	auto longer = payload_of (published);
+	longer.push_back (0xab);
+	ASSERT_EQ (digest, filter.hash (published.header, longer));
+
+	// A confirm_ack carrying the vote has the same body for its payload, yet digests apart
+	nano::messages::confirm_ack const confirm_ack{ network, vote };
+	ASSERT_NE (digest, filter.hash (confirm_ack.header, payload_of (confirm_ack)));
+
+	// Another vote digests differently
+	nano::messages::vote_publish const other{ network, nano::test::make_vote (key, { nano::test::random_hash () }) };
+	ASSERT_NE (digest, filter.hash (other.header, payload_of (other)));
+
+	// Cut short or naming another version, the payload matches neither the vote nor its own intact form
+	auto const intact = payload_of (published);
+	std::vector<uint8_t> const cut (intact.begin (), intact.end () - 1);
+	auto unknown = intact;
+	unknown[3] = 2; // The vote version, after the message version, the flags and the hash count
+	auto newer = intact;
+	newer[0] = 2; // The message version
+	std::vector<uint8_t> const empty;
+	for (auto const & payload : { cut, unknown, newer, empty })
+	{
+		ASSERT_NE (digest, filter.hash (published.header, payload));
+	}
+	ASSERT_NE (filter.hash (published.header, cut), filter.hash (published.header, unknown));
 }

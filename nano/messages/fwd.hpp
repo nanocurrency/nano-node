@@ -8,6 +8,7 @@ enum class message_type : uint8_t;
 enum class bulk_pull_account_flags : uint8_t;
 enum class asc_pull_type : uint8_t;
 enum class telemetry_maker : uint8_t;
+enum class vote_message_version : uint8_t;
 
 class message;
 class message_header;
@@ -29,6 +30,9 @@ class asc_pull_req;
 class asc_pull_ack;
 class vote_relay_req;
 class vote_relay_ack;
+class vote_req;
+class vote_ack;
+class vote_publish;
 }
 
 namespace nano

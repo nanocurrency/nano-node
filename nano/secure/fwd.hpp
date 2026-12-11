@@ -29,6 +29,7 @@ enum class vote_code : uint8_t;
 enum class vote_finality : uint8_t;
 enum class vote_source : uint8_t;
 enum class vote_type;
+enum class vote_version : uint8_t;
 }
 
 namespace nano::secure

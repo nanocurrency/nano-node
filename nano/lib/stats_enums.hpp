@@ -292,9 +292,13 @@ enum class detail
 	asc_pull_ack,
 	vote_relay_req,
 	vote_relay_ack,
+	vote_req,
+	vote_ack,
+	vote_publish,
 
 	// dropped messages
 	confirm_ack_zero_account,
+	vote_publish_zero_account,
 	confirm_req_not_voting,
 	confirm_req_empty,
 
@@ -381,7 +385,11 @@ enum class detail
 	invalid_asc_pull_ack_message,
 	invalid_vote_relay_req_message,
 	invalid_vote_relay_ack_message,
+	invalid_vote_req_message,
+	invalid_vote_ack_message,
+	invalid_vote_publish_message,
 	outdated_version,
+	newer_message_version,
 
 	// network
 	loop_keepalive,
@@ -499,6 +507,7 @@ enum class detail
 	// duplicate
 	duplicate_publish_message,
 	duplicate_confirm_ack_message,
+	duplicate_vote_publish_message,
 
 	// telemetry
 	invalid_signature,

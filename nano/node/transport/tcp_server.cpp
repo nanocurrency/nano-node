@@ -25,6 +25,8 @@ nano::deserialize_message_status duplicate_status (nano::messages::message_type 
 			return nano::deserialize_message_status::duplicate_publish_message;
 		case nano::messages::message_type::confirm_ack:
 			return nano::deserialize_message_status::duplicate_confirm_ack_message;
+		case nano::messages::message_type::vote_publish:
+			return nano::deserialize_message_status::duplicate_vote_publish_message;
 		default:
 			break;
 	}
@@ -270,6 +272,14 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 					node.stats.inc (nano::stat::type::filter, nano::stat::detail::duplicate_confirm_ack_message);
 				}
 				break;
+				case nano::deserialize_message_status::duplicate_vote_publish_message:
+				{
+					node.stats.inc (nano::stat::type::filter, nano::stat::detail::duplicate_vote_publish_message);
+				}
+				break;
+				// A message in a newer version than this node reads is skipped, and the connection carries on
+				case nano::deserialize_message_status::newer_message_version:
+					break;
 				default:
 				{
 					node.logger.debug (nano::log::type::tcp_server, "Error deserializing message: {} ({})",
@@ -593,6 +603,22 @@ void nano::transport::tcp_server::realtime_message_visitor::vote_relay_req (cons
 void nano::transport::tcp_server::realtime_message_visitor::vote_relay_ack (const nano::messages::vote_relay_ack & message)
 {
 	process = true;
+}
+
+void nano::transport::tcp_server::realtime_message_visitor::vote_req (const nano::messages::vote_req & message)
+{
+	process = true;
+}
+
+void nano::transport::tcp_server::realtime_message_visitor::vote_ack (const nano::messages::vote_ack & message)
+{
+	process = true;
+}
+
+void nano::transport::tcp_server::realtime_message_visitor::vote_publish (const nano::messages::vote_publish & message)
+{
+	process = true;
+	digest = message.digest;
 }
 
 /*
