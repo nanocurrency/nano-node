@@ -4904,13 +4904,13 @@ void nano::json_handler::wallet_destroy ()
 		nano::wallet_id wallet;
 		if (!wallet.decode_hex (wallet_text))
 		{
-			if (rpc_l->node.wallets.destroy (wallet))
+			if (auto const destroyed = rpc_l->node.wallets.destroy (wallet))
 			{
 				rpc_l->response_l.put ("destroyed", "1");
 			}
 			else
 			{
-				rpc_l->ec = nano::error_wallet::wallet_not_found;
+				rpc_l->ec = destroyed.error ();
 			}
 		}
 		else

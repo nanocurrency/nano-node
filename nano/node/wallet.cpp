@@ -2360,21 +2360,21 @@ void wallets::search_receivable_all ()
 	}
 }
 
-bool wallets::destroy (nano::wallet_id const & id)
+auto wallets::destroy (nano::wallet_id const & id) -> result<void>
 {
 	auto transaction (tx_begin_write ());
 	nano::lock_guard<nano::mutex> lock{ mutex };
 	auto existing (items.find (id));
 	if (existing == items.end ())
 	{
-		return false;
+		return nano::error_wallet::wallet_not_found;
 	}
 	auto wallet (existing->second);
 	// Closed with the write transaction and the mutex both held, so no operation is inside the wallet when its table goes
 	wallet->closed = true;
 	items.erase (existing);
 	wallet->store.destroy (transaction);
-	return true;
+	return {};
 }
 
 void wallets::reload ()

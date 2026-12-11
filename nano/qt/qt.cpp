@@ -483,7 +483,8 @@ nano::wallet::wallet_result<void> nano_qt::wallets_viewer::add_wallet (std::opti
 		// Fails only on a locked wallet, and nothing else knows the new wallet's id to lock it
 		if (auto restored = created->change_seed (*seed); !restored)
 		{
-			wallet.node.wallets.destroy (id);
+			// The wallet is gone either way
+			std::ignore = wallet.node.wallets.destroy (id);
 			return restored.error ();
 		}
 		wallet.node.logger.info (nano::log::type::qt, "Restored wallet {} from a seed", id);

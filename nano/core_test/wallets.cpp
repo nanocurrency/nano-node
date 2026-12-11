@@ -92,7 +92,7 @@ TEST (wallets, remove)
 		auto wallet (wallets.create (one));
 		ASSERT_NE (nullptr, wallet);
 		ASSERT_EQ (2, wallets.wallet_count ());
-		wallets.destroy (one);
+		ASSERT_TRUE (wallets.destroy (one));
 		ASSERT_EQ (1, wallets.wallet_count ());
 	}
 	{
@@ -118,7 +118,7 @@ TEST (wallets, create_from_json)
 		account = account_result.value ();
 		wallet->serialize_json (json);
 		ASSERT_FALSE (json.empty ());
-		wallets.destroy (id);
+		ASSERT_TRUE (wallets.destroy (id));
 		ASSERT_EQ (nullptr, wallets.open (id));
 	}
 	{
@@ -1105,7 +1105,7 @@ TEST (configured_wallet, fresh_data_dir)
 	auto & node = *system.nodes[0];
 	for (auto const & [id, wallet] : node.wallets.all_wallets ())
 	{
-		node.wallets.destroy (id);
+		ASSERT_TRUE (node.wallets.destroy (id));
 	}
 	ASSERT_TRUE (node.wallets.all_wallets ().empty ());
 	auto path = nano::unique_path ();
@@ -2066,4 +2066,28 @@ TEST (wallets, receive_cemented_send)
 	// The receivable one queues its receive, once for the one wallet that holds the destination
 	wallets.receive_cemented_send (receivable->hash (), source.pub);
 	EXPECT_EQ (1, wallets.actions.size ());
+}
+
+/*
+ * Destroying a wallet reports an id no wallet has as not found, which the id of a destroyed wallet is too
+ */
+TEST (wallets, destroy_unknown)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	auto wallets = make_wallets (node);
+	auto const count = wallets.wallet_count ();
+
+	// An id that was never used
+	ASSERT_EQ (nano::error_wallet::wallet_not_found, wallets.destroy (nano::random_wallet_id ()).error ());
+
+	// The id of a wallet that is gone already
+	auto const id = nano::random_wallet_id ();
+	ASSERT_NE (nullptr, wallets.create (id));
+	ASSERT_TRUE (wallets.destroy (id));
+	ASSERT_EQ (nano::error_wallet::wallet_not_found, wallets.destroy (id).error ());
+
+	// The other wallets are left alone
+	ASSERT_EQ (count, wallets.wallet_count ());
 }

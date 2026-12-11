@@ -462,12 +462,17 @@ public:
 	void stop ();
 
 	// Wallet management
+	// Wallet with the id, null when there is none
 	std::shared_ptr<wallet> open (nano::wallet_id const &);
+	// Creates an empty wallet under an id no wallet has yet, null when the store could not take it
 	std::shared_ptr<wallet> create (nano::wallet_id const &);
+	// Creates a wallet from its JSON export under an id no wallet has yet, null when the export or the store refused it
 	std::shared_ptr<wallet> create_from_json (nano::wallet_id const &, std::string const & json);
-	// Returns true if the wallet existed and was destroyed
-	bool destroy (nano::wallet_id const &);
+	// Destroys the wallet with the id and everything it holds, refusing an id no wallet has
+	[[nodiscard]] result<void> destroy (nano::wallet_id const &);
+	// Opens the wallets added to the store and closes those removed from it since they were loaded
 	void reload ();
+	// Forgets the ids that sends were made under, so that a repeated id sends again
 	void clear_send_ids ();
 
 	// Wallet queries, each returns a consistent snapshot
