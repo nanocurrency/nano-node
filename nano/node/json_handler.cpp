@@ -4834,7 +4834,7 @@ void nano::json_handler::wallet_change_seed ()
 					}
 					else
 					{
-						rpc_l->ec = nano::error_wallet::wallet_locked;
+						rpc_l->ec = changed.error ();
 					}
 				}
 			}
@@ -4889,7 +4889,7 @@ void nano::json_handler::wallet_create ()
 				}
 				else
 				{
-					rpc_l->ec = nano::error_wallet::wallet_locked;
+					rpc_l->ec = changed.error ();
 				}
 			}
 		}

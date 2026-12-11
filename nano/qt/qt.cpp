@@ -482,7 +482,7 @@ nano::error nano_qt::wallets_viewer::add_wallet (std::optional<nano::raw_key> co
 		if (auto restored = created->change_seed (*seed); !restored)
 		{
 			wallet.node.wallets.destroy (id);
-			return restored.error ();
+			return nano::error (restored.error ());
 		}
 		wallet.node.logger.info (nano::log::type::qt, "Restored wallet {} from a seed", id);
 	}

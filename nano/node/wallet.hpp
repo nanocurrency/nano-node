@@ -291,13 +291,15 @@ public:
 	nano::wallet::key_type key_type (nano::account const & account) const;
 
 	// Seed management
-	nano::result<nano::raw_key> get_seed () const;
+	// Seed the wallet derives its accounts from, which a locked wallet does not give out
+	result<nano::raw_key> get_seed () const;
 	// Replaces the seed and restores accounts 0..count from it, or up to the highest account in use when count is 0
-	nano::result<change_seed_result> change_seed (nano::raw_key const & seed, uint32_t count = 0);
+	result<change_seed_result> change_seed (nano::raw_key const & seed, uint32_t count = 0);
 	// Inserts accounts up to the highest one with ledger activity, does nothing when the wallet is locked
 	void deterministic_restore ();
 	// Scans accounts from index, returns the highest index with ledger activity, if any
 	std::optional<uint32_t> deterministic_check (uint32_t index);
+	// Seed index the wallet creates its next account at
 	uint32_t get_deterministic_index () const;
 
 	// Representative management

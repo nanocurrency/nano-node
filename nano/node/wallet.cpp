@@ -1730,28 +1730,28 @@ std::optional<uint32_t> wallet::deterministic_check_impl (nano::store::transacti
 	return result;
 }
 
-auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> nano::result<change_seed_result>
+auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> result<change_seed_result>
 {
-	change_seed_result result;
+	change_seed_result restored;
 	{
 		auto transaction = wallets.tx_begin_write ();
 
 		if (closed)
 		{
-			return nano::error (nano::error_wallet::wallet_not_found);
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto cipher = store.unlock (transaction);
 		if (!cipher)
 		{
-			return nano::error (nano::error_wallet::wallet_locked);
+			return nano::error_wallet::wallet_locked;
 		}
-		result.account = change_seed_impl (transaction, cipher.value (), seed, count);
-		result.count = store.deterministic_index_get (transaction);
+		restored.account = change_seed_impl (transaction, cipher.value (), seed, count);
+		restored.count = store.deterministic_index_get (transaction);
 	}
 	// The accounts were inserted inside the transaction, a full refresh registers the representatives among them now that it has committed
 	wallets.refresh_reps ();
-	return result;
+	return restored;
 }
 
 std::optional<nano::public_key> wallet::deterministic_insert_up_to_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t last)
@@ -1985,20 +1985,20 @@ nano::account wallet::get_representative () const
 	return store.representative (transaction);
 }
 
-nano::result<nano::raw_key> wallet::get_seed () const
+auto wallet::get_seed () const -> result<nano::raw_key>
 {
 	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto transaction = wallets.tx_begin_read ();
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 	return store.seed (transaction, cipher.value ());
 }

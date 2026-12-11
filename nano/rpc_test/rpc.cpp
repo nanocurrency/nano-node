@@ -8559,3 +8559,41 @@ TEST (rpc, wallet_password_enter_invalid)
 	ASSERT_EQ ("1", wait_response (system, rpc_ctx, request).get<std::string> ("valid"));
 	ASSERT_FALSE (wallet->is_locked ());
 }
+
+/*
+ * wallet_seed and wallet_change_seed answer with an error for a locked wallet, which keeps the seed it had
+ */
+TEST (rpc, wallet_seed_locked)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const seed_before = wallet->get_seed ().value ();
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+
+	// The seed is not given out
+	boost::property_tree::ptree request_seed;
+	request_seed.put ("action", "wallet_seed");
+	request_seed.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	auto response_seed = wait_response (system, rpc_ctx, request_seed);
+	ASSERT_EQ ("Wallet is locked", response_seed.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_seed.count ("seed"));
+
+	// And it is not replaced
+	nano::raw_key seed;
+	nano::random_pool::generate_block (seed.bytes.data (), seed.bytes.size ());
+	boost::property_tree::ptree request_change;
+	request_change.put ("action", "wallet_change_seed");
+	request_change.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request_change.put ("seed", seed.to_string ());
+	auto response_change = wait_response (system, rpc_ctx, request_change);
+	ASSERT_EQ ("Wallet is locked", response_change.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_change.count ("success"));
+	ASSERT_EQ (0, response_change.count ("last_restored_account"));
+
+	// Unlocked again, the wallet still has the seed it had
+	ASSERT_TRUE (wallet->enter_password (""));
+	ASSERT_EQ (seed_before, wallet->get_seed ().value ());
+}
