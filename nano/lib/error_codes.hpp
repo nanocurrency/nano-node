@@ -198,6 +198,7 @@ enum class error_wallet
 	generic = 1, // A wallet failure without a code of its own
 	account_not_found, // The wallet holds no entry for the account
 	account_watch_only, // The wallet holds the account without a key
+	bad_private_key, // The key data stored for the account does not yield its key
 	wallet_create_failed, // The wallet could not be created
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet
 	wallet_locked, // The wallet has to be unlocked first

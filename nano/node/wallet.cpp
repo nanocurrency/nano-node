@@ -354,17 +354,17 @@ nano::wallet::key_type wallet_store::key_type (nano::wallet::wallet_value const 
 	return result;
 }
 
-nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const & transaction, nano::account const & pub) const
+auto wallet_store::fetch (nano::store::transaction const & transaction, nano::account const & pub) const -> result<nano::raw_key>
 {
 	auto cipher = unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 	return fetch (transaction, cipher.value (), pub);
 }
 
-nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub) const
+auto wallet_store::fetch (nano::store::transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub) const -> result<nano::raw_key>
 {
 	release_assert (cipher.issuer == this);
 	auto value = entry_get_raw (transaction, pub);
@@ -374,7 +374,7 @@ nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const 
 	{
 		case key_type::watch:
 		{
-			return nano::error (nano::error_wallet::account_not_found);
+			return nano::error_wallet::account_not_found;
 		}
 		case key_type::deterministic:
 		{
@@ -390,7 +390,7 @@ nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const 
 		}
 		default:
 		{
-			return nano::error (nano::error_common::bad_private_key);
+			return nano::error_wallet::bad_private_key;
 		}
 	}
 
@@ -398,7 +398,7 @@ nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const 
 	nano::public_key compare = nano::pub_key (prv);
 	if (pub != compare)
 	{
-		return nano::error (nano::error_common::bad_private_key);
+		return nano::error_wallet::bad_private_key;
 	}
 
 	return prv;
@@ -2018,17 +2018,17 @@ auto wallet::set_work (nano::public_key const & pub, uint64_t work) -> result<vo
 	return store.work_put (transaction, pub, work);
 }
 
-nano::result<nano::raw_key> wallet::fetch_prv (nano::account const & pub_a) const
+auto wallet::fetch_prv (nano::account const & pub) const -> result<nano::raw_key>
 {
 	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto transaction = wallets.tx_begin_read ();
-	return store.fetch (transaction, pub_a);
+	return store.fetch (transaction, pub);
 }
 
 std::unordered_set<nano::account> wallet::reps () const

@@ -132,9 +132,9 @@ public:
 	// Stores an entry as it is, for an account or a special slot
 	void entry_put_raw (nano::store::write_transaction const &, nano::account const & pub, value const & entry);
 	// Private key of the account, or the reason there is none: a locked wallet or an account it cannot sign for
-	nano::result<nano::raw_key> fetch (nano::store::transaction const &, nano::account const & pub) const;
+	result<nano::raw_key> fetch (nano::store::transaction const &, nano::account const & pub) const;
 	// The same for a wallet that was unlocked earlier
-	nano::result<nano::raw_key> fetch (nano::store::transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub) const;
+	result<nano::raw_key> fetch (nano::store::transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub) const;
 	// Whether the wallet holds an entry for the account, with a key or watch-only
 	bool exists (nano::store::transaction const &, nano::account const & pub) const;
 
@@ -297,7 +297,7 @@ public:
 	std::unordered_set<nano::account> reps () const;
 
 	// Key retrieval
-	nano::result<nano::raw_key> fetch_prv (nano::account const & pub) const;
+	result<nano::raw_key> fetch_prv (nano::account const & pub) const;
 
 	// Block actions
 	std::shared_ptr<nano::block> change_action (nano::account const & source, nano::account const & representative, uint64_t work = 0, bool generate_work = true);

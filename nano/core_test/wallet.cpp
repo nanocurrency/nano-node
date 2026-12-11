@@ -1760,9 +1760,9 @@ TEST (wallet_store, deterministic_restore_existing_entries)
 	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value ((uint64_t{ 1 } << 32) | 7, 9));
 	wallet.entry_put_raw (transaction, pub[3], nano::wallet::wallet_value (uint64_t{ 2 } << 32, 9));
 	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[0]).error (), nano::error_wallet::account_not_found);
-	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[1]).error (), nano::error_common::bad_private_key);
-	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[2]).error (), nano::error_common::bad_private_key);
-	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[3]).error (), nano::error_common::bad_private_key);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[1]).error (), nano::error_wallet::bad_private_key);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[2]).error (), nano::error_wallet::bad_private_key);
+	ASSERT_EQ (wallet.fetch (transaction, cipher, pub[3]).error (), nano::error_wallet::bad_private_key);
 
 	// Indexes 4 and 5 already sign, as an imported copy and as a seed entry, and both hold cached work
 	ASSERT_EQ (pub[4], wallet.insert_adhoc (transaction, cipher, prv[4]));
@@ -1869,7 +1869,7 @@ TEST (wallet_store, import_existing_entries)
 	nano::keypair watched, unusable, absent;
 	ASSERT_FALSE (destination.insert_watch (transaction, watched.pub));
 	destination.entry_put_raw (transaction, unusable.pub, unusable_entry);
-	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_common::bad_private_key);
+	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_wallet::bad_private_key);
 
 	// It already signs for two more, as a seed account and as an imported key, both with cached work
 	auto seeded = destination.deterministic_insert (transaction, cipher);
@@ -1888,7 +1888,7 @@ TEST (wallet_store, import_existing_entries)
 	source.entry_put_raw (transaction, damaged.pub, unusable_entry);
 
 	// The import reports the unreadable entry and leaves it in the source, which is otherwise emptied
-	ASSERT_EQ (destination.import (transaction, source), nano::error_common::bad_private_key);
+	ASSERT_EQ (destination.import (transaction, source), nano::error_wallet::bad_private_key);
 	ASSERT_FALSE (destination.exists (transaction, damaged.pub));
 	ASSERT_EQ (std::vector<nano::account>{ damaged.pub }, source.accounts (transaction));
 
@@ -1928,7 +1928,7 @@ TEST (wallet_store, move_existing_entries)
 	nano::keypair watched, unusable, absent;
 	ASSERT_FALSE (destination.insert_watch (transaction, watched.pub));
 	destination.entry_put_raw (transaction, unusable.pub, unusable_entry);
-	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_common::bad_private_key);
+	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_wallet::bad_private_key);
 
 	// It already signs for two more, as a seed account and as an imported key, both with cached work
 	auto seeded = destination.deterministic_insert (transaction, cipher);
@@ -1947,7 +1947,7 @@ TEST (wallet_store, move_existing_entries)
 	source.entry_put_raw (transaction, damaged.pub, unusable_entry);
 
 	// A batch that includes the unreadable entry is refused before anything moves
-	ASSERT_EQ (destination.move (transaction, source, { absent.pub, damaged.pub, watched.pub }), nano::error_common::bad_private_key);
+	ASSERT_EQ (destination.move (transaction, source, { absent.pub, damaged.pub, watched.pub }), nano::error_wallet::bad_private_key);
 	ASSERT_FALSE (destination.exists (transaction, absent.pub));
 	ASSERT_FALSE (destination.fetch (transaction, cipher, watched.pub));
 	ASSERT_EQ (6, source.accounts (transaction).size ());
@@ -2037,7 +2037,7 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 	wallet.entry_put_raw (transaction, pub[4], nano::wallet::wallet_value (uint64_t{ 2 } << 32, 9));
 	for (uint32_t index = 2; index < 5; ++index)
 	{
-		ASSERT_EQ (wallet.fetch (transaction, cipher, pub[index]).error (), nano::error_common::bad_private_key);
+		ASSERT_EQ (wallet.fetch (transaction, cipher, pub[index]).error (), nano::error_wallet::bad_private_key);
 	}
 
 	// Index 5 is an imported key and a first call at index 6 writes its seed entry, then both get cached work
