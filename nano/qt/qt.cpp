@@ -568,7 +568,7 @@ nano_qt::import::import (nano_qt::wallet & wallet_a) :
 			show_line_ok (*filename);
 			std::stringstream contents;
 			contents << stream.rdbuf ();
-			if (!this->wallet.wallet_m->import (contents.str (), password->text ().toStdString ().c_str ()))
+			if (this->wallet.wallet_m->import (contents.str (), password->text ().toStdString ().c_str ()))
 			{
 				show_line_ok (*password);
 				this->wallet.accounts.refresh ();

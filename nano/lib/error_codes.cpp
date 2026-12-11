@@ -315,6 +315,8 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Invalid password";
 		case nano::error_wallet::wallet_create_failed:
 			return "Failed to create wallet";
+		case nano::error_wallet::wallet_import_failed:
+			return "Failed to import wallet";
 		case nano::error_wallet::wallet_lmdb_max_dbs:
 			return "Failed to create wallet. Increase lmdb_max_dbs in node config";
 		case nano::error_wallet::wallet_locked:

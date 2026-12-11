@@ -1087,33 +1087,33 @@ bool wallet::exists (nano::public_key const & account_a)
 	return store.exists (transaction, account_a);
 }
 
-bool wallet::import (std::string const & json_a, std::string const & password_a)
+auto wallet::import (std::string const & json, std::string const & password) -> result<void>
 {
-	bool error (true);
 	auto transaction (wallets.tx_begin_write ());
-
 	if (closed)
 	{
-		return true;
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	nano::uint256_union id;
 	random_pool::generate_block (id.bytes.data (), id.bytes.size ());
 	try
 	{
-		auto temp = std::make_unique<wallet_store> (wallets.kdf, transaction, wallets.backend, 1, id.to_string (), json_a);
-		if (temp->attempt_password (transaction, password_a))
+		// The export is opened as a wallet of its own for as long as its entries are taken over
+		auto temp = std::make_unique<wallet_store> (wallets.kdf, transaction, wallets.backend, 1, id.to_string (), json);
+		auto imported = temp->attempt_password (transaction, password);
+		if (imported)
 		{
-			auto const imported = store.import (transaction, *temp);
-			error = !imported;
+			imported = store.import (transaction, *temp);
 		}
 		temp->destroy (transaction);
+		return imported;
 	}
 	catch (std::exception const & ex)
 	{
 		logger.error (nano::log::type::wallet, "Failed to import wallet: {}", ex.what ());
+		return nano::error_wallet::wallet_import_failed;
 	}
-	return error;
 }
 
 void wallet::serialize_json (std::string & json_a)

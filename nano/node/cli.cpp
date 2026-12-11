@@ -1484,14 +1484,15 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 							}
 							if (valid)
 							{
-								if (existing->import (contents.str (), password))
+								auto const imported = existing->import (contents.str (), password);
+								if (imported)
 								{
-									std::cerr << "Unable to import wallet\n";
-									ec = nano::error_cli::invalid_arguments;
+									std::cout << "Import completed\n";
 								}
 								else
 								{
-									std::cout << "Import completed\n";
+									std::cerr << "Unable to import wallet\n";
+									ec = nano::error_cli::invalid_arguments;
 								}
 							}
 							else

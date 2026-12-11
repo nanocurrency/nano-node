@@ -202,6 +202,7 @@ enum class error_wallet
 	bad_public_key, // The key is one of the wallet's own entries, not an account
 	invalid_password, // The password does not unlock the wallet
 	wallet_create_failed, // The wallet could not be created
+	wallet_import_failed, // The export could not be read as a wallet
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet
 	wallet_locked, // The wallet has to be unlocked first
 	wallet_not_found // No wallet has the id, or the wallet was destroyed while it was still held
