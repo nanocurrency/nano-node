@@ -2,9 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <iosfwd>
-
-struct uint8_char_traits;
 
 namespace nano
 {
@@ -84,7 +81,6 @@ using rate_limiter_st = nano::rate_limiter_impl<nano::null_mutex>;
 enum class node_capabilities : uint64_t;
 using node_capabilities_flags = nano::enum_flags<nano::node_capabilities>;
 
-using stream = std::basic_streambuf<uint8_t, uint8_char_traits>;
 class stream_reader;
 class stream_writer;
 

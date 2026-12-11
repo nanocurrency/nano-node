@@ -1,5 +1,7 @@
+#include <nano/lib/assert.hpp>
 #include <nano/lib/stream.hpp>
 
+#include <stdexcept>
 #include <utility>
 
 namespace
