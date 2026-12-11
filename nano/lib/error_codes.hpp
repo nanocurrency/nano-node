@@ -6,6 +6,7 @@
 
 // Convenience macro to implement the standard boilerplate for using std::error_code with enums
 // Use this at the end of any header defining one or more error code enums.
+// The zero value, which no family defines, converts to the default error code, so a value-initialized enum reads as no error
 #define REGISTER_ERROR_CODES(namespace_name, enum_type)                                                    \
 	namespace namespace_name                                                                               \
 	{                                                                                                      \
@@ -29,6 +30,10 @@
                                                                                                            \
 	inline std::error_code make_error_code (::namespace_name::enum_type err)                               \
 	{                                                                                                      \
+		if (static_cast<int> (err) == 0)                                                                   \
+		{                                                                                                  \
+			return {};                                                                                     \
+		}                                                                                                  \
 		return { static_cast<int> (err), enum_type##_category () };                                        \
 	}                                                                                                      \
 	}                                                                                                      \
