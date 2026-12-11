@@ -30,6 +30,12 @@ bool nano::duplicate_filter::insert (std::span<uint8_t const> bytes, uint64_t do
 
 bool nano::duplicate_filter::insert (nano::filter_digest const & digest)
 {
+	// Without slots nothing is held, so every digest is new
+	if (items.empty ())
+	{
+		return true;
+	}
+
 	auto & slot = items[index_of (digest)];
 	auto const tag = tag_of (digest);
 
@@ -58,6 +64,11 @@ bool nano::duplicate_filter::contains (std::span<uint8_t const> bytes, uint64_t 
 
 bool nano::duplicate_filter::contains (nano::filter_digest const & digest) const
 {
+	if (items.empty ())
+	{
+		return false;
+	}
+
 	// The slot first and the epoch after it, as in insert ()
 	auto const existing = items[index_of (digest)].load (std::memory_order_relaxed);
 	auto const epoch = current_epoch.load (std::memory_order_relaxed);
@@ -71,6 +82,11 @@ void nano::duplicate_filter::erase (std::span<uint8_t const> bytes, uint64_t dom
 
 void nano::duplicate_filter::erase (nano::filter_digest const & digest)
 {
+	if (items.empty ())
+	{
+		return;
+	}
+
 	auto & slot = items[index_of (digest)];
 	auto const tag = tag_of (digest);
 
