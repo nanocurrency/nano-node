@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nano/node/node.hpp>
+#include <nano/wallet/wallet_result.hpp>
 
 #include <boost/thread.hpp>
 
@@ -214,7 +215,7 @@ public:
 
 private:
 	// Adds a wallet to the store, restoring the accounts of seed when given, and shows it
-	nano::error add_wallet (std::optional<nano::raw_key> const & seed);
+	[[nodiscard]] nano::wallet::wallet_result<void> add_wallet (std::optional<nano::raw_key> const & seed);
 };
 class import
 {
@@ -335,7 +336,7 @@ public:
 	// Shows an account of the shown wallet and reports it to selection_observer
 	void select_account (nano::account const &);
 	// Shows another wallet of the store with its first account, creating one in a wallet that has none
-	nano::error select_wallet (nano::wallet_id const &);
+	[[nodiscard]] nano::wallet::wallet_result<void> select_wallet (nano::wallet_id const &);
 
 	void update_connected ();
 	void empty_password ();

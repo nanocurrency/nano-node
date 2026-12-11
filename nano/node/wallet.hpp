@@ -5,7 +5,6 @@
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/numbers_templ.hpp>
-#include <nano/lib/result.hpp>
 #include <nano/lib/thread_pool.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/node/fwd.hpp>
@@ -567,5 +566,5 @@ private:
 };
 
 /** Opens the wallet \p config points at and points \p config at one of its accounts, falling back to an existing wallet or account and creating one when there is none */
-nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets &, nano::wallet_config & config);
+wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets &, nano::wallet_config & config);
 }

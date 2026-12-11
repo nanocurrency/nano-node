@@ -121,7 +121,7 @@ public:
 				if (!opened)
 				{
 					splash->hide ();
-					show_error ("Unable to open wallet: " + opened.error ().get_message ());
+					show_error ("Unable to open wallet: " + make_error_code (opened.error ()).message ());
 					std::exit (1);
 				}
 				auto wallet = opened.value ();

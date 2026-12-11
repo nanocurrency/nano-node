@@ -1382,7 +1382,7 @@ TEST (qt_wallet, use_wallet_destroyed)
 	ASSERT_TRUE (node.wallets.destroy (id));
 	use_wallet (*wallet, id);
 	ASSERT_EQ (system_wallet, wallet->wallet_m);
-	ASSERT_EQ (nano::error (nano::error_wallet::wallet_not_found).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
+	ASSERT_EQ (make_error_code (nano::error_wallet::wallet_not_found).message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
 
 	// The failed pick refreshes the list without it
 	ASSERT_EQ (-1, wallet_row (*wallet, id));
@@ -1453,7 +1453,7 @@ TEST (qt_wallet, use_wallet_lock_state)
 	ASSERT_EQ (open, wallet->wallet_m);
 	ASSERT_EQ (key, wallet->account);
 	ASSERT_TRUE (empty->accounts ().empty ());
-	ASSERT_EQ (nano::error (nano::error_wallet::wallet_locked).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
+	ASSERT_EQ (make_error_code (nano::error_wallet::wallet_locked).message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
 }
 
 /*

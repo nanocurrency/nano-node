@@ -2,6 +2,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/config.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/result.hpp>
 #include <nano/lib/walletconfig.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
@@ -1082,11 +1083,12 @@ nano::result<std::shared_ptr<nano::wallet::wallet>> open_wallet_from_config_file
 		return error;
 	}
 	auto opened = nano::wallet::open_configured_wallet (node.wallets, config);
-	if (opened)
+	if (!opened)
 	{
-		nano::write_wallet_config (config, data_path);
+		return nano::error (opened.error ());
 	}
-	return opened;
+	nano::write_wallet_config (config, data_path);
+	return opened.value ();
 }
 
 std::string read_file (std::filesystem::path const & path)

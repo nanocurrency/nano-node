@@ -2787,7 +2787,7 @@ nano::container_info wallets::container_info () const
 	return info;
 }
 
-nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets, nano::wallet_config & config)
+wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets, nano::wallet_config & config)
 {
 	auto wallet = wallets.open (config.wallet);
 	if (wallet == nullptr)
@@ -2807,7 +2807,7 @@ nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets,
 			if (wallet == nullptr)
 			{
 				// create has logged the cause
-				return nano::error (nano::error_wallet::wallet_create_failed);
+				return nano::error_wallet::wallet_create_failed;
 			}
 			wallets.logger.info (nano::log::type::wallet, "Created wallet {}", config.wallet);
 		}
@@ -2830,7 +2830,7 @@ nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets,
 			auto inserted = wallet->deterministic_insert ();
 			if (!inserted)
 			{
-				return nano::error (inserted.error ());
+				return inserted.error ();
 			}
 			config.account = inserted.value ();
 		}
