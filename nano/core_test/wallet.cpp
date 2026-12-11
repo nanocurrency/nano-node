@@ -1120,7 +1120,7 @@ TEST (wallet, deterministic_restore_next)
 	// The next deterministic account receives a block while the wallet only watches it
 	auto prv = nano::deterministic_key (seed1, 1);
 	auto pub = nano::pub_key (prv);
-	ASSERT_FALSE (wallet->insert_watch (pub));
+	ASSERT_TRUE (wallet->insert_watch (pub));
 	wallet->insert_adhoc (nano::dev::genesis_key.prv, false);
 	auto block (wallet->send_action (nano::dev::genesis_key.pub, pub, 100));
 	ASSERT_NE (nullptr, block);
@@ -1487,7 +1487,7 @@ TEST (wallet, watch_only_cannot_sign)
 
 	// The wallet only watches the genesis account
 	auto const & source = nano::dev::genesis_key.pub;
-	ASSERT_FALSE (wallet->insert_watch (source));
+	ASSERT_TRUE (wallet->insert_watch (source));
 	EXPECT_EQ (nano::wallet::key_type::watch, wallet->key_type (source));
 
 	// Both actions fail and the account keeps its head
@@ -1547,8 +1547,8 @@ TEST (wallet_store, import_json_watch_only)
 
 	// The source watches two accounts, and the destination already owns the second one
 	nano::keypair watched, already_owned;
-	ASSERT_FALSE (source->insert_watch (watched.pub));
-	ASSERT_FALSE (source->insert_watch (already_owned.pub));
+	ASSERT_TRUE (source->insert_watch (watched.pub));
+	ASSERT_TRUE (source->insert_watch (already_owned.pub));
 	ASSERT_TRUE (destination->insert_adhoc (already_owned.prv, false));
 
 	// This signing key has zero plaintext but a nonzero encrypted entry in the backup
@@ -1588,9 +1588,9 @@ TEST (wallet, restore_watched_seed_accounts)
 	auto first = nano::deterministic_key (seed, 0);
 	auto second = nano::deterministic_key (seed, 1);
 	auto third = nano::deterministic_key (seed, 2);
-	ASSERT_FALSE (wallet->insert_watch (nano::pub_key (first)));
+	ASSERT_TRUE (wallet->insert_watch (nano::pub_key (first)));
 	ASSERT_TRUE (wallet->insert_adhoc (second, false));
-	ASSERT_FALSE (wallet->insert_watch (nano::pub_key (third)));
+	ASSERT_TRUE (wallet->insert_watch (nano::pub_key (third)));
 
 	// Restoring indexes 0..2 ends at the third account and continues allocation after it
 	auto restored = wallet->change_seed (seed, 2);
@@ -1625,10 +1625,10 @@ TEST (wallet, move_accounts_batch)
 	nano::keypair first, last, watched, missing;
 	ASSERT_TRUE (source->insert_adhoc (first.prv, false));
 	ASSERT_TRUE (source->insert_adhoc (last.prv, false));
-	ASSERT_FALSE (source->insert_watch (watched.pub));
+	ASSERT_TRUE (source->insert_watch (watched.pub));
 
 	// A watch-only destination entry must also survive a rejected move
-	ASSERT_FALSE (destination->insert_watch (last.pub));
+	ASSERT_TRUE (destination->insert_watch (last.pub));
 
 	// An unavailable account in the middle of the batch rejects the whole move
 	for (auto const & unavailable : { missing.pub, watched.pub })
@@ -1709,7 +1709,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 
 	// The destination only watches a second account whose key the source holds
 	nano::keypair watched;
-	ASSERT_FALSE (destination->insert_watch (watched.pub));
+	ASSERT_TRUE (destination->insert_watch (watched.pub));
 	ASSERT_TRUE (source->insert_adhoc (watched.prv, false));
 
 	// Both accounts leave the source
@@ -1755,7 +1755,7 @@ TEST (wallet_store, deterministic_restore_existing_entries)
 	}
 
 	// Index 0 is watched, indexes 1..3 hold key data that cannot sign: an encrypted key of another account, a seed entry for another index and a value of no known type
-	ASSERT_FALSE (wallet.insert_watch (transaction, pub[0]));
+	ASSERT_TRUE (wallet.insert_watch (transaction, pub[0]));
 	wallet.entry_put_raw (transaction, pub[1], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
 	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value ((uint64_t{ 1 } << 32) | 7, 9));
 	wallet.entry_put_raw (transaction, pub[3], nano::wallet::wallet_value (uint64_t{ 2 } << 32, 9));
@@ -1823,7 +1823,7 @@ TEST (wallet_store, deterministic_insert_existing_entries)
 	}
 
 	// Index 0 is watched, index 1 an imported copy that signs, index 2 holds key data that cannot sign and indexes 4 and 5 were inserted by index
-	ASSERT_FALSE (wallet.insert_watch (transaction, pub[0]));
+	ASSERT_TRUE (wallet.insert_watch (transaction, pub[0]));
 	ASSERT_EQ (pub[1], wallet.insert_adhoc (transaction, cipher, prv[1]));
 	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
 	ASSERT_EQ (pub[4], wallet.deterministic_insert (transaction, cipher, 4u).account);
@@ -1867,7 +1867,7 @@ TEST (wallet_store, import_existing_entries)
 
 	// The destination watches one account, cannot sign with what it holds for a second, and has none for a third
 	nano::keypair watched, unusable, absent;
-	ASSERT_FALSE (destination.insert_watch (transaction, watched.pub));
+	ASSERT_TRUE (destination.insert_watch (transaction, watched.pub));
 	destination.entry_put_raw (transaction, unusable.pub, unusable_entry);
 	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_wallet::bad_private_key);
 
@@ -1926,7 +1926,7 @@ TEST (wallet_store, move_existing_entries)
 
 	// The destination watches one account, cannot sign with what it holds for a second, and has none for a third
 	nano::keypair watched, unusable, absent;
-	ASSERT_FALSE (destination.insert_watch (transaction, watched.pub));
+	ASSERT_TRUE (destination.insert_watch (transaction, watched.pub));
 	destination.entry_put_raw (transaction, unusable.pub, unusable_entry);
 	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_wallet::bad_private_key);
 
@@ -1984,20 +1984,20 @@ TEST (wallet, insert_watch_accounts)
 	nano::keypair first, last;
 
 	// A reserved account number in the middle of the batch refuses the accounts around it
-	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, nano::account{ 1 }, last.pub }), nano::error_common::bad_public_key);
+	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, nano::account{ 1 }, last.pub }).error (), nano::error_wallet::bad_public_key);
 	ASSERT_FALSE (wallet->exists (first.pub));
 	ASSERT_FALSE (wallet->exists (last.pub));
 
 	// A locked wallet refuses a valid batch
 	ASSERT_FALSE (wallet->rekey ("password"));
 	wallet->lock ();
-	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, last.pub }), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, last.pub }).error (), nano::error_wallet::wallet_locked);
 	ASSERT_FALSE (wallet->exists (first.pub));
 	ASSERT_FALSE (wallet->exists (last.pub));
 
 	// Unlocked, the same batch adds both accounts without a key
 	ASSERT_FALSE (wallet->enter_password ("password"));
-	ASSERT_FALSE (wallet->insert_watch_accounts ({ first.pub, last.pub }));
+	ASSERT_TRUE (wallet->insert_watch_accounts ({ first.pub, last.pub }));
 	ASSERT_EQ (wallet->fetch_prv (first.pub).error (), nano::error_wallet::account_not_found);
 	ASSERT_EQ (wallet->fetch_prv (last.pub).error (), nano::error_wallet::account_not_found);
 	ASSERT_TRUE (wallet->exists (first.pub));
@@ -2029,7 +2029,7 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 	}
 
 	// Index 0 has no entry and index 1 is watched
-	ASSERT_FALSE (wallet.insert_watch (transaction, pub[1]));
+	ASSERT_TRUE (wallet.insert_watch (transaction, pub[1]));
 
 	// Indexes 2..4 hold key data that cannot sign: an encrypted key of another account, a seed entry for another index and a value of no known type
 	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
@@ -2262,7 +2262,7 @@ TEST (wallet_store, work_put)
 	nano::keypair absent;
 	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
 	auto const seeded = wallet.deterministic_insert (transaction, cipher);
-	ASSERT_FALSE (wallet.insert_watch (transaction, watched.pub));
+	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
 
 	// The accounts with a key take the work
 	ASSERT_TRUE (wallet.work_put (transaction, imported.pub, 9));
@@ -2297,7 +2297,7 @@ TEST (wallet, work_cache_blocking_watch_only)
 	auto wallet = system.wallet (0);
 
 	// The wallet only watches the genesis account when work for its frontier is generated and about to be stored
-	ASSERT_FALSE (wallet->insert_watch (nano::dev::genesis_key.pub));
+	ASSERT_TRUE (wallet->insert_watch (nano::dev::genesis_key.pub));
 	wallet->work_cache_blocking (nano::dev::genesis_key.pub, node.latest (nano::dev::genesis_key.pub));
 
 	// Nothing was stored for it
@@ -2323,7 +2323,7 @@ TEST (wallet_store, erase)
 	nano::keypair watched;
 	nano::keypair absent;
 	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
-	ASSERT_FALSE (wallet.insert_watch (transaction, watched.pub));
+	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
 
 	// Both entries are erased
 	ASSERT_TRUE (wallet.erase (transaction, imported.pub));
@@ -2340,4 +2340,32 @@ TEST (wallet_store, erase)
 	ASSERT_FALSE (salt.key.is_zero ());
 	ASSERT_EQ (nano::error_wallet::account_not_found, wallet.erase (transaction, nano::wallet::wallet_store::salt_special).error ());
 	ASSERT_EQ (salt.key, wallet.entry_get_raw (transaction, nano::wallet::wallet_store::salt_special).key);
+}
+
+/*
+ * Watching an account adds an entry without a key unless the wallet holds one for the account already. A key in
+ * the range of the wallet's own entries is no account and is refused
+ */
+TEST (wallet_store, insert_watch)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+
+	// An account the wallet does not hold gets a watch-only entry
+	nano::keypair watched;
+	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
+	ASSERT_TRUE (wallet.exists (transaction, watched.pub));
+	ASSERT_EQ (nano::wallet::key_type::watch, wallet.key_type (wallet.entry_get_raw (transaction, watched.pub)));
+
+	// An account the wallet holds a key for keeps that key
+	nano::keypair imported;
+	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
+	ASSERT_TRUE (wallet.insert_watch (transaction, imported.pub));
+	ASSERT_EQ (imported.prv, wallet.fetch (transaction, cipher, imported.pub).value ());
+
+	// A special entry is no account and is refused
+	ASSERT_EQ (nano::error_wallet::bad_public_key, wallet.insert_watch (transaction, nano::wallet::wallet_store::salt_special).error ());
 }

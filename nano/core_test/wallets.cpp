@@ -1023,7 +1023,7 @@ TEST (wallets, rep_keys_cache_watch_only_representative)
 
 	// Genesis holds the entire supply, so it qualifies as a representative by weight. Add it as a
 	// watch-only account (no private key), exactly as wallet_add_watch does.
-	ASSERT_FALSE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
+	ASSERT_TRUE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 
 	// Must not abort even though a representative-weight account has no fetchable private key.
 	node.wallets.refresh_reps ();
@@ -1499,7 +1499,7 @@ TEST (wallets, representative_in_multiple_wallets)
 	};
 
 	// A watched copy in the primary wallet leaves the key of the secondary wallet usable
-	ASSERT_FALSE (primary->insert_watch (rep.pub));
+	ASSERT_TRUE (primary->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (0, signer_count ());
 	ASSERT_TRUE (secondary->insert_adhoc (rep.prv, false));
@@ -1548,7 +1548,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	};
 
 	// The first wallet watches the representative and the second holds its key
-	ASSERT_FALSE (first->insert_watch (rep.pub));
+	ASSERT_TRUE (first->insert_watch (rep.pub));
 	ASSERT_TRUE (second->insert_adhoc (rep.prv, false));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
@@ -1558,7 +1558,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	ASSERT_TRUE (first->remove_account (rep.pub));
 	ASSERT_TRUE (second->remove_account (rep.pub));
 	ASSERT_TRUE (first->insert_adhoc (rep.prv, false));
-	ASSERT_FALSE (second->insert_watch (rep.pub));
+	ASSERT_TRUE (second->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
 	EXPECT_EQ (1, signer_count ());
@@ -1646,8 +1646,8 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }));
-	EXPECT_TRUE (wallet->insert_watch (added.pub));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch (added.pub).error ());
 	nano::raw_key seed;
 	seed = 1;
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_seed (seed).error ());

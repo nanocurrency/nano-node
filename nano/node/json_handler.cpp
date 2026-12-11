@@ -4695,7 +4695,6 @@ void nano::json_handler::wallet_add_watch ()
 {
 	node.workers.post (create_worker_task ([] (std::shared_ptr<nano::json_handler> const & rpc_l) {
 		auto wallet (rpc_l->wallet_impl ());
-		rpc_l->wallet_locked_impl (wallet);
 		if (!rpc_l->ec)
 		{
 			std::vector<nano::account> accounts;
@@ -4710,10 +4709,14 @@ void nano::json_handler::wallet_add_watch ()
 			}
 			if (!rpc_l->ec)
 			{
-				rpc_l->ec = wallet->insert_watch_accounts (accounts);
-				if (!rpc_l->ec)
+				auto const watched = wallet->insert_watch_accounts (accounts);
+				if (watched)
 				{
 					rpc_l->response_l.put ("success", "");
+				}
+				else
+				{
+					rpc_l->ec = watched.error ();
 				}
 			}
 		}
