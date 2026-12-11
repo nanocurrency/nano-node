@@ -171,8 +171,8 @@ public:
 	// Takes over every entry of source it can read, returns the reason one could not be read
 	[[nodiscard]] result<void> import (nano::store::write_transaction const &, wallet_store & source);
 
-	// Work cached for an account the wallet holds a key for, none for one it only watches or does not hold
-	std::optional<uint64_t> work_get (nano::store::transaction const &, nano::public_key const &) const;
+	// Work cached for an account the wallet holds, which is zero when none was cached, refusing an account it does not hold
+	result<uint64_t> work_get (nano::store::transaction const &, nano::public_key const & pub) const;
 	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
 	[[nodiscard]] result<void> work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
 
@@ -192,14 +192,19 @@ private:
 	mutable std::recursive_mutex mutex;
 
 private:
-	// Decrypts the wallet key using whatever the live password fan currently is.
-	// Used only by unlock() and during construction; callers outside wallet_store
-	// must go through unlock() so that the password is validated first.
+	/*
+	 * Decrypts the wallet key using whatever the live password fan currently is.
+	 * Used only by unlock() and during construction; callers outside wallet_store must go through unlock() so that the password is validated first.
+	 */
 	nano::raw_key wallet_key_decrypt (nano::store::transaction const &) const;
-
-	// Decrypts the wallet seed using an already-unlocked cipher.
-	// Centralises the seed_special / seed_iv_index plumbing so callers can't drift.
+	/*
+	 * Decrypts the wallet seed using an already-unlocked cipher.
+	 * Centralises the seed_special / seed_iv_index plumbing so callers can't drift.
+	 */
 	nano::raw_key seed_decrypt (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
+
+	// Entry of an account the wallet holds, with a key or watch-only, refusing an account it does not hold
+	result<value> entry_get (nano::store::transaction const &, nano::account const & pub) const;
 	// Writes a signing entry unless the wallet can already sign for the account, in which case its entry is kept
 	put_outcome entry_put_signing (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub, value const & entry);
 
@@ -332,8 +337,8 @@ public:
 	void work_cache_blocking (nano::account const & account, nano::root const & root);
 	// Schedules that work generation for after the precache delay, a later call for the account replaces an earlier one
 	void work_ensure (nano::account const & account, nano::root const & root);
-	// Work cached for an account the wallet holds a key for, the reason there is none for any other
-	nano::result<uint64_t> get_work (nano::public_key const &) const;
+	// Work cached for an account the wallet holds, which is zero when none was cached, refusing an account it does not hold
+	result<uint64_t> get_work (nano::public_key const & pub) const;
 	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
 	[[nodiscard]] result<void> set_work (nano::public_key const & pub, uint64_t work);
 

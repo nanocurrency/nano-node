@@ -960,7 +960,7 @@ TEST (qt_wallet, seed_work_generation)
 	auto pub (nano::pub_key (prv));
 	QTest::keyClicks (wallet->import.seed, seed.to_string ().c_str ());
 	QTest::keyClicks (wallet->import.clear_line, "clear keys");
-	nano::result<uint64_t> work_result = nano::error (nano::error_wallet::account_not_found);
+	nano::wallet::wallet_result<uint64_t> work_result = nano::error_wallet::account_not_found;
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	system.deadline_set (10s);
 	while (!work_result || work_result.value () == 0)

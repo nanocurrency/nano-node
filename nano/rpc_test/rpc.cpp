@@ -8597,3 +8597,33 @@ TEST (rpc, wallet_seed_locked)
 	ASSERT_TRUE (wallet->enter_password (""));
 	ASSERT_EQ (seed_before, wallet->get_seed ().value ());
 }
+
+/*
+ * work_get answers with zero work for an account the wallet only watches, which has none cached, and with an error
+ * for an account the wallet does not hold
+ */
+TEST (rpc, work_get_watch_only)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	boost::property_tree::ptree request;
+	request.put ("action", "work_get");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// A watch-only account has no work cached
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	request.put ("account", watched.pub.to_account ());
+	auto response_watched = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ (nano::to_string_hex (uint64_t{ 0 }), response_watched.get<std::string> ("work", ""));
+	ASSERT_EQ (0, response_watched.count ("error"));
+
+	// An account the wallet does not hold is refused
+	nano::keypair absent;
+	request.put ("account", absent.pub.to_account ());
+	auto response_absent = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account not found in wallet", response_absent.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_absent.count ("work"));
+}
