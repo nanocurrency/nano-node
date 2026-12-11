@@ -217,8 +217,9 @@ TEST (network_functions, ipv6)
 	// The bytes written are the IPv6 layout of the mapped address
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
-		nano::write (stream, address.to_bytes ());
+		nano::stream_writer stream;
+		stream.write (address.to_bytes ());
+		bytes = stream.release ();
 	}
 	ASSERT_EQ (16, bytes.size ());
 	ASSERT_TRUE (std::all_of (bytes.begin (), bytes.begin () + 10, [] (uint8_t byte) { return byte == 0; }));
@@ -227,8 +228,8 @@ TEST (network_functions, ipv6)
 	ASSERT_EQ ((std::vector<uint8_t>{ 127, 0, 0, 1 }), std::vector<uint8_t> (bytes.begin () + 12, bytes.end ()));
 
 	// Reading them back gives the endpoint that was written
-	std::array<uint8_t, 16> read;
-	nano::bufferstream stream (bytes.data (), bytes.size ());
-	ASSERT_FALSE (nano::try_read (stream, read));
-	ASSERT_EQ (endpoint, nano::endpoint (boost::asio::ip::address_v6 (read), 16384));
+	nano::stream_reader stream{ bytes };
+	auto const read = stream.try_read<std::array<uint8_t, 16>> ();
+	ASSERT_TRUE (read.has_value ());
+	ASSERT_EQ (endpoint, nano::endpoint (boost::asio::ip::address_v6 (read.value ()), 16384));
 }

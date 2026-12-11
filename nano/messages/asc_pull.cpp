@@ -22,7 +22,7 @@ asc_pull_req::asc_pull_req (const nano::network_constants & constants) :
 {
 }
 
-asc_pull_req::asc_pull_req (bool & error, nano::stream & stream, const message_header & header) :
+asc_pull_req::asc_pull_req (bool & error, nano::stream_reader & stream, const message_header & header) :
 	message (header)
 {
 	error = deserialize (stream);
@@ -33,26 +33,26 @@ void asc_pull_req::visit (message_visitor & visitor) const
 	visitor.asc_pull_req (*this);
 }
 
-void asc_pull_req::serialize (nano::stream & stream) const
+void asc_pull_req::serialize (nano::stream_writer & stream) const
 {
 	// The header declares the length of what follows type and id
 	auto const payload_length = payload_size () - partial_size;
 	debug_assert (payload_length > 0);
 	serialize_header (stream, payload_length);
-	nano::write (stream, type);
-	nano::write_big_endian (stream, id);
+	stream.write (type);
+	stream.write (id, std::endian::big);
 
 	serialize_payload (stream);
 }
 
-bool asc_pull_req::deserialize (nano::stream & stream)
+bool asc_pull_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::asc_pull_req);
 	bool error = false;
 	try
 	{
-		nano::read (stream, type);
-		nano::read_big_endian (stream, id);
+		stream.read (type);
+		stream.read (id, std::endian::big);
 
 		deserialize_payload (stream);
 	}
@@ -63,14 +63,14 @@ bool asc_pull_req::deserialize (nano::stream & stream)
 	return error;
 }
 
-void asc_pull_req::serialize_payload (nano::stream & stream) const
+void asc_pull_req::serialize_payload (nano::stream_writer & stream) const
 {
 	debug_assert (verify_consistency ());
 
 	std::visit ([&stream] (auto && pld) { pld.serialize (stream); }, payload);
 }
 
-void asc_pull_req::deserialize_payload (nano::stream & stream)
+void asc_pull_req::deserialize_payload (nano::stream_reader & stream)
 {
 	switch (type)
 	{
@@ -174,18 +174,18 @@ void asc_pull_req::operator() (nano::object_stream & obs) const
  * asc_pull_req::blocks_payload
  */
 
-void asc_pull_req::blocks_payload::serialize (nano::stream & stream) const
+void asc_pull_req::blocks_payload::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, start);
-	nano::write (stream, count);
-	nano::write (stream, start_type);
+	stream.write (start);
+	stream.write (count);
+	stream.write (start_type);
 }
 
-void asc_pull_req::blocks_payload::deserialize (nano::stream & stream)
+void asc_pull_req::blocks_payload::deserialize (nano::stream_reader & stream)
 {
-	nano::read (stream, start);
-	nano::read (stream, count);
-	nano::read (stream, start_type);
+	stream.read (start);
+	stream.read (count);
+	stream.read (start_type);
 }
 
 std::size_t asc_pull_req::blocks_payload::serialized_size () const
@@ -204,16 +204,16 @@ void asc_pull_req::blocks_payload::operator() (nano::object_stream & obs) const
  * asc_pull_req::account_info_payload
  */
 
-void asc_pull_req::account_info_payload::serialize (stream & stream) const
+void asc_pull_req::account_info_payload::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, target);
-	nano::write (stream, target_type);
+	stream.write (target);
+	stream.write (target_type);
 }
 
-void asc_pull_req::account_info_payload::deserialize (stream & stream)
+void asc_pull_req::account_info_payload::deserialize (nano::stream_reader & stream)
 {
-	nano::read (stream, target);
-	nano::read (stream, target_type);
+	stream.read (target);
+	stream.read (target_type);
 }
 
 std::size_t asc_pull_req::account_info_payload::serialized_size () const
@@ -231,16 +231,16 @@ void asc_pull_req::account_info_payload::operator() (nano::object_stream & obs) 
  * asc_pull_req::frontiers_payload
  */
 
-void asc_pull_req::frontiers_payload::serialize (nano::stream & stream) const
+void asc_pull_req::frontiers_payload::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, start);
-	nano::write_big_endian (stream, count);
+	stream.write (start);
+	stream.write (count, std::endian::big);
 }
 
-void asc_pull_req::frontiers_payload::deserialize (nano::stream & stream)
+void asc_pull_req::frontiers_payload::deserialize (nano::stream_reader & stream)
 {
-	nano::read (stream, start);
-	nano::read_big_endian (stream, count);
+	stream.read (start);
+	stream.read (count, std::endian::big);
 }
 
 std::size_t asc_pull_req::frontiers_payload::serialized_size () const
@@ -258,26 +258,26 @@ void asc_pull_req::frontiers_payload::operator() (nano::object_stream & obs) con
  * asc_pull_req::blocks_random_payload
  */
 
-void asc_pull_req::blocks_random_payload::serialize (nano::stream & stream) const
+void asc_pull_req::blocks_random_payload::serialize (nano::stream_writer & stream) const
 {
 	debug_assert (hashes.size () <= max_hashes);
 
 	for (auto const & hash : hashes)
 	{
-		nano::write (stream, hash);
+		stream.write (hash);
 	}
 	// Terminator: zero hash
-	nano::write (stream, nano::block_hash{ 0 });
+	stream.write (nano::block_hash{ 0 });
 }
 
-void asc_pull_req::blocks_random_payload::deserialize (nano::stream & stream)
+void asc_pull_req::blocks_random_payload::deserialize (nano::stream_reader & stream)
 {
 	nano::block_hash hash;
-	nano::read (stream, hash);
+	stream.read (hash);
 	while (!hash.is_zero () && hashes.size () < max_hashes)
 	{
 		hashes.push_back (hash);
-		nano::read (stream, hash);
+		stream.read (hash);
 	}
 }
 
@@ -296,19 +296,19 @@ void asc_pull_req::blocks_random_payload::operator() (nano::object_stream & obs)
  * asc_pull_req::topo_index_payload
  */
 
-void asc_pull_req::topo_index_payload::serialize (nano::stream & stream) const
+void asc_pull_req::topo_index_payload::serialize (nano::stream_writer & stream) const
 {
 	start.serialize (stream);
-	nano::write_big_endian (stream, count);
+	stream.write (count, std::endian::big);
 }
 
-void asc_pull_req::topo_index_payload::deserialize (nano::stream & stream)
+void asc_pull_req::topo_index_payload::deserialize (nano::stream_reader & stream)
 {
 	if (start.deserialize (stream))
 	{
 		throw std::runtime_error ("Failed to deserialize topo_key");
 	}
-	nano::read_big_endian (stream, count);
+	stream.read (count, std::endian::big);
 }
 
 std::size_t asc_pull_req::topo_index_payload::serialized_size () const
@@ -332,7 +332,7 @@ asc_pull_ack::asc_pull_ack (const nano::network_constants & constants) :
 {
 }
 
-asc_pull_ack::asc_pull_ack (bool & error, nano::stream & stream, const message_header & header) :
+asc_pull_ack::asc_pull_ack (bool & error, nano::stream_reader & stream, const message_header & header) :
 	message (header)
 {
 	error = deserialize (stream);
@@ -343,26 +343,26 @@ void asc_pull_ack::visit (message_visitor & visitor) const
 	visitor.asc_pull_ack (*this);
 }
 
-void asc_pull_ack::serialize (nano::stream & stream) const
+void asc_pull_ack::serialize (nano::stream_writer & stream) const
 {
 	// The header declares the length of what follows type and id
 	auto const payload_length = payload_size () - partial_size;
 	debug_assert (payload_length > 0); // Block payload must have at least `not_a_block` terminator
 	serialize_header (stream, payload_length);
-	nano::write (stream, type);
-	nano::write_big_endian (stream, id);
+	stream.write (type);
+	stream.write (id, std::endian::big);
 
 	serialize_payload (stream);
 }
 
-bool asc_pull_ack::deserialize (nano::stream & stream)
+bool asc_pull_ack::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::asc_pull_ack);
 	bool error = false;
 	try
 	{
-		nano::read (stream, type);
-		nano::read_big_endian (stream, id);
+		stream.read (type);
+		stream.read (id, std::endian::big);
 
 		deserialize_payload (stream);
 	}
@@ -373,14 +373,14 @@ bool asc_pull_ack::deserialize (nano::stream & stream)
 	return error;
 }
 
-void asc_pull_ack::serialize_payload (nano::stream & stream) const
+void asc_pull_ack::serialize_payload (nano::stream_writer & stream) const
 {
 	debug_assert (verify_consistency ());
 
 	std::visit ([&stream] (auto && pld) { pld.serialize (stream); }, payload);
 }
 
-void asc_pull_ack::deserialize_payload (nano::stream & stream)
+void asc_pull_ack::deserialize_payload (nano::stream_reader & stream)
 {
 	switch (type)
 	{
@@ -486,7 +486,7 @@ static_assert (asc_pull_ack::blocks_payload::max_blocks * (sizeof (nano::block_t
 static_assert ((asc_pull_ack::frontiers_payload::max_frontiers + 1) * (sizeof (nano::account) + sizeof (nano::block_hash)) <= std::numeric_limits<uint16_t>::max ());
 static_assert ((asc_pull_ack::topo_index_payload::max_entries + 1) * (sizeof (uint64_t) + sizeof (nano::block_hash)) <= std::numeric_limits<uint16_t>::max ());
 
-void asc_pull_ack::blocks_payload::serialize (nano::stream & stream) const
+void asc_pull_ack::blocks_payload::serialize (nano::stream_writer & stream) const
 {
 	debug_assert (blocks.size () <= max_blocks);
 
@@ -496,14 +496,14 @@ void asc_pull_ack::blocks_payload::serialize (nano::stream & stream) const
 		nano::serialize_block (stream, *block);
 	}
 	// For convenience, end with null block terminator
-	nano::write (stream, nano::block_type::not_a_block);
+	stream.write (nano::block_type::not_a_block);
 }
 
-void asc_pull_ack::blocks_payload::deserialize (nano::stream & stream)
+void asc_pull_ack::blocks_payload::deserialize (nano::stream_reader & stream)
 {
 	// Only the terminator ends the list, so a block that fails to parse fails the whole payload
 	nano::block_type type;
-	nano::read (stream, type);
+	stream.read (type);
 	while (type != nano::block_type::not_a_block && blocks.size () < max_blocks)
 	{
 		auto block = nano::deserialize_block (stream, type);
@@ -512,7 +512,7 @@ void asc_pull_ack::blocks_payload::deserialize (nano::stream & stream)
 			throw std::runtime_error ("Failed to deserialize block");
 		}
 		blocks.push_back (block);
-		nano::read (stream, type);
+		stream.read (type);
 	}
 }
 
@@ -536,24 +536,24 @@ void asc_pull_ack::blocks_payload::operator() (nano::object_stream & obs) const
  * asc_pull_ack::account_info_payload
  */
 
-void asc_pull_ack::account_info_payload::serialize (nano::stream & stream) const
+void asc_pull_ack::account_info_payload::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, account);
-	nano::write (stream, account_open);
-	nano::write (stream, account_head);
-	nano::write_big_endian (stream, account_block_count);
-	nano::write (stream, account_conf_frontier);
-	nano::write_big_endian (stream, account_conf_height);
+	stream.write (account);
+	stream.write (account_open);
+	stream.write (account_head);
+	stream.write (account_block_count, std::endian::big);
+	stream.write (account_conf_frontier);
+	stream.write (account_conf_height, std::endian::big);
 }
 
-void asc_pull_ack::account_info_payload::deserialize (nano::stream & stream)
+void asc_pull_ack::account_info_payload::deserialize (nano::stream_reader & stream)
 {
-	nano::read (stream, account);
-	nano::read (stream, account_open);
-	nano::read (stream, account_head);
-	nano::read_big_endian (stream, account_block_count);
-	nano::read (stream, account_conf_frontier);
-	nano::read_big_endian (stream, account_conf_height);
+	stream.read (account);
+	stream.read (account_open);
+	stream.read (account_head);
+	stream.read (account_block_count, std::endian::big);
+	stream.read (account_conf_frontier);
+	stream.read (account_conf_height, std::endian::big);
 }
 
 std::size_t asc_pull_ack::account_info_payload::serialized_size () const
@@ -575,23 +575,23 @@ void asc_pull_ack::account_info_payload::operator() (nano::object_stream & obs) 
  * asc_pull_ack::frontiers_payload
  */
 
-void asc_pull_ack::frontiers_payload::serialize_frontier (nano::stream & stream, asc_pull_ack::frontiers_payload::frontier const & frontier)
+void asc_pull_ack::frontiers_payload::serialize_frontier (nano::stream_writer & stream, asc_pull_ack::frontiers_payload::frontier const & frontier)
 {
 	auto const & [account, hash] = frontier;
-	nano::write (stream, account);
-	nano::write (stream, hash);
+	stream.write (account);
+	stream.write (hash);
 }
 
-asc_pull_ack::frontiers_payload::frontier asc_pull_ack::frontiers_payload::deserialize_frontier (nano::stream & stream)
+asc_pull_ack::frontiers_payload::frontier asc_pull_ack::frontiers_payload::deserialize_frontier (nano::stream_reader & stream)
 {
 	nano::account account;
 	nano::block_hash hash;
-	nano::read (stream, account);
-	nano::read (stream, hash);
+	stream.read (account);
+	stream.read (hash);
 	return { account, hash };
 }
 
-void asc_pull_ack::frontiers_payload::serialize (nano::stream & stream) const
+void asc_pull_ack::frontiers_payload::serialize (nano::stream_writer & stream) const
 {
 	debug_assert (frontiers.size () <= max_frontiers);
 
@@ -602,7 +602,7 @@ void asc_pull_ack::frontiers_payload::serialize (nano::stream & stream) const
 	serialize_frontier (stream, { nano::account{ 0 }, nano::block_hash{ 0 } });
 }
 
-void asc_pull_ack::frontiers_payload::deserialize (nano::stream & stream)
+void asc_pull_ack::frontiers_payload::deserialize (nano::stream_reader & stream)
 {
 	auto current = deserialize_frontier (stream);
 	while ((!current.first.is_zero () && !current.second.is_zero ()) && frontiers.size () < max_frontiers)
@@ -631,7 +631,7 @@ void asc_pull_ack::frontiers_payload::operator() (nano::object_stream & obs) con
  * asc_pull_ack::topo_index_payload
  */
 
-void asc_pull_ack::topo_index_payload::serialize (nano::stream & stream) const
+void asc_pull_ack::topo_index_payload::serialize (nano::stream_writer & stream) const
 {
 	debug_assert (entries.size () <= max_entries);
 
@@ -643,7 +643,7 @@ void asc_pull_ack::topo_index_payload::serialize (nano::stream & stream) const
 	nano::topo_key{}.serialize (stream);
 }
 
-void asc_pull_ack::topo_index_payload::deserialize (nano::stream & stream)
+void asc_pull_ack::topo_index_payload::deserialize (nano::stream_reader & stream)
 {
 	nano::topo_key current;
 	if (current.deserialize (stream))

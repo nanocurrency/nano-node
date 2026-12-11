@@ -222,8 +222,9 @@ std::vector<uint8_t> message_payload_to_bytes (nano::messages::message const & m
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		message.serialize (stream);
+		bytes = stream.release ();
 	}
 	debug_assert (bytes.size () > nano::messages::message_header::size);
 	return std::vector<uint8_t> (bytes.begin () + nano::messages::message_header::size, bytes.end ());

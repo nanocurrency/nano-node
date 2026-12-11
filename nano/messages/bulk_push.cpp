@@ -15,15 +15,15 @@ bulk_push::bulk_push (message_header const & header_a) :
 {
 }
 
-bool bulk_push::deserialize (nano::stream & stream_a)
+bool bulk_push::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::bulk_push);
 	return false;
 }
 
-void bulk_push::serialize (nano::stream & stream_a) const
+void bulk_push::serialize (nano::stream_writer & stream) const
 {
-	header.serialize (stream_a);
+	header.serialize (stream);
 }
 
 void bulk_push::visit (message_visitor & visitor_a) const

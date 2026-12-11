@@ -24,7 +24,7 @@ public:
 	size_t db_size () const;
 
 	// Deserialize from stream, returns true on error
-	bool deserialize (nano::stream &);
+	bool deserialize (nano::stream_reader &);
 
 	bool operator== (nano::pending_info const &) const = default;
 
@@ -50,7 +50,7 @@ public:
 	nano::account const & key () const;
 
 	// Deserialize from stream, returns true on error
-	bool deserialize (nano::stream &);
+	bool deserialize (nano::stream_reader &);
 
 	// Orders by account, then hash, matching the database byte order; also provides a defaulted operator==
 	std::strong_ordering operator<=> (nano::pending_key const &) const = default;

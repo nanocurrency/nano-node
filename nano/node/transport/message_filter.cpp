@@ -92,8 +92,9 @@ nano::filter_digest nano::transport::message_filter::hash (nano::block const & b
 	// A publish payload is the serialized block
 	std::vector<uint8_t> payload;
 	{
-		nano::vectorstream stream{ payload };
+		nano::stream_writer stream;
 		block.serialize (stream);
+		payload = stream.release ();
 	}
 
 	auto const domain = payload_domain (nano::messages::message_type::publish, block.type ());

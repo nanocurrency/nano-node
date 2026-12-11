@@ -11,8 +11,8 @@ public:
 	account_receivable_by_amount_key () = default;
 	account_receivable_by_amount_key (nano::account const &, nano::amount const &, nano::block_hash const &);
 
-	void serialize (nano::stream &) const;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const;
+	bool deserialize (nano::stream_reader &);
 
 	bool operator== (nano::account_receivable_by_amount_key const &) const = default;
 	auto operator<=> (nano::account_receivable_by_amount_key const &) const = default;

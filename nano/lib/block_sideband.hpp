@@ -23,8 +23,8 @@ public:
 		return 1;
 	}
 	bool operator== (block_details const &) const;
-	void serialize (nano::stream &) const;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const;
+	bool deserialize (nano::stream_reader &);
 
 public:
 	nano::epoch epoch{ nano::epoch::epoch_0 };
@@ -51,8 +51,8 @@ public:
 	block_sideband (nano::account const & account, nano::amount const & balance, uint64_t height, nano::seconds_t timestamp, nano::block_details const & details, nano::epoch source_epoch, uint64_t topo_height = 0);
 	block_sideband (nano::account const & account, nano::amount const & balance, uint64_t height, nano::seconds_t timestamp, nano::epoch epoch, bool is_send, bool is_receive, bool is_epoch, nano::epoch source_epoch, uint64_t topo_height = 0);
 
-	void serialize (nano::stream &, nano::block_type) const;
-	bool deserialize (nano::stream &, nano::block_type);
+	void serialize (nano::stream_writer &, nano::block_type) const;
+	bool deserialize (nano::stream_reader &, nano::block_type);
 
 	static size_t size (nano::block_type);
 
@@ -83,8 +83,8 @@ class block_sideband_v25 final
 public:
 	block_sideband_v25 () = default;
 
-	void serialize (nano::stream &, nano::block_type) const;
-	bool deserialize (nano::stream &, nano::block_type);
+	void serialize (nano::stream_writer &, nano::block_type) const;
+	bool deserialize (nano::stream_reader &, nano::block_type);
 	static size_t size (nano::block_type);
 
 public:

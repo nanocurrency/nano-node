@@ -6,8 +6,6 @@
 #include <nano/messages/message_visitor.hpp>
 #include <nano/messages/telemetry.hpp>
 
-#include <boost/endian/conversion.hpp>
-
 namespace
 {
 // Largest millisecond count the system clock's time point can hold
@@ -30,15 +28,15 @@ telemetry_req::telemetry_req (message_header const & header_a) :
 {
 }
 
-bool telemetry_req::deserialize (nano::stream & stream_a)
+bool telemetry_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::telemetry_req);
 	return false;
 }
 
-void telemetry_req::serialize (nano::stream & stream_a) const
+void telemetry_req::serialize (nano::stream_writer & stream) const
 {
-	header.serialize (stream_a);
+	header.serialize (stream);
 }
 
 void telemetry_req::visit (message_visitor & visitor_a) const
@@ -60,7 +58,7 @@ telemetry_ack::telemetry_ack (nano::network_constants const & constants) :
 {
 }
 
-telemetry_ack::telemetry_ack (bool & error_a, nano::stream & stream_a, message_header const & message_header) :
+telemetry_ack::telemetry_ack (bool & error_a, nano::stream_reader & stream_a, message_header const & message_header) :
 	message (message_header)
 {
 	if (!error_a)
@@ -78,16 +76,16 @@ telemetry_ack::telemetry_ack (nano::network_constants const & constants, telemet
 	header.extensions |= std::bitset<16> (static_cast<unsigned long long> (telemetry_data_a.serialized_size ()));
 }
 
-void telemetry_ack::serialize (nano::stream & stream_a) const
+void telemetry_ack::serialize (nano::stream_writer & stream) const
 {
-	header.serialize (stream_a);
+	header.serialize (stream);
 	if (!is_empty_payload ())
 	{
-		data.serialize (stream_a);
+		data.serialize (stream);
 	}
 }
 
-bool telemetry_ack::deserialize (nano::stream & stream_a)
+bool telemetry_ack::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	debug_assert (header.type == message_type::telemetry_ack);
@@ -95,7 +93,7 @@ bool telemetry_ack::deserialize (nano::stream & stream_a)
 	{
 		if (!is_empty_payload ())
 		{
-			data.deserialize (stream_a, size ());
+			data.deserialize (stream, size ());
 		}
 	}
 	catch (std::runtime_error const &)
@@ -140,58 +138,46 @@ void telemetry_ack::operator() (nano::object_stream & obs) const
  * telemetry_data
  */
 
-void telemetry_data::deserialize (nano::stream & stream_a, uint16_t payload_length_a)
+void telemetry_data::deserialize (nano::stream_reader & stream, uint16_t payload_length)
 {
-	read (stream_a, signature);
-	read (stream_a, node_id);
-	read (stream_a, block_count);
-	boost::endian::big_to_native_inplace (block_count);
-	read (stream_a, cemented_count);
-	boost::endian::big_to_native_inplace (cemented_count);
-	read (stream_a, unchecked_count);
-	boost::endian::big_to_native_inplace (unchecked_count);
-	read (stream_a, account_count);
-	boost::endian::big_to_native_inplace (account_count);
-	read (stream_a, bandwidth_cap);
-	boost::endian::big_to_native_inplace (bandwidth_cap);
-	read (stream_a, peer_count);
-	boost::endian::big_to_native_inplace (peer_count);
-	read (stream_a, protocol_version);
-	read (stream_a, uptime);
-	boost::endian::big_to_native_inplace (uptime);
-	read (stream_a, genesis_block.bytes);
-	read (stream_a, major_version);
-	read (stream_a, minor_version);
-	read (stream_a, patch_version);
-	read (stream_a, pre_release_version);
+	stream.read (signature);
+	stream.read (node_id);
+	stream.read (block_count, std::endian::big);
+	stream.read (cemented_count, std::endian::big);
+	stream.read (unchecked_count, std::endian::big);
+	stream.read (account_count, std::endian::big);
+	stream.read (bandwidth_cap, std::endian::big);
+	stream.read (peer_count, std::endian::big);
+	stream.read (protocol_version);
+	stream.read (uptime, std::endian::big);
+	stream.read (genesis_block.bytes);
+	stream.read (major_version);
+	stream.read (minor_version);
+	stream.read (patch_version);
+	stream.read (pre_release_version);
 	uint8_t maker_l;
-	read (stream_a, maker_l);
+	stream.read (maker_l);
 	maker = static_cast<telemetry_maker> (maker_l);
 
 	uint64_t timestamp_l;
-	read (stream_a, timestamp_l);
-	boost::endian::big_to_native_inplace (timestamp_l);
+	stream.read (timestamp_l, std::endian::big);
 	// Converting a count the clock cannot hold would overflow its representation
 	if (timestamp_l > max_timestamp_ms)
 	{
 		throw std::runtime_error ("Telemetry timestamp out of range");
 	}
 	timestamp = std::chrono::system_clock::time_point (std::chrono::milliseconds (timestamp_l));
-	read (stream_a, active_difficulty);
-	boost::endian::big_to_native_inplace (active_difficulty);
-	if (payload_length_a >= size_v2)
+	stream.read (active_difficulty, std::endian::big);
+	if (payload_length >= size_v2)
 	{
 		uint8_t database_backend_l;
-		read (stream_a, database_backend_l);
+		stream.read (database_backend_l);
 		database_backend = static_cast<telemetry_database_backend> (database_backend_l);
-		read (stream_a, confirmation_latency_ms_p50);
-		boost::endian::big_to_native_inplace (confirmation_latency_ms_p50);
-		read (stream_a, confirmation_latency_ms_p90);
-		boost::endian::big_to_native_inplace (confirmation_latency_ms_p90);
-		read (stream_a, confirmation_latency_ms_p99);
-		boost::endian::big_to_native_inplace (confirmation_latency_ms_p99);
+		stream.read (confirmation_latency_ms_p50, std::endian::big);
+		stream.read (confirmation_latency_ms_p90, std::endian::big);
+		stream.read (confirmation_latency_ms_p99, std::endian::big);
 		uint8_t bootstrap_status_l;
-		read (stream_a, bootstrap_status_l);
+		stream.read (bootstrap_status_l);
 		bootstrap_status = static_cast<telemetry_bootstrap_status> (bootstrap_status_l);
 		version = telemetry_data_version::v2;
 	}
@@ -200,47 +186,47 @@ void telemetry_data::deserialize (nano::stream & stream_a, uint16_t payload_leng
 		version = telemetry_data_version::v1;
 	}
 	auto known_size = size_for_version (version);
-	if (payload_length_a > known_size)
+	if (payload_length > known_size)
 	{
-		read (stream_a, unknown_data, payload_length_a - known_size);
+		unknown_data = stream.read_bytes (payload_length - known_size);
 	}
 }
 
-void telemetry_data::serialize_without_signature (nano::stream & stream_a) const
+void telemetry_data::serialize_without_signature (nano::stream_writer & stream) const
 {
 	// All values should be serialized in big endian
-	write (stream_a, node_id);
-	write (stream_a, boost::endian::native_to_big (block_count));
-	write (stream_a, boost::endian::native_to_big (cemented_count));
-	write (stream_a, boost::endian::native_to_big (unchecked_count));
-	write (stream_a, boost::endian::native_to_big (account_count));
-	write (stream_a, boost::endian::native_to_big (bandwidth_cap));
-	write (stream_a, boost::endian::native_to_big (peer_count));
-	write (stream_a, protocol_version);
-	write (stream_a, boost::endian::native_to_big (uptime));
-	write (stream_a, genesis_block.bytes);
-	write (stream_a, major_version);
-	write (stream_a, minor_version);
-	write (stream_a, patch_version);
-	write (stream_a, pre_release_version);
-	write (stream_a, static_cast<uint8_t> (maker));
-	write (stream_a, boost::endian::native_to_big (std::chrono::duration_cast<std::chrono::milliseconds> (timestamp.time_since_epoch ()).count ()));
-	write (stream_a, boost::endian::native_to_big (active_difficulty));
+	stream.write (node_id);
+	stream.write (block_count, std::endian::big);
+	stream.write (cemented_count, std::endian::big);
+	stream.write (unchecked_count, std::endian::big);
+	stream.write (account_count, std::endian::big);
+	stream.write (bandwidth_cap, std::endian::big);
+	stream.write (peer_count, std::endian::big);
+	stream.write (protocol_version);
+	stream.write (uptime, std::endian::big);
+	stream.write (genesis_block.bytes);
+	stream.write (major_version);
+	stream.write (minor_version);
+	stream.write (patch_version);
+	stream.write (pre_release_version);
+	stream.write (static_cast<uint8_t> (maker));
+	stream.write (std::chrono::duration_cast<std::chrono::milliseconds> (timestamp.time_since_epoch ()).count (), std::endian::big);
+	stream.write (active_difficulty, std::endian::big);
 	if (version >= telemetry_data_version::v2)
 	{
-		write (stream_a, static_cast<uint8_t> (database_backend));
-		write (stream_a, boost::endian::native_to_big (confirmation_latency_ms_p50));
-		write (stream_a, boost::endian::native_to_big (confirmation_latency_ms_p90));
-		write (stream_a, boost::endian::native_to_big (confirmation_latency_ms_p99));
-		write (stream_a, static_cast<uint8_t> (bootstrap_status));
+		stream.write (static_cast<uint8_t> (database_backend));
+		stream.write (confirmation_latency_ms_p50, std::endian::big);
+		stream.write (confirmation_latency_ms_p90, std::endian::big);
+		stream.write (confirmation_latency_ms_p99, std::endian::big);
+		stream.write (static_cast<uint8_t> (bootstrap_status));
 	}
-	write (stream_a, unknown_data);
+	stream.write (unknown_data);
 }
 
-void telemetry_data::serialize (nano::stream & stream_a) const
+void telemetry_data::serialize (nano::stream_writer & stream) const
 {
-	write (stream_a, signature);
-	serialize_without_signature (stream_a);
+	stream.write (signature);
+	serialize_without_signature (stream);
 }
 
 nano::error telemetry_data::serialize_json (nano::jsonconfig & json, bool ignore_identification_metrics_a) const
@@ -371,8 +357,9 @@ void telemetry_data::sign (nano::keypair const & node_id_a)
 	debug_assert (node_id == node_id_a.pub);
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		serialize_without_signature (stream);
+		bytes = stream.release ();
 	}
 
 	signature = nano::sign_message (node_id_a.prv, node_id_a.pub, bytes.data (), bytes.size ());
@@ -382,8 +369,9 @@ bool telemetry_data::validate_signature () const
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		serialize_without_signature (stream);
+		bytes = stream.release ();
 	}
 
 	return nano::validate_message (node_id, bytes.data (), bytes.size (), signature);

@@ -34,8 +34,9 @@ std::vector<uint8_t> serialize_header (nano::messages::message_header const & he
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		header.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -93,8 +94,9 @@ std::vector<uint8_t> block_bytes (nano::block const & block)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		nano::serialize_block (stream, block);
+		bytes = stream.release ();
 	}
 	return bytes;
 }

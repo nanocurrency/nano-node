@@ -11,8 +11,8 @@ public:
 	account_block_by_height_key () = default;
 	account_block_by_height_key (nano::account const &, uint64_t);
 
-	void serialize (nano::stream &) const;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const;
+	bool deserialize (nano::stream_reader &);
 
 	bool operator== (nano::account_block_by_height_key const &) const = default;
 	auto operator<=> (nano::account_block_by_height_key const &) const = default;

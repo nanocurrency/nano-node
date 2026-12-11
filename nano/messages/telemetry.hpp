@@ -85,8 +85,8 @@ public:
 	telemetry_data_version version{ telemetry_data_version::v2 };
 
 public:
-	void serialize (nano::stream &) const;
-	void deserialize (nano::stream &, uint16_t);
+	void serialize (nano::stream_writer &) const;
+	void deserialize (nano::stream_reader &, uint16_t);
 	nano::error serialize_json (nano::jsonconfig &, bool) const;
 	nano::error deserialize_json (nano::jsonconfig &, bool);
 	void sign (nano::keypair const &);
@@ -104,7 +104,7 @@ public:
 
 private:
 	static uint16_t size_for_version (telemetry_data_version);
-	void serialize_without_signature (nano::stream &) const;
+	void serialize_without_signature (nano::stream_writer &) const;
 
 public: // Logging
 	void operator() (nano::object_stream &) const;
@@ -120,8 +120,8 @@ class telemetry_req final : public message
 public:
 	explicit telemetry_req (nano::network_constants const & constants);
 	explicit telemetry_req (message_header const &);
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 
 public: // Logging
@@ -164,11 +164,11 @@ class telemetry_ack final : public message
 {
 public:
 	explicit telemetry_ack (nano::network_constants const & constants);
-	telemetry_ack (bool &, nano::stream &, message_header const &);
+	telemetry_ack (bool &, nano::stream_reader &, message_header const &);
 	telemetry_ack (nano::network_constants const & constants, telemetry_data const &);
-	void serialize (nano::stream &) const override;
+	void serialize (nano::stream_writer &) const override;
 	void visit (message_visitor &) const override;
-	bool deserialize (nano::stream &);
+	bool deserialize (nano::stream_reader &);
 	uint16_t size () const;
 	bool is_empty_payload () const;
 	static uint16_t size (message_header const &);

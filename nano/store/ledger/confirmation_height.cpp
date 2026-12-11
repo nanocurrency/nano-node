@@ -23,7 +23,7 @@ std::optional<nano::confirmation_height_info> confirmation_height_view::get (nan
 	if (backend.success (status))
 	{
 		// TODO: Use db_val serialization operators
-		nano::bufferstream stream{ reinterpret_cast<uint8_t const *> (value.data ()), value.size () };
+		nano::stream_reader stream{ value.span_view };
 		result = nano::confirmation_height_info{};
 		auto error = result.value ().deserialize (stream);
 		release_assert (!error);

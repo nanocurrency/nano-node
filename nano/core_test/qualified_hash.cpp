@@ -15,8 +15,9 @@ std::vector<uint8_t> serialize (nano::qualified_hash const & entry)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		entry.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -48,7 +49,7 @@ TEST (qualified_hash, serialization)
 		ASSERT_EQ (block == open ? 1 : 0, bytes.back ());
 
 		// Reading it back gives the same block at the same qualified root
-		nano::bufferstream stream{ bytes.data (), bytes.size () };
+		nano::stream_reader stream{ bytes };
 		nano::qualified_hash read;
 		ASSERT_FALSE (read.deserialize (stream));
 		ASSERT_EQ (qual_hash, read);
@@ -73,11 +74,11 @@ TEST (qualified_hash, same_root_value_apart)
 	ASSERT_NE (first_bytes.back (), successor_bytes.back ());
 
 	// Each reads back to its own qualified root
-	nano::bufferstream first_stream{ first_bytes.data (), first_bytes.size () };
+	nano::stream_reader first_stream{ first_bytes };
 	nano::qualified_hash first_read;
 	ASSERT_FALSE (first_read.deserialize (first_stream));
 	ASSERT_EQ (first_block, first_read);
-	nano::bufferstream successor_stream{ successor_bytes.data (), successor_bytes.size () };
+	nano::stream_reader successor_stream{ successor_bytes };
 	nano::qualified_hash successor_read;
 	ASSERT_FALSE (successor_read.deserialize (successor_stream));
 	ASSERT_EQ (successor, successor_read);
@@ -93,7 +94,7 @@ TEST (qualified_hash, malformed)
 	// Every truncation of the wire form
 	for (std::size_t length = 0; length < bytes.size (); ++length)
 	{
-		nano::bufferstream stream{ bytes.data (), length };
+		nano::stream_reader stream{ std::span{ bytes }.first (length) };
 		nano::qualified_hash read;
 		ASSERT_TRUE (read.deserialize (stream)) << length;
 	}
@@ -101,7 +102,7 @@ TEST (qualified_hash, malformed)
 	// The full form with a shape byte no qualified root has
 	auto corrupted = bytes;
 	corrupted.back () = 2;
-	nano::bufferstream stream{ corrupted.data (), corrupted.size () };
+	nano::stream_reader stream{ corrupted };
 	nano::qualified_hash read;
 	ASSERT_TRUE (read.deserialize (stream));
 }

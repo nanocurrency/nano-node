@@ -85,10 +85,11 @@ TEST (block_store, block_details_serialization)
 	details1.is_send = false;
 	std::vector<uint8_t> vector;
 	{
-		nano::vectorstream stream1 (vector);
+		nano::stream_writer stream1;
 		details1.serialize (stream1);
+		vector = stream1.release ();
 	}
-	nano::bufferstream stream2 (vector.data (), vector.size ());
+	nano::stream_reader stream2{ vector };
 	nano::block_details details2;
 	ASSERT_FALSE (details2.deserialize (stream2));
 	ASSERT_EQ (details1, details2);
@@ -104,10 +105,11 @@ TEST (block_store, sideband_serialization)
 	sideband1.topo_height = 42;
 	std::vector<uint8_t> vector;
 	{
-		nano::vectorstream stream1 (vector);
+		nano::stream_writer stream1;
 		sideband1.serialize (stream1, nano::block_type::receive);
+		vector = stream1.release ();
 	}
-	nano::bufferstream stream2 (vector.data (), vector.size ());
+	nano::stream_reader stream2{ vector };
 	nano::block_sideband sideband2;
 	ASSERT_FALSE (sideband2.deserialize (stream2, nano::block_type::receive));
 	ASSERT_EQ (sideband1.account, sideband2.account);
@@ -1087,11 +1089,9 @@ TEST (block_store, endpoint_key_byte_order)
 	uint16_t port = 100;
 	nano::endpoint_key endpoint_key (address.to_bytes (), port);
 
-	std::vector<uint8_t> bytes;
-	{
-		nano::vectorstream stream (bytes);
-		nano::write (stream, endpoint_key);
-	}
+	// The key is stored as its memory, which a database value views
+	nano::store::db_val const value{ endpoint_key };
+	std::vector<uint8_t> const bytes{ value.span_view.begin (), value.span_view.end () };
 
 	// This checks that the endpoint is serialized as expected, with a size
 	// of 18 bytes (16 for ipv6 address and 2 for port), both in network byte order.
@@ -1102,10 +1102,8 @@ TEST (block_store, endpoint_key_byte_order)
 	ASSERT_EQ (bytes[bytes.size () - 2], 0);
 	ASSERT_EQ (bytes.back (), 100);
 
-	// Deserialize the same stream bytes
-	nano::bufferstream stream1 (bytes.data (), bytes.size ());
-	nano::endpoint_key endpoint_key1;
-	nano::read (stream1, endpoint_key1);
+	// Read the same bytes back as a key
+	auto const endpoint_key1 = static_cast<nano::endpoint_key> (nano::store::db_val{ std::span<uint8_t const>{ bytes } });
 
 	// This should be in network bytes order
 	ASSERT_EQ (address.to_bytes (), endpoint_key1.address_bytes ());
@@ -1716,9 +1714,9 @@ TEST (block_store, account_info_known_answer)
 	// The same bytes read back as the same account, through the store's reader and through db_val
 	auto const bytes = nano::test::from_hex (expected);
 	nano::account_info read;
-	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::stream_reader stream{ bytes };
 	ASSERT_FALSE (read.deserialize (stream));
-	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (info, read);
 	ASSERT_EQ (info, static_cast<nano::account_info> (nano::store::db_val{ std::span<uint8_t const>{ bytes } }));
 
@@ -1774,9 +1772,9 @@ TEST (block_store, pending_known_answer)
 	ASSERT_EQ (key, static_cast<nano::pending_key> (nano::store::db_val{ std::span<uint8_t const>{ key_bytes } }));
 	ASSERT_EQ (info, static_cast<nano::pending_info> (nano::store::db_val{ std::span<uint8_t const>{ info_bytes } }));
 	nano::pending_info read;
-	nano::bufferstream stream (info_bytes.data (), info_bytes.size ());
+	nano::stream_reader stream{ info_bytes };
 	ASSERT_FALSE (read.deserialize (stream));
-	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (info, read);
 }
 
@@ -1841,16 +1839,17 @@ TEST (block_store, sideband_known_answer)
 		SCOPED_TRACE (nano::to_string (type));
 		std::vector<uint8_t> bytes;
 		{
-			nano::vectorstream stream (bytes);
+			nano::stream_writer stream;
 			sideband.serialize (stream, type);
+			bytes = stream.release ();
 		}
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 		ASSERT_EQ (nano::block_sideband::size (type), bytes.size ());
 
 		nano::block_sideband read;
-		nano::bufferstream stream (bytes.data (), bytes.size ());
+		nano::stream_reader stream{ bytes };
 		ASSERT_FALSE (read.deserialize (stream, type));
-		ASSERT_TRUE (nano::at_end (stream));
+		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
 		ASSERT_EQ (nano::block_sideband::includes_height (type) ? sideband.height : 1, read.height);
 		ASSERT_EQ (nano::block_sideband::includes_balance (type) ? sideband.balance : nano::amount{ 0 }, read.balance);
@@ -1894,16 +1893,17 @@ TEST (block_store, sideband_v25_known_answer)
 		SCOPED_TRACE (nano::to_string (type));
 		std::vector<uint8_t> bytes;
 		{
-			nano::vectorstream stream (bytes);
+			nano::stream_writer stream;
 			sideband.serialize (stream, type);
+			bytes = stream.release ();
 		}
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 		ASSERT_EQ (nano::block_sideband_v25::size (type), bytes.size ());
 
 		nano::block_sideband_v25 read;
-		nano::bufferstream stream (bytes.data (), bytes.size ());
+		nano::stream_reader stream{ bytes };
 		ASSERT_FALSE (read.deserialize (stream, type));
-		ASSERT_TRUE (nano::at_end (stream));
+		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (sideband.successor, read.successor);
 		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
 		ASSERT_EQ (nano::block_sideband::includes_height (type) ? sideband.height : 1, read.height);
@@ -1930,13 +1930,14 @@ TEST (block_store, block_details_known_answer)
 	auto check = [] (nano::block_details const & details, std::string const & expected) {
 		std::vector<uint8_t> bytes;
 		{
-			nano::vectorstream stream (bytes);
+			nano::stream_writer stream;
 			details.serialize (stream);
+			bytes = stream.release ();
 		}
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 
 		nano::block_details read;
-		nano::bufferstream stream (bytes.data (), bytes.size ());
+		nano::stream_reader stream{ bytes };
 		ASSERT_FALSE (read.deserialize (stream));
 		ASSERT_EQ (details, read);
 	};

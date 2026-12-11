@@ -85,6 +85,8 @@ enum class node_capabilities : uint64_t;
 using node_capabilities_flags = nano::enum_flags<nano::node_capabilities>;
 
 using stream = std::basic_streambuf<uint8_t, uint8_char_traits>;
+class stream_reader;
+class stream_writer;
 
 using seconds_t = uint64_t;
 using millis_t = uint64_t;

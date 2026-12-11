@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nano/lib/assert.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/memory.hpp>
 #include <nano/lib/stream.hpp>
@@ -27,9 +28,9 @@ inline db_val::db_val (uint64_t value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		boost::endian::native_to_big_inplace (value);
-		nano::vectorstream stream{ *buffer };
-		nano::write (stream, value);
+		nano::stream_writer stream;
+		stream.write (value, std::endian::big);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -68,8 +69,9 @@ inline db_val::db_val (nano::account_block_by_height_key const & value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		value.serialize (stream);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -78,8 +80,9 @@ inline db_val::db_val (nano::account_delegator_by_weight_key const & value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		value.serialize (stream);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -88,8 +91,9 @@ inline db_val::db_val (nano::account_receivable_by_amount_info const & value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		value.serialize (stream);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -98,8 +102,9 @@ inline db_val::db_val (nano::account_receivable_by_amount_key const & value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		value.serialize (stream);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -120,8 +125,9 @@ inline db_val::db_val (nano::topo_key const & value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		value.serialize (stream);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -130,8 +136,9 @@ inline db_val::db_val (nano::confirmation_height_info const & value) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		value.serialize (stream);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -152,8 +159,9 @@ inline db_val::db_val (std::shared_ptr<nano::block> const & block) :
 	buffer{ std::make_shared<std::vector<uint8_t>> () }
 {
 	{
-		nano::vectorstream stream{ *buffer };
+		nano::stream_writer stream;
 		nano::serialize_block (stream, *block);
+		*buffer = stream.release ();
 	}
 	convert_buffer_to_value ();
 }
@@ -162,13 +170,10 @@ inline db_val::db_val (std::shared_ptr<nano::block> const & block) :
 
 inline db_val::operator uint64_t () const
 {
-	uint64_t result;
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
-	auto error{ nano::try_read (stream, result) };
-	(void)error;
-	debug_assert (!error);
-	boost::endian::big_to_native_inplace (result);
-	return result;
+	nano::stream_reader stream{ span_view };
+	auto const result = stream.try_read<uint64_t> (std::endian::big);
+	debug_assert (result.has_value ());
+	return result.value_or (0);
 }
 
 inline db_val::operator nano::uint128_union () const
@@ -209,7 +214,7 @@ inline db_val::operator nano::account_info_v22 () const
 
 inline db_val::operator nano::account_block_by_height_key () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::account_block_by_height_key result;
 	bool error{ result.deserialize (stream) };
 	(void)error;
@@ -219,7 +224,7 @@ inline db_val::operator nano::account_block_by_height_key () const
 
 inline db_val::operator nano::account_delegator_by_weight_key () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::account_delegator_by_weight_key result;
 	bool error{ result.deserialize (stream) };
 	(void)error;
@@ -229,7 +234,7 @@ inline db_val::operator nano::account_delegator_by_weight_key () const
 
 inline db_val::operator nano::account_receivable_by_amount_info () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::account_receivable_by_amount_info result;
 	bool error{ result.deserialize (stream) };
 	(void)error;
@@ -239,7 +244,7 @@ inline db_val::operator nano::account_receivable_by_amount_info () const
 
 inline db_val::operator nano::account_receivable_by_amount_key () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::account_receivable_by_amount_key result;
 	bool error{ result.deserialize (stream) };
 	(void)error;
@@ -266,7 +271,7 @@ inline db_val::operator nano::pending_key () const
 
 inline db_val::operator nano::topo_key () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::topo_key result;
 	bool error{ result.deserialize (stream) };
 	(void)error;
@@ -276,7 +281,7 @@ inline db_val::operator nano::topo_key () const
 
 inline db_val::operator nano::confirmation_height_info () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::confirmation_height_info result;
 	bool error{ result.deserialize (stream) };
 	(void)error;
@@ -303,7 +308,7 @@ inline db_val::operator nano::endpoint_key () const
 
 inline db_val::operator std::shared_ptr<nano::block> () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	std::shared_ptr<nano::block> result{ nano::deserialize_block (stream) };
 	return result;
 }
@@ -330,17 +335,15 @@ inline db_val::operator nano::account () const
 
 inline db_val::operator std::array<char, 64> () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
-	std::array<char, 64> result;
-	auto error = nano::try_read (stream, result);
-	(void)error;
-	debug_assert (!error);
-	return result;
+	nano::stream_reader stream{ span_view };
+	auto const result = stream.try_read<std::array<char, 64>> ();
+	debug_assert (result.has_value ());
+	return result.value_or (std::array<char, 64>{});
 }
 
 inline db_val::operator nano::store::block_w_sideband () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::store::block_w_sideband block_w_sideband;
 	block_w_sideband.block = (nano::deserialize_block (stream));
 	auto error = block_w_sideband.sideband.deserialize (stream, block_w_sideband.block->type ());
@@ -351,7 +354,7 @@ inline db_val::operator nano::store::block_w_sideband () const
 
 inline db_val::operator nano::store::block_w_sideband_v25 () const
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	nano::store::block_w_sideband_v25 block_w_sideband;
 	block_w_sideband.block = (nano::deserialize_block (stream));
 	auto error = block_w_sideband.sideband.deserialize (stream, block_w_sideband.block->type ());
@@ -372,7 +375,7 @@ inline db_val::operator nano::no_value () const
 template <typename Block>
 inline auto db_val::convert_to_block () const -> std::shared_ptr<Block>
 {
-	nano::bufferstream stream{ span_view.data (), span_view.size () };
+	nano::stream_reader stream{ span_view };
 	auto error{ false };
 	auto result{ nano::make_shared<Block> (error, stream) };
 	debug_assert (!error);
