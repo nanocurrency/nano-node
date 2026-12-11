@@ -14,7 +14,24 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <sstream>
+#include <string>
 #include <thread>
+#include <vector>
+
+namespace
+{
+// A signature of fixed bytes; signing would draw a new one each time
+nano::signature fixed_signature ()
+{
+	return nano::signature{ nano::uint256_union{ std::string (64, 'B') }, nano::uint256_union{ std::string (64, 'C') } };
+}
+
+// Hex of fixed_signature
+std::string fixed_signature_hex ()
+{
+	return std::string (64, 'B') + std::string (64, 'C');
+}
+}
 
 TEST (transaction_block, empty)
 {
@@ -942,4 +959,184 @@ TEST (block, full_hash_known_answer)
 
 	// The digest computed outside the node
 	ASSERT_EQ ("CD5B9687268136AE07C9D9681423E2FFE4B9F43F30FB2ACE140FEB527A91685F", genesis.full_hash ().to_string ());
+}
+
+/*
+ * A send block keeps its serialized bytes: previous, destination, the balance in big endian, the signature, then the work in little endian
+ */
+TEST (block, send_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .send ()
+				 .previous_hex (std::string (64, '1'))
+				 .destination_hex (std::string (64, 'A'))
+				 .balance_hex ("00000000000000000102030405060708")
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		block->serialize (stream);
+	}
+
+	auto const expected = std::string (64, '1') // previous
+	+ std::string (64, 'A') // destination
+	+ "00000000000000000102030405060708" // balance, high byte first
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::send);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A receive block keeps its serialized bytes: previous, source, the signature, then the work in little endian
+ */
+TEST (block, receive_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .receive ()
+				 .previous_hex (std::string (64, '1'))
+				 .source_hex (std::string (64, '2'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		block->serialize (stream);
+	}
+
+	auto const expected = std::string (64, '1') // previous
+	+ std::string (64, '2') // source
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::receive);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * An open block keeps its serialized bytes: source, representative, account, the signature, then the work in little endian
+ */
+TEST (block, open_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .open ()
+				 .source_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .account_hex (std::string (64, 'A'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		block->serialize (stream);
+	}
+
+	auto const expected = std::string (64, '1') // source
+	+ std::string (64, 'D') // representative
+	+ std::string (64, 'A') // account
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::open);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A change block keeps its serialized bytes: previous, representative, the signature, then the work in little endian
+ */
+TEST (block, change_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .change ()
+				 .previous_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		block->serialize (stream);
+	}
+
+	auto const expected = std::string (64, '1') // previous
+	+ std::string (64, 'D') // representative
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::change);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A state block keeps its serialized bytes: account, previous, representative, the balance in big endian, link, the signature, then the work in big endian, unlike the older block types
+ */
+TEST (block, state_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .state ()
+				 .account_hex (std::string (64, 'A'))
+				 .previous_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .balance_hex ("00000000000000000102030405060708")
+				 .link_hex (std::string (64, '2'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		block->serialize (stream);
+	}
+
+	auto const expected = std::string (64, 'A') // account
+	+ std::string (64, '1') // previous
+	+ std::string (64, 'D') // representative
+	+ "00000000000000000102030405060708" // balance, high byte first
+	+ std::string (64, '2') // link
+	+ fixed_signature_hex ()
+	+ "1112131415161718"; // work, high byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::state);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
 }

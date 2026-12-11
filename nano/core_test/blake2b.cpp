@@ -1,29 +1,19 @@
 #include <nano/lib/blake2b.hpp>
+#include <nano/test_common/hex.hpp>
 
 #include <gtest/gtest.h>
-
-#include <boost/algorithm/hex.hpp>
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
 
 namespace
 {
-// Bytes as uppercase hex, the form digests are published in
-std::string to_hex (std::span<uint8_t const> bytes)
-{
-	std::string result;
-	boost::algorithm::hex (bytes.begin (), bytes.end (), std::back_inserter (result));
-	return result;
-}
-
 // Whether the hasher takes a literal zero on its own; such a literal is a null pointer too, which a text parameter accepts
 template <typename Hasher>
 concept takes_zero = requires (Hasher hasher) { hasher.update (0); } || requires (Hasher hasher) { hasher.update (0U); };
@@ -50,7 +40,7 @@ TEST (blake2b, rfc_7693_example)
 	auto const digest = nano::blake2b<64>{}.update ("abc").final ();
 
 	// The digest the RFC gives
-	ASSERT_EQ ("BA80A53F981C4D0D6A2797B69F12F6E94C212F14685AC4B74B12BB6FDBFFA2D17D87C5392AAB792DC252D5DE4533CC9518D38AA8DBF1925AB92386EDD4009923", to_hex (digest));
+	ASSERT_EQ ("BA80A53F981C4D0D6A2797B69F12F6E94C212F14685AC4B74B12BB6FDBFFA2D17D87C5392AAB792DC252D5DE4533CC9518D38AA8DBF1925AB92386EDD4009923", nano::test::to_hex (digest));
 }
 
 /*
@@ -63,7 +53,7 @@ TEST (blake2b, size_defines_function)
 	auto const digest64 = nano::blake2b<64>{}.update ("abc").final ();
 
 	// The 32-byte digest computed outside the node
-	ASSERT_EQ ("BDDD813C634239723171EF3FEE98579B94964E3BB1CB3E427262C8C068D52319", to_hex (digest32));
+	ASSERT_EQ ("BDDD813C634239723171EF3FEE98579B94964E3BB1CB3E427262C8C068D52319", nano::test::to_hex (digest32));
 
 	// It is not a prefix of the 64-byte digest
 	ASSERT_FALSE (std::ranges::equal (digest32, std::span{ digest64 }.first<32> ()));

@@ -1694,3 +1694,256 @@ TEST (block_store, meta_flags)
 		ASSERT_FALSE (store->meta.get_flag (txn, key));
 	}
 }
+
+/*
+ * An account's record keeps its bytes in the database: head, representative and open block, the balance, the modified time and block count in the byte order of the machine, then the epoch; the version 22 record the upgrade to version 23 reads has the same layout
+ */
+TEST (block_store, account_info_known_answer)
+{
+	// An account with fields of different bytes, its modified time and block count of eight different bytes each
+	nano::account_info const info{ nano::block_hash{ std::string (64, '1') }, nano::account{ std::string (64, '2') }, nano::block_hash{ std::string (64, '3') }, nano::amount{ 0x0102'0304'0506'0708 }, /* modified */ 0x1112'1314'1516'1718, /* block_count */ 0x2122'2324'2526'2728, nano::epoch::epoch_2 };
+	auto const expected = std::string (64, '1') // head
+	+ std::string (64, '2') // representative
+	+ std::string (64, '3') // open block
+	+ "00000000000000000102030405060708" // balance
+	+ nano::test::to_hex (std::bit_cast<std::array<uint8_t, 8>> (info.modified)) // modified, in the byte order of the machine
+	+ nano::test::to_hex (std::bit_cast<std::array<uint8_t, 8>> (info.block_count)) // block count, the same
+	+ "04"; // epoch 2
+
+	// The bytes the store writes for it
+	ASSERT_EQ (expected, nano::test::to_hex (nano::store::db_val{ info }.span_view));
+
+	// The same bytes read back as the same account, through the store's reader and through db_val
+	auto const bytes = nano::test::from_hex (expected);
+	nano::account_info read;
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	ASSERT_FALSE (read.deserialize (stream));
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_EQ (info, read);
+	ASSERT_EQ (info, static_cast<nano::account_info> (nano::store::db_val{ std::span<uint8_t const>{ bytes } }));
+
+	// The version 22 record reads the same fields out of the same bytes
+	auto const v22 = static_cast<nano::account_info_v22> (nano::store::db_val{ std::span<uint8_t const>{ bytes } });
+	ASSERT_EQ (info.head, v22.head);
+	ASSERT_EQ (info.representative, v22.representative);
+	ASSERT_EQ (info.open_block, v22.open_block);
+	ASSERT_EQ (info.balance, v22.balance);
+	ASSERT_EQ (info.modified, v22.modified);
+	ASSERT_EQ (info.block_count, v22.block_count);
+	ASSERT_EQ (info.epoch_m, v22.epoch_m);
+}
+
+/*
+ * A confirmation height keeps its bytes in the database: the height in the byte order of the machine, then the frontier
+ */
+TEST (block_store, confirmation_height_known_answer)
+{
+	// A height of eight different bytes and a frontier
+	nano::confirmation_height_info const info{ 0x0102'0304'0506'0708, nano::block_hash{ std::string (64, '1') } };
+	auto const expected = nano::test::to_hex (std::bit_cast<std::array<uint8_t, 8>> (info.height)) // height, in the byte order of the machine
+	+ std::string (64, '1'); // frontier
+
+	// The bytes the store writes for it
+	ASSERT_EQ (expected, nano::test::to_hex (nano::store::db_val{ info }.span_view));
+
+	// The same bytes read back as the same height and frontier
+	auto const bytes = nano::test::from_hex (expected);
+	auto const read = static_cast<nano::confirmation_height_info> (nano::store::db_val{ std::span<uint8_t const>{ bytes } });
+	ASSERT_EQ (info.height, read.height);
+	ASSERT_EQ (info.frontier, read.frontier);
+}
+
+/*
+ * A receivable entry keeps its bytes in the database: the key is the account and the send block's hash, the value the source, the amount and the epoch
+ */
+TEST (block_store, pending_known_answer)
+{
+	// A key and a value of different bytes
+	nano::pending_key const key{ nano::account{ std::string (64, '1') }, nano::block_hash{ std::string (64, '2') } };
+	nano::pending_info const info{ nano::account{ std::string (64, '3') }, nano::amount{ 0x0102'0304'0506'0708 }, nano::epoch::epoch_1 };
+	auto const key_hex = std::string (64, '1') + std::string (64, '2');
+	auto const info_hex = std::string (64, '3') + "00000000000000000102030405060708" + "03";
+
+	// The bytes the store writes for them
+	ASSERT_EQ (key_hex, nano::test::to_hex (nano::store::db_val{ key }.span_view));
+	ASSERT_EQ (info_hex, nano::test::to_hex (nano::store::db_val{ info }.span_view));
+
+	// The same bytes read back as the same key and value, the value through the store's reader as well
+	auto const key_bytes = nano::test::from_hex (key_hex);
+	auto const info_bytes = nano::test::from_hex (info_hex);
+	ASSERT_EQ (key, static_cast<nano::pending_key> (nano::store::db_val{ std::span<uint8_t const>{ key_bytes } }));
+	ASSERT_EQ (info, static_cast<nano::pending_info> (nano::store::db_val{ std::span<uint8_t const>{ info_bytes } }));
+	nano::pending_info read;
+	nano::bufferstream stream (info_bytes.data (), info_bytes.size ());
+	ASSERT_FALSE (read.deserialize (stream));
+	ASSERT_TRUE (nano::at_end (stream));
+	ASSERT_EQ (info, read);
+}
+
+/*
+ * The keys and the value of the extended indexes keep their bytes in the database: an account with a height in big endian, a representative with a weight and a delegator, an account with an amount and a send block, and a source with its epoch
+ */
+TEST (block_store, extended_index_known_answer)
+{
+	// One of each, with fields of different bytes
+	nano::account_block_by_height_key const by_height{ nano::account{ std::string (64, '1') }, 0x0102'0304'0506'0708 };
+	nano::account_delegator_by_weight_key const by_weight{ nano::account{ std::string (64, '2') }, nano::amount{ 0x1112'1314'1516'1718 }, nano::account{ std::string (64, '3') } };
+	nano::account_receivable_by_amount_key const by_amount{ nano::account{ std::string (64, '4') }, nano::amount{ 0x2122'2324'2526'2728 }, nano::block_hash{ std::string (64, '5') } };
+	nano::account_receivable_by_amount_info const receivable{ nano::account{ std::string (64, '6') }, nano::epoch::epoch_2 };
+	auto const by_height_hex = std::string (64, '1') + "0102030405060708";
+	auto const by_weight_hex = std::string (64, '2') + "00000000000000001112131415161718" + std::string (64, '3');
+	auto const by_amount_hex = std::string (64, '4') + "00000000000000002122232425262728" + std::string (64, '5');
+	auto const receivable_hex = std::string (64, '6') + "04";
+
+	// The bytes the store writes for them
+	ASSERT_EQ (by_height_hex, nano::test::to_hex (nano::store::db_val{ by_height }.span_view));
+	ASSERT_EQ (by_weight_hex, nano::test::to_hex (nano::store::db_val{ by_weight }.span_view));
+	ASSERT_EQ (by_amount_hex, nano::test::to_hex (nano::store::db_val{ by_amount }.span_view));
+	ASSERT_EQ (receivable_hex, nano::test::to_hex (nano::store::db_val{ receivable }.span_view));
+
+	// The same bytes read back as the same keys and value
+	auto const by_height_bytes = nano::test::from_hex (by_height_hex);
+	auto const by_weight_bytes = nano::test::from_hex (by_weight_hex);
+	auto const by_amount_bytes = nano::test::from_hex (by_amount_hex);
+	auto const receivable_bytes = nano::test::from_hex (receivable_hex);
+	ASSERT_EQ (by_height, static_cast<nano::account_block_by_height_key> (nano::store::db_val{ std::span<uint8_t const>{ by_height_bytes } }));
+	ASSERT_EQ (by_weight, static_cast<nano::account_delegator_by_weight_key> (nano::store::db_val{ std::span<uint8_t const>{ by_weight_bytes } }));
+	ASSERT_EQ (by_amount, static_cast<nano::account_receivable_by_amount_key> (nano::store::db_val{ std::span<uint8_t const>{ by_amount_bytes } }));
+	ASSERT_EQ (receivable, static_cast<nano::account_receivable_by_amount_info> (nano::store::db_val{ std::span<uint8_t const>{ receivable_bytes } }));
+}
+
+/*
+ * An integer stored as a value of its own keeps its bytes in the database in big endian
+ */
+TEST (block_store, integer_known_answer)
+{
+	// An integer of eight different bytes, written and read back
+	auto const bytes = nano::test::from_hex ("0102030405060708");
+	ASSERT_EQ ("0102030405060708", nano::test::to_hex (nano::store::db_val{ uint64_t{ 0x0102'0304'0506'0708 } }.span_view));
+	ASSERT_EQ (0x0102'0304'0506'0708, static_cast<uint64_t> (nano::store::db_val{ std::span<uint8_t const>{ bytes } }));
+}
+
+/*
+ * A block's sideband keeps its bytes in the database: by block type the account, the height in big endian and the balance where the block lacks them, then the topological height and the timestamp in big endian, and for a state block the packed details and the source epoch
+ */
+TEST (block_store, sideband_known_answer)
+{
+	// A sideband with different bytes in every field, with the details of a send in epoch 1 and a source in epoch 2
+	nano::block_sideband const sideband{ nano::account{ std::string (64, 'A') }, nano::amount{ 0x0102'0304'0506'0708 }, /* height */ 0x1112'1314'1516'1718, /* timestamp */ 0x2122'2324'2526'2728, nano::block_details{ nano::epoch::epoch_1, /* is_send */ true, /* is_receive */ false, /* is_epoch */ false }, nano::epoch::epoch_2, /* topo_height */ 0x3132'3334'3536'3738 };
+	auto const account = std::string (64, 'A');
+	auto const height = std::string{ "1112131415161718" };
+	auto const balance = std::string{ "00000000000000000102030405060708" };
+	auto const topo_height_and_timestamp = std::string{ "3132333435363738" } + "2122232425262728";
+	auto const details_and_source_epoch = std::string{ "83" } + "04"; // epoch 1 in the low bits, the send flag in the top one, then epoch 2
+
+	// Writes the sideband for a block type and compares its bytes, then reads them back with the fields the type leaves out at their defaults
+	auto check = [&] (nano::block_type type, std::string const & expected) {
+		SCOPED_TRACE (nano::to_string (type));
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			sideband.serialize (stream, type);
+		}
+		ASSERT_EQ (expected, nano::test::to_hex (bytes));
+		ASSERT_EQ (nano::block_sideband::size (type), bytes.size ());
+
+		nano::block_sideband read;
+		nano::bufferstream stream (bytes.data (), bytes.size ());
+		ASSERT_FALSE (read.deserialize (stream, type));
+		ASSERT_TRUE (nano::at_end (stream));
+		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
+		ASSERT_EQ (nano::block_sideband::includes_height (type) ? sideband.height : 1, read.height);
+		ASSERT_EQ (nano::block_sideband::includes_balance (type) ? sideband.balance : nano::amount{ 0 }, read.balance);
+		ASSERT_EQ (sideband.topo_height, read.topo_height);
+		ASSERT_EQ (sideband.timestamp, read.timestamp);
+		ASSERT_EQ (nano::block_sideband::includes_details (type) ? sideband.details : nano::block_details{}, read.details);
+		ASSERT_EQ (nano::block_sideband::includes_details (type) ? sideband.source_epoch : nano::epoch::epoch_0, read.source_epoch);
+	};
+
+	// Each block type keeps the fields its block lacks
+	check (nano::block_type::send, account + height + topo_height_and_timestamp);
+	check (nano::block_type::receive, account + height + balance + topo_height_and_timestamp);
+	check (nano::block_type::open, balance + topo_height_and_timestamp);
+	check (nano::block_type::change, account + height + balance + topo_height_and_timestamp);
+	check (nano::block_type::state, height + topo_height_and_timestamp + details_and_source_epoch);
+}
+
+/*
+ * A sideband of database version 25, which the upgrade to version 26 reads, keeps its bytes: the successor, then the fields of the current layout without the topological height
+ */
+TEST (block_store, sideband_v25_known_answer)
+{
+	// A version 25 sideband with different bytes in every field, with the details of a send in epoch 1 and a source in epoch 2
+	nano::block_sideband_v25 sideband;
+	sideband.successor = nano::block_hash{ std::string (64, 'B') };
+	sideband.account = nano::account{ std::string (64, 'A') };
+	sideband.balance = nano::amount{ 0x0102'0304'0506'0708 };
+	sideband.height = 0x1112'1314'1516'1718;
+	sideband.timestamp = 0x2122'2324'2526'2728;
+	sideband.details = nano::block_details{ nano::epoch::epoch_1, /* is_send */ true, /* is_receive */ false, /* is_epoch */ false };
+	sideband.source_epoch = nano::epoch::epoch_2;
+	auto const successor = std::string (64, 'B');
+	auto const account = std::string (64, 'A');
+	auto const height = std::string{ "1112131415161718" };
+	auto const balance = std::string{ "00000000000000000102030405060708" };
+	auto const timestamp = std::string{ "2122232425262728" };
+	auto const details_and_source_epoch = std::string{ "83" } + "04"; // epoch 1 in the low bits, the send flag in the top one, then epoch 2
+
+	// Writes the sideband for a block type and compares its bytes, then reads them back with the fields the type leaves out at their defaults
+	auto check = [&] (nano::block_type type, std::string const & expected) {
+		SCOPED_TRACE (nano::to_string (type));
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			sideband.serialize (stream, type);
+		}
+		ASSERT_EQ (expected, nano::test::to_hex (bytes));
+		ASSERT_EQ (nano::block_sideband_v25::size (type), bytes.size ());
+
+		nano::block_sideband_v25 read;
+		nano::bufferstream stream (bytes.data (), bytes.size ());
+		ASSERT_FALSE (read.deserialize (stream, type));
+		ASSERT_TRUE (nano::at_end (stream));
+		ASSERT_EQ (sideband.successor, read.successor);
+		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
+		ASSERT_EQ (nano::block_sideband::includes_height (type) ? sideband.height : 1, read.height);
+		ASSERT_EQ (nano::block_sideband::includes_balance (type) ? sideband.balance : nano::amount{ 0 }, read.balance);
+		ASSERT_EQ (sideband.timestamp, read.timestamp);
+		ASSERT_EQ (nano::block_sideband::includes_details (type) ? sideband.details : nano::block_details{}, read.details);
+		ASSERT_EQ (nano::block_sideband::includes_details (type) ? sideband.source_epoch : nano::epoch::epoch_0, read.source_epoch);
+	};
+
+	// Each block type keeps the successor and the fields its block lacks
+	check (nano::block_type::send, successor + account + height + timestamp);
+	check (nano::block_type::receive, successor + account + height + balance + timestamp);
+	check (nano::block_type::open, successor + balance + timestamp);
+	check (nano::block_type::change, successor + account + height + balance + timestamp);
+	check (nano::block_type::state, successor + height + timestamp + details_and_source_epoch);
+}
+
+/*
+ * A block's details keep their byte in the database: the epoch in the low five bits, then the epoch flag, the receive flag and the send flag in the top three
+ */
+TEST (block_store, block_details_known_answer)
+{
+	// Writes the details and compares their byte, then reads it back as the same details
+	auto check = [] (nano::block_details const & details, std::string const & expected) {
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			details.serialize (stream);
+		}
+		ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+		nano::block_details read;
+		nano::bufferstream stream (bytes.data (), bytes.size ());
+		ASSERT_FALSE (read.deserialize (stream));
+		ASSERT_EQ (details, read);
+	};
+
+	// A send in epoch 1, a receive in epoch 2, an epoch block in epoch 1 and a block with no flag in epoch 0
+	check (nano::block_details{ nano::epoch::epoch_1, /* is_send */ true, /* is_receive */ false, /* is_epoch */ false }, "83");
+	check (nano::block_details{ nano::epoch::epoch_2, /* is_send */ false, /* is_receive */ true, /* is_epoch */ false }, "44");
+	check (nano::block_details{ nano::epoch::epoch_1, /* is_send */ false, /* is_receive */ false, /* is_epoch */ true }, "23");
+	check (nano::block_details{ nano::epoch::epoch_0, /* is_send */ false, /* is_receive */ false, /* is_epoch */ false }, "02");
+}

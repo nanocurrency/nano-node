@@ -1,12 +1,16 @@
 #include <nano/crypto_lib/random_pool.hpp>
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/constants.hpp>
 #include <nano/lib/enum_util.hpp>
+#include <nano/lib/node_capabilities.hpp>
 #include <nano/lib/object_stream_adapters.hpp>
 #include <nano/lib/stream.hpp>
+#include <nano/messages/deserialize_message.hpp>
 #include <nano/messages/messages.hpp>
 #include <nano/node/endpoint.hpp>
 #include <nano/node/network.hpp>
+#include <nano/secure/common.hpp>
 #include <nano/secure/network_params.hpp>
 #include <nano/secure/vote.hpp>
 #include <nano/test_common/random.hpp>
@@ -17,7 +21,14 @@
 #include <boost/asio/ip/address_v6.hpp>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
+#include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -33,6 +44,121 @@ std::shared_ptr<nano::block> random_block ()
 				 .work (5)
 				 .build ();
 	return block;
+}
+
+// Hex of the header a dev network message of the given type starts with; the extensions are given as their two bytes on the wire
+std::string header_hex (nano::messages::message_type type, std::string_view extensions)
+{
+	auto const & network = nano::dev::network_params.network;
+	std::array<uint8_t, 4> const fields{ network.protocol_version, network.protocol_version, network.protocol_version_min, static_cast<uint8_t> (type) };
+	return "5241" + nano::test::to_hex (fields) + std::string{ extensions };
+}
+
+// Hex of the bytes that a complete message, given as hex, serializes back to once parsed; the status name if it does not parse
+std::string reserialized_hex (std::string const & hex, nano::network_constants const & network = nano::dev::network_params.network)
+{
+	auto const bytes = nano::test::from_hex (hex);
+	auto const [message, status] = nano::deserialize_message (bytes, network);
+	if (status != nano::deserialize_message_status::success)
+	{
+		return std::string{ nano::to_string (status) };
+	}
+	return nano::test::to_hex (*message->to_bytes ());
+}
+
+// A signature of fixed bytes; signing would draw a new one each time
+nano::signature fixed_signature ()
+{
+	return nano::signature{ nano::uint256_union{ std::string (64, 'B') }, nano::uint256_union{ std::string (64, 'C') } };
+}
+
+// Hex of fixed_signature
+std::string fixed_signature_hex ()
+{
+	return std::string (64, 'B') + std::string (64, 'C');
+}
+
+// A vote over the given hashes and their roots in the given version, with a fixed account, packed timestamp and signature
+std::shared_ptr<nano::vote> fixed_vote (std::vector<nano::qualified_hash> const & hashes, nano::vote_version version)
+{
+	auto vote = std::make_shared<nano::vote> (nano::account{ std::string (64, 'A') }, nano::raw_key{ 0 }, /* timestamp */ 0x0102'0304'0506'0700, /* duration */ 8, hashes, version);
+	vote->signature = fixed_signature ();
+	return vote;
+}
+
+// A version 1 vote over the given hashes with a fixed account, packed timestamp and signature
+std::shared_ptr<nano::vote> fixed_vote (std::vector<nano::block_hash> const & hashes)
+{
+	return fixed_vote (nano::test::unrooted (hashes), nano::vote_version::v1);
+}
+
+// Hex of the body fixed_vote serializes to: account, signature, the packed timestamp in little endian, then the hashes
+std::string fixed_vote_body_hex (std::string const & hashes_hex)
+{
+	return std::string (64, 'A') + fixed_signature_hex () + "0807060504030201" + hashes_hex;
+}
+
+// A send block of fixed fields
+std::shared_ptr<nano::send_block> fixed_send_block ()
+{
+	nano::block_builder builder;
+	auto block = builder
+				 .send ()
+				 .previous_hex (std::string (64, '1'))
+				 .destination_hex (std::string (64, 'A'))
+				 .balance_hex ("00000000000000000102030405060708")
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	return block;
+}
+
+// Hex of fixed_send_block: previous, destination, balance, signature, then the work in little endian
+std::string fixed_send_block_hex ()
+{
+	return std::string (64, '1') + std::string (64, 'A') + "00000000000000000102030405060708" + fixed_signature_hex () + "1817161514131211";
+}
+
+// A state block of fixed fields
+std::shared_ptr<nano::state_block> fixed_state_block ()
+{
+	nano::block_builder builder;
+	auto block = builder
+				 .state ()
+				 .account_hex (std::string (64, 'A'))
+				 .previous_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .balance_hex ("00000000000000000102030405060708")
+				 .link_hex (std::string (64, '2'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	return block;
+}
+
+// Hex of fixed_state_block: account, previous, representative, balance, link, signature, then the work in big endian
+std::string fixed_state_block_hex ()
+{
+	return std::string (64, 'A') + std::string (64, '1') + std::string (64, 'D') + "00000000000000000102030405060708" + std::string (64, '2') + fixed_signature_hex () + "1112131415161718";
+}
+
+// The two shapes a requested block's qualified root takes: the previous block's hash, and an account for a first block
+std::vector<nano::qualified_hash> fixed_qualified_hashes ()
+{
+	nano::root const previous{ nano::uint256_union{ std::string (64, '2') } };
+	nano::root const account{ nano::uint256_union{ std::string (64, '4') } };
+	return {
+		{ nano::block_hash{ std::string (64, '1') }, nano::qualified_root{ previous, previous.as_block_hash () } },
+		{ nano::block_hash{ std::string (64, '3') }, nano::qualified_root{ account, nano::block_hash{ 0 } } },
+	};
+}
+
+// Hex of fixed_qualified_hashes: each a hash, a root, and a flag byte that is 1 when the root is an account
+std::string fixed_qualified_hashes_hex ()
+{
+	return std::string (64, '1') + std::string (64, '2') + "00" + std::string (64, '3') + std::string (64, '4') + "01";
 }
 }
 
@@ -2674,4 +2800,686 @@ TEST (message, vote_publish_version_2)
 	ASSERT_FALSE (error);
 	ASSERT_TRUE (nano::at_end (stream));
 	ASSERT_EQ (*vote, *read.vote);
+}
+
+/*
+ * A message header keeps its bytes on the wire: the network in big endian, the three protocol versions, the type, and the extensions in little endian
+ */
+TEST (message, header_known_answer)
+{
+	// A header whose extensions have two different bytes, so another byte order shows
+	nano::messages::message_header header{ nano::dev::network_params.network, nano::messages::message_type::keepalive };
+	header.version_max = 0x18;
+	header.version_using = 0x17;
+	header.version_min = 0x16;
+	header.extensions = 0x1234;
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		header.serialize (stream);
+	}
+
+	// 'R' 'A' names the dev network, then one byte per version and for the type, then the low byte of the extensions first
+	ASSERT_EQ ("5241181716023412", nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same header
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto error = false;
+	nano::messages::message_header const parsed{ error, stream };
+	ASSERT_FALSE (error);
+	ASSERT_EQ (nano::network_type::nano_dev_network, parsed.network);
+	ASSERT_EQ (0x18, parsed.version_max);
+	ASSERT_EQ (0x17, parsed.version_using);
+	ASSERT_EQ (0x16, parsed.version_min);
+	ASSERT_EQ (nano::messages::message_type::keepalive, parsed.type);
+	ASSERT_EQ (0x1234, parsed.extensions.to_ulong ());
+}
+
+/*
+ * Every message type keeps its byte on the wire, which the known-answer tests build their headers from
+ */
+TEST (message, type_known_answer)
+{
+	// The types in order, 0x09 having been retired
+	ASSERT_EQ (0x00, static_cast<uint8_t> (nano::messages::message_type::invalid));
+	ASSERT_EQ (0x01, static_cast<uint8_t> (nano::messages::message_type::not_a_type));
+	ASSERT_EQ (0x02, static_cast<uint8_t> (nano::messages::message_type::keepalive));
+	ASSERT_EQ (0x03, static_cast<uint8_t> (nano::messages::message_type::publish));
+	ASSERT_EQ (0x04, static_cast<uint8_t> (nano::messages::message_type::confirm_req));
+	ASSERT_EQ (0x05, static_cast<uint8_t> (nano::messages::message_type::confirm_ack));
+	ASSERT_EQ (0x06, static_cast<uint8_t> (nano::messages::message_type::bulk_pull));
+	ASSERT_EQ (0x07, static_cast<uint8_t> (nano::messages::message_type::bulk_push));
+	ASSERT_EQ (0x08, static_cast<uint8_t> (nano::messages::message_type::frontier_req));
+	ASSERT_EQ (0x0a, static_cast<uint8_t> (nano::messages::message_type::node_id_handshake));
+	ASSERT_EQ (0x0b, static_cast<uint8_t> (nano::messages::message_type::bulk_pull_account));
+	ASSERT_EQ (0x0c, static_cast<uint8_t> (nano::messages::message_type::telemetry_req));
+	ASSERT_EQ (0x0d, static_cast<uint8_t> (nano::messages::message_type::telemetry_ack));
+	ASSERT_EQ (0x0e, static_cast<uint8_t> (nano::messages::message_type::asc_pull_req));
+	ASSERT_EQ (0x0f, static_cast<uint8_t> (nano::messages::message_type::asc_pull_ack));
+	ASSERT_EQ (0x10, static_cast<uint8_t> (nano::messages::message_type::vote_req));
+	ASSERT_EQ (0x11, static_cast<uint8_t> (nano::messages::message_type::vote_ack));
+	ASSERT_EQ (0x12, static_cast<uint8_t> (nano::messages::message_type::vote_publish));
+	ASSERT_EQ (0x13, static_cast<uint8_t> (nano::messages::message_type::vote_relay_req));
+	ASSERT_EQ (0x14, static_cast<uint8_t> (nano::messages::message_type::vote_relay_ack));
+}
+
+/*
+ * A keepalive keeps its bytes on the wire: each peer is its IPv6 address in network order followed by its port in little endian
+ */
+TEST (message, keepalive_known_answer)
+{
+	// One peer whose port has two different bytes, the other seven slots stay unspecified
+	nano::messages::keepalive message{ nano::dev::network_params.network };
+	message.peers[0] = nano::endpoint{ boost::asio::ip::make_address_v6 ("::ffff:10.0.0.1"), 0x1234 };
+
+	// Eight peers of 18 bytes each
+	auto const expected = header_hex (nano::messages::message_type::keepalive, "0000")
+	+ "00000000000000000000FFFF0A000001" // address of the first peer
+	+ "3412" // its port, low byte first
+	+ std::string (7 * 36, '0'); // the unspecified peers
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A publish keeps its bytes on the wire: the block type sits in the second byte of the header extensions and the block follows
+ */
+TEST (message, publish_known_answer)
+{
+	// Work is not checked here, so the block can carry a fixed work value
+	nano::work_thresholds const no_work{ 0, 0, 0 };
+	nano::network_constants const network{ no_work, nano::network_type::nano_dev_network };
+	nano::messages::publish message{ network, fixed_state_block () };
+
+	// Block type 6 is a state block
+	auto const expected = header_hex (nano::messages::message_type::publish, "0006") + fixed_state_block_hex ();
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected, network));
+}
+
+/*
+ * A confirm_req keeps its bytes on the wire: the header extensions hold the vote version and the pair count, and each pair is a hash followed by its root
+ */
+TEST (message, confirm_req_known_answer)
+{
+	// One pair, final votes only
+	std::vector<std::pair<nano::block_hash, nano::root>> const pairs{ { nano::block_hash{ std::string (64, '1') }, nano::root{ nano::uint256_union{ std::string (64, '2') } } } };
+	nano::messages::confirm_req message{ nano::dev::network_params.network, pairs };
+
+	// Extensions 0x1100: one pair in the top four bits, vote version 1 in the four below
+	auto const expected = header_hex (nano::messages::message_type::confirm_req, "0011")
+	+ std::string (64, '1') // hash
+	+ std::string (64, '2'); // root
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A confirm_ack keeps its bytes on the wire: the header extensions hold the vote version and the hash count, and the vote's body follows without a frame
+ */
+TEST (message, confirm_ack_known_answer)
+{
+	// A vote over one hash
+	nano::messages::confirm_ack message{ nano::dev::network_params.network, fixed_vote ({ nano::block_hash{ std::string (64, '1') } }) };
+
+	// Extensions 0x1100: one hash in the top four bits, vote version 1 in the four below
+	auto const expected = header_hex (nano::messages::message_type::confirm_ack, "0011") + fixed_vote_body_hex (std::string (64, '1'));
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A confirm_ack with a version 2 vote keeps its bytes on the wire: the header names version 2 where it names version 1 otherwise, and the body holds each hash followed by the compact form of its root
+ */
+TEST (message, confirm_ack_known_answer_version_2)
+{
+	// A version 2 vote over one hash at another block's root, its previous block
+	std::vector<nano::qualified_hash> const hashes{ { nano::block_hash{ std::string (64, '1') }, nano::qualified_root{ nano::root{ nano::uint256_union{ std::string (64, '4') } }, nano::block_hash{ std::string (64, '4') } } } };
+	nano::messages::confirm_ack message{ nano::dev::network_params.network, fixed_vote (hashes, nano::vote_version::v2) };
+
+	// Extensions 0x1200: one hash in the top four bits, vote version 2 in the four below; the hash is followed by its root with flag 0
+	auto const expected = header_hex (nano::messages::message_type::confirm_ack, "0012") + fixed_vote_body_hex (std::string (64, '1') + std::string (64, '4') + "00");
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A bulk_pull with a count keeps its bytes on the wire: the count sits in an eight byte block, after a zero byte, in little endian
+ */
+TEST (message, bulk_pull_known_answer)
+{
+	// A count of four different bytes, announced by the header flag
+	nano::messages::bulk_pull message{ nano::dev::network_params.network };
+	message.start = nano::hash_or_account{ nano::uint256_union{ std::string (64, '1') } };
+	message.end = nano::block_hash{ std::string (64, '2') };
+	message.count = 0x01020304;
+	message.set_count_present (true);
+
+	// Extensions 0x0001 is the count flag
+	auto const expected = header_hex (nano::messages::message_type::bulk_pull, "0100")
+	+ std::string (64, '1') // start
+	+ std::string (64, '2') // end
+	+ "00" // always zero
+	+ "04030201" // count, low byte first
+	+ "000000"; // unused
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A bulk_pull_account keeps its bytes on the wire: the account, the minimum amount in big endian and the flags
+ */
+TEST (message, bulk_pull_account_known_answer)
+{
+	// An amount of eight different bytes
+	nano::messages::bulk_pull_account message{ nano::dev::network_params.network };
+	message.account = nano::account{ std::string (64, 'A') };
+	message.minimum_amount = nano::amount{ 0x0102'0304'0506'0708 };
+	message.flags = nano::messages::bulk_pull_account_flags::pending_address_only;
+
+	auto const expected = header_hex (nano::messages::message_type::bulk_pull_account, "0000")
+	+ std::string (64, 'A') // account
+	+ "00000000000000000102030405060708" // minimum amount, high byte first
+	+ "01"; // flags
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A frontier_req keeps its bytes on the wire: the start account, then the age and the count in little endian
+ */
+TEST (message, frontier_req_known_answer)
+{
+	// An age and a count of four different bytes each
+	nano::messages::frontier_req message{ nano::dev::network_params.network };
+	message.start = nano::account{ std::string (64, 'A') };
+	message.age = 0x01020304;
+	message.count = 0x05060708;
+
+	auto const expected = header_hex (nano::messages::message_type::frontier_req, "0000")
+	+ std::string (64, 'A') // start
+	+ "04030201" // age, low byte first
+	+ "08070605"; // count, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A node_id_handshake keeps its bytes on the wire: the query's cookie, then the response with its capabilities and reserved field in big endian
+ */
+TEST (message, node_id_handshake_known_answer)
+{
+	// A query together with a version 3 response of fixed fields, signature included
+	nano::messages::node_id_handshake::query_payload query;
+	query.cookie = nano::uint256_union{ std::string (64, '1') };
+	nano::messages::node_id_handshake::response_payload response;
+	response.node_id = nano::account{ std::string (64, 'A') };
+	response.ext = nano::messages::node_id_handshake::response_payload::v3_payload{ nano::uint256_union{ std::string (64, '2') }, nano::block_hash{ std::string (64, '3') }, nano::node_capabilities::topo_index, /* reserved */ 0x0102'0304'0506'0708 };
+	response.signature = fixed_signature ();
+	nano::messages::node_id_handshake message{ nano::dev::network_params.network, query, response };
+
+	// Extensions 0x000b: the query flag, the response flag and the version 3 flag
+	auto const expected = header_hex (nano::messages::message_type::node_id_handshake, "0B00")
+	+ std::string (64, '1') // cookie
+	+ std::string (64, 'A') // node id
+	+ std::string (64, '2') // salt
+	+ std::string (64, '3') // genesis
+	+ "0000000000000004" // capabilities, high byte first
+	+ "0102030405060708" // reserved, high byte first
+	+ fixed_signature_hex ();
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A node_id_handshake response signs the query's cookie, then in version 2 and 3 its salt and genesis, and in version 3 its capabilities and reserved field in big endian: a signature over those bytes, put together here, is the one the response makes and the one it accepts
+ */
+TEST (message, node_id_handshake_signed_known_answer)
+{
+	// The node's key and the fields it signs, each counting up byte by byte so that a field written backwards shows
+	nano::keypair const key;
+	std::string const cookie_hex{ "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F" };
+	std::string const salt_hex{ "202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F" };
+	std::string const genesis_hex{ "404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F" };
+	nano::uint256_union const cookie{ cookie_hex };
+	nano::uint256_union const salt{ salt_hex };
+	nano::block_hash const genesis{ genesis_hex };
+
+	// Signs a response with the given extension and checks the signature against the bytes put together here, in both directions
+	auto check = [&] (auto const & ext, std::string const & signed_hex) {
+		nano::messages::node_id_handshake::response_payload response;
+		response.node_id = key.pub;
+		response.ext = ext;
+		auto const signed_bytes = nano::test::from_hex (signed_hex);
+
+		// The signature the response makes holds over those bytes
+		response.sign (cookie, key);
+		ASSERT_FALSE (nano::validate_message (key.pub, signed_bytes.data (), signed_bytes.size (), response.signature)); // validate_message returns false for a valid signature
+
+		// A signature made over those bytes is one the response accepts
+		response.signature = nano::sign_message (key.prv, key.pub, signed_bytes.data (), signed_bytes.size ());
+		ASSERT_TRUE (response.validate (cookie));
+	};
+
+	// Version 1 signs the cookie alone
+	check (std::monostate{}, cookie_hex);
+
+	// Version 2 adds the salt and the genesis
+	check (nano::messages::node_id_handshake::response_payload::v2_payload{ salt, genesis }, cookie_hex + salt_hex + genesis_hex);
+
+	// Version 3 adds the capabilities and the reserved field, high byte first
+	auto const capabilities = nano::node_capabilities_flags{ nano::node_capabilities::topo_index } | nano::node_capabilities_flags{ nano::node_capabilities::vote_relay };
+	check (nano::messages::node_id_handshake::response_payload::v3_payload{ salt, genesis, capabilities, /* reserved */ 0x1112'1314'1516'1718 }, cookie_hex + salt_hex + genesis_hex + "000000000000000C" + "1112131415161718");
+}
+
+/*
+ * A telemetry_ack keeps its bytes on the wire: the header extensions hold the payload length, and every multi-byte field is big endian
+ */
+TEST (message, telemetry_ack_known_answer)
+{
+	// Version 2 data in which every field has its own bytes, followed by three bytes this node does not know
+	nano::messages::telemetry_data data;
+	data.signature = fixed_signature ();
+	data.node_id = nano::account{ std::string (64, 'A') };
+	data.block_count = 0x0102'0304'0506'0708;
+	data.cemented_count = 0x1112'1314'1516'1718;
+	data.unchecked_count = 0x2122'2324'2526'2728;
+	data.account_count = 0x3132'3334'3536'3738;
+	data.bandwidth_cap = 0x4142'4344'4546'4748;
+	data.peer_count = 0x5152'5354;
+	data.protocol_version = 0x61;
+	data.uptime = 0x7172'7374'7576'7778;
+	data.genesis_block = nano::block_hash{ std::string (64, '1') };
+	data.major_version = 0x81;
+	data.minor_version = 0x82;
+	data.patch_version = 0x83;
+	data.pre_release_version = 0x84;
+	data.maker = nano::messages::telemetry_maker::rs_nano;
+	data.timestamp = std::chrono::system_clock::time_point{ std::chrono::milliseconds{ 0x0000'0102'0304'0506 } };
+	data.active_difficulty = 0x9192'9394'9596'9798;
+	data.database_backend = nano::messages::telemetry_database_backend::lmdb;
+	data.confirmation_latency_ms_p50 = 0xa1a2'a3a4;
+	data.confirmation_latency_ms_p90 = 0xb1b2'b3b4;
+	data.confirmation_latency_ms_p99 = 0xc1c2'c3c4;
+	data.bootstrap_status = nano::messages::telemetry_bootstrap_status::synced;
+	data.unknown_data = { 0xaa, 0xbb, 0xcc };
+	nano::messages::telemetry_ack message{ nano::dev::network_params.network, data };
+
+	// Extensions 0x00db: a payload of 219 bytes
+	auto const expected = header_hex (nano::messages::message_type::telemetry_ack, "DB00")
+	+ fixed_signature_hex ()
+	+ std::string (64, 'A') // node id
+	+ "0102030405060708" // block count
+	+ "1112131415161718" // cemented count
+	+ "2122232425262728" // unchecked count
+	+ "3132333435363738" // account count
+	+ "4142434445464748" // bandwidth cap
+	+ "51525354" // peer count
+	+ "61" // protocol version
+	+ "7172737475767778" // uptime
+	+ std::string (64, '1') // genesis block
+	+ "81828384" // major, minor, patch and pre-release version
+	+ "03" // maker
+	+ "0000010203040506" // timestamp in milliseconds
+	+ "9192939495969798" // active difficulty
+	+ "01" // database backend
+	+ "A1A2A3A4" // confirmation latency p50
+	+ "B1B2B3B4" // confirmation latency p90
+	+ "C1C2C3C4" // confirmation latency p99
+	+ "02" // bootstrap status
+	+ "AABBCC"; // unknown data
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_req for blocks keeps its bytes on the wire: the header extensions hold the length of what follows the type and the id, in little endian, and the id is big endian
+ */
+TEST (message, asc_pull_req_known_answer_blocks)
+{
+	// A request for 127 blocks from a block hash
+	nano::messages::asc_pull_req message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::blocks;
+	message.payload = nano::messages::asc_pull_req::blocks_payload{ .start = nano::hash_or_account{ nano::uint256_union{ std::string (64, '1') } }, .count = 0x7f, .start_type = nano::messages::asc_pull_req::hash_type::block };
+
+	// Extensions 0x0022: 34 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_req, "2200")
+	+ "01" // type
+	+ "0102030405060708" // id, high byte first
+	+ std::string (64, '1') // start
+	+ "7F" // count
+	+ "01"; // start is a block hash
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_req for account info keeps its bytes on the wire: the target and a byte saying what the target is
+ */
+TEST (message, asc_pull_req_known_answer_account_info)
+{
+	// A request naming its target by account
+	nano::messages::asc_pull_req message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::account_info;
+	message.payload = nano::messages::asc_pull_req::account_info_payload{ .target = nano::hash_or_account{ nano::uint256_union{ std::string (64, 'A') } }, .target_type = nano::messages::asc_pull_req::hash_type::account };
+
+	// Extensions 0x0021: 33 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_req, "2100")
+	+ "02" // type
+	+ "0102030405060708" // id, high byte first
+	+ std::string (64, 'A') // target
+	+ "00"; // target is an account
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_req for frontiers keeps its bytes on the wire: the start account and the count in big endian
+ */
+TEST (message, asc_pull_req_known_answer_frontiers)
+{
+	// A count of two different bytes
+	nano::messages::asc_pull_req message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::frontiers;
+	message.payload = nano::messages::asc_pull_req::frontiers_payload{ .start = nano::account{ std::string (64, 'A') }, .count = 0x0102 };
+
+	// Extensions 0x0022: 34 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_req, "2200")
+	+ "03" // type
+	+ "0102030405060708" // id, high byte first
+	+ std::string (64, 'A') // start
+	+ "0102"; // count, high byte first
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_req for random blocks keeps its bytes on the wire: the hashes, ended by a zero hash
+ */
+TEST (message, asc_pull_req_known_answer_blocks_random)
+{
+	// A request naming two blocks
+	nano::messages::asc_pull_req message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::blocks_random;
+	message.payload = nano::messages::asc_pull_req::blocks_random_payload{ .hashes = { nano::block_hash{ std::string (64, '1') }, nano::block_hash{ std::string (64, '2') } } };
+
+	// Extensions 0x0060: 96 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_req, "6000")
+	+ "04" // type
+	+ "0102030405060708" // id, high byte first
+	+ std::string (64, '1') // first hash
+	+ std::string (64, '2') // second hash
+	+ std::string (64, '0'); // terminator
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_req for the topological index keeps its bytes on the wire: the start height in big endian with its hash, then the count in big endian
+ */
+TEST (message, asc_pull_req_known_answer_topo_index)
+{
+	// A start height of eight different bytes and a count of two
+	nano::messages::asc_pull_req message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::topo_index;
+	message.payload = nano::messages::asc_pull_req::topo_index_payload{ .start = nano::topo_key{ 0x1112'1314'1516'1718, nano::block_hash{ std::string (64, '1') } }, .count = 0x0102 };
+
+	// Extensions 0x002a: 42 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_req, "2A00")
+	+ "05" // type
+	+ "0102030405060708" // id, high byte first
+	+ "1112131415161718" // start height, high byte first
+	+ std::string (64, '1') // start hash
+	+ "0102"; // count, high byte first
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_ack with blocks keeps its bytes on the wire: each block after its type byte, ended by the type of no block, with the length in the header extensions in little endian
+ */
+TEST (message, asc_pull_ack_known_answer_blocks)
+{
+	// A legacy block and a state block, which makes the payload longer than one byte can count
+	nano::messages::asc_pull_ack message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::blocks;
+	message.payload = nano::messages::asc_pull_ack::blocks_payload{ .blocks = { fixed_send_block (), fixed_state_block () } };
+
+	// Extensions 0x0173: 371 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_ack, "7301")
+	+ "01" // type
+	+ "0102030405060708" // id, high byte first
+	+ "02" // a send block follows
+	+ fixed_send_block_hex ()
+	+ "06" // a state block follows
+	+ fixed_state_block_hex ()
+	+ "01"; // no block follows
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_ack with account info keeps its bytes on the wire: the block count and the confirmation height are big endian
+ */
+TEST (message, asc_pull_ack_known_answer_account_info)
+{
+	// A block count and a confirmation height of eight different bytes each
+	nano::messages::asc_pull_ack message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::account_info;
+	message.payload = nano::messages::asc_pull_ack::account_info_payload{ .account = nano::account{ std::string (64, 'A') }, .account_open = nano::block_hash{ std::string (64, '1') }, .account_head = nano::block_hash{ std::string (64, '2') }, .account_block_count = 0x0102'0304'0506'0708, .account_conf_frontier = nano::block_hash{ std::string (64, '3') }, .account_conf_height = 0x1112'1314'1516'1718 };
+
+	// Extensions 0x0090: 144 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_ack, "9000")
+	+ "02" // type
+	+ "0102030405060708" // id, high byte first
+	+ std::string (64, 'A') // account
+	+ std::string (64, '1') // open block
+	+ std::string (64, '2') // head block
+	+ "0102030405060708" // block count, high byte first
+	+ std::string (64, '3') // confirmed frontier
+	+ "1112131415161718"; // confirmed height, high byte first
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_ack with frontiers keeps its bytes on the wire: each account with its frontier hash, ended by a zero pair
+ */
+TEST (message, asc_pull_ack_known_answer_frontiers)
+{
+	// One frontier
+	nano::messages::asc_pull_ack message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::frontiers;
+	message.payload = nano::messages::asc_pull_ack::frontiers_payload{ .frontiers = { { nano::account{ std::string (64, 'A') }, nano::block_hash{ std::string (64, '1') } } } };
+
+	// Extensions 0x0080: 128 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_ack, "8000")
+	+ "03" // type
+	+ "0102030405060708" // id, high byte first
+	+ std::string (64, 'A') // account
+	+ std::string (64, '1') // frontier
+	+ std::string (128, '0'); // terminator
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * An asc_pull_ack with topological index entries keeps its bytes on the wire: each height in big endian with its hash, ended by a zero entry
+ */
+TEST (message, asc_pull_ack_known_answer_topo_index)
+{
+	// One entry whose height has eight different bytes
+	nano::messages::asc_pull_ack message{ nano::dev::network_params.network };
+	message.id = 0x0102'0304'0506'0708;
+	message.type = nano::messages::asc_pull_type::topo_index;
+	message.payload = nano::messages::asc_pull_ack::topo_index_payload{ .entries = { nano::topo_key{ 0x1112'1314'1516'1718, nano::block_hash{ std::string (64, '1') } } } };
+
+	// Extensions 0x0050: 80 bytes follow the type and the id
+	auto const expected = header_hex (nano::messages::message_type::asc_pull_ack, "5000")
+	+ "05" // type
+	+ "0102030405060708" // id, high byte first
+	+ "1112131415161718" // height, high byte first
+	+ std::string (64, '1') // hash
+	+ std::string (80, '0'); // terminator
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A vote_relay_req keeps its bytes on the wire: the id is big endian, each requested block carries its root with a flag byte, and the representatives follow their count
+ */
+TEST (message, vote_relay_req_known_answer)
+{
+	// Both root shapes and one representative, any vote wanted
+	nano::messages::vote_relay_req message{ nano::dev::network_params.network, /* id */ 0x0102'0304'0506'0708, fixed_qualified_hashes (), std::vector<nano::account>{ nano::account{ std::string (64, 'A') } }, nano::vote_finality::any };
+
+	// Extensions 0x00af: a payload of 175 bytes
+	auto const expected = header_hex (nano::messages::message_type::vote_relay_req, "AF00")
+	+ "01" // message version
+	+ "0102030405060708" // id, high byte first
+	+ "01" // flags: non-final votes included
+	+ "01" // highest vote version read
+	+ "02" // requested blocks
+	+ fixed_qualified_hashes_hex ()
+	+ "01" // representatives
+	+ std::string (64, 'A');
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A vote_relay_ack keeps its bytes on the wire: the id is big endian and each vote is framed with its hash count and version
+ */
+TEST (message, vote_relay_ack_known_answer)
+{
+	// The last ack of a request, with one vote over one hash
+	auto const message = nano::messages::vote_relay_ack::completion (nano::dev::network_params.network, /* id */ 0x0102'0304'0506'0708, std::vector<std::shared_ptr<nano::vote>>{ fixed_vote ({ nano::block_hash{ std::string (64, '1') } }) });
+
+	// Extensions 0x0095: a payload of 149 bytes
+	auto const expected = header_hex (nano::messages::message_type::vote_relay_ack, "9500")
+	+ "01" // message version
+	+ "0102030405060708" // id, high byte first
+	+ "02" // flags: last ack of the request
+	+ "01" // votes
+	+ "01" // hashes in the vote
+	+ "01" // vote version
+	+ fixed_vote_body_hex (std::string (64, '1'));
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A vote_req keeps its bytes on the wire: the id is big endian and each requested block carries its root with a flag byte
+ */
+TEST (message, vote_req_known_answer)
+{
+	// Both root shapes, any vote wanted
+	nano::messages::vote_req message{ nano::dev::network_params.network, /* id */ 0x0102'0304'0506'0708, fixed_qualified_hashes (), nano::vote_finality::any };
+
+	// Extensions 0x008e: a payload of 142 bytes
+	auto const expected = header_hex (nano::messages::message_type::vote_req, "8E00")
+	+ "01" // message version
+	+ "0102030405060708" // id, high byte first
+	+ "01" // flags: non-final votes included
+	+ "01" // highest vote version read
+	+ "02" // requested blocks
+	+ fixed_qualified_hashes_hex ();
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A vote_ack keeps its bytes on the wire: the id is big endian and each vote is framed with its hash count and version
+ */
+TEST (message, vote_ack_known_answer)
+{
+	// One vote over one hash
+	nano::messages::vote_ack message{ nano::dev::network_params.network, /* id */ 0x0102'0304'0506'0708, std::vector<std::shared_ptr<nano::vote>>{ fixed_vote ({ nano::block_hash{ std::string (64, '1') } }) } };
+
+	// Extensions 0x0095: a payload of 149 bytes
+	auto const expected = header_hex (nano::messages::message_type::vote_ack, "9500")
+	+ "01" // message version
+	+ "0102030405060708" // id, high byte first
+	+ "00" // flags
+	+ "01" // votes
+	+ "01" // hashes in the vote
+	+ "01" // vote version
+	+ fixed_vote_body_hex (std::string (64, '1'));
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
+}
+
+/*
+ * A vote_publish keeps its bytes on the wire: the version and the flags, then the vote framed with its hash count and version
+ */
+TEST (message, vote_publish_known_answer)
+{
+	// A rebroadcast vote over two hashes
+	auto const message = nano::messages::vote_publish::rebroadcast (nano::dev::network_params.network, fixed_vote ({ nano::block_hash{ std::string (64, '1') }, nano::block_hash{ std::string (64, '2') } }));
+
+	// Extensions 0x00ac: a payload of 172 bytes
+	auto const expected = header_hex (nano::messages::message_type::vote_publish, "AC00")
+	+ "01" // message version
+	+ "01" // flags: rebroadcast
+	+ "02" // hashes in the vote
+	+ "01" // vote version
+	+ fixed_vote_body_hex (std::string (64, '1') + std::string (64, '2'));
+	ASSERT_EQ (expected, nano::test::to_hex (*message.to_bytes ()));
+
+	// The same bytes parse back into the same message
+	ASSERT_EQ (expected, reserialized_hex (expected));
 }

@@ -21,6 +21,7 @@
 #include <optional>
 #include <span>
 #include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -953,4 +954,74 @@ TEST (vote, version_2_zero_root)
 	nano::bufferstream stream (bytes.data (), bytes.size ());
 	nano::vote const read{ error, stream };
 	ASSERT_TRUE (error);
+}
+
+/*
+ * A framed vote keeps its serialized bytes: the hash count and the version, then account, signature, the packed timestamp in little endian and the hashes
+ */
+TEST (vote, serialize_known_answer)
+{
+	// A vote over two hashes whose packed timestamp, 0x0102030405060708, has eight different bytes; the signature is set directly, since signing draws a new one each time
+	nano::vote vote{ nano::account{ std::string (64, 'A') }, nano::raw_key{ 0 }, /* timestamp */ 0x0102'0304'0506'0700, /* duration */ 8, nano::test::unrooted ({ nano::block_hash{ std::string (64, '1') }, nano::block_hash{ std::string (64, '2') } }) };
+	vote.signature = nano::signature{ nano::uint256_union{ std::string (64, 'B') }, nano::uint256_union{ std::string (64, 'C') } };
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		vote.serialize (stream);
+	}
+
+	auto const expected = std::string{ "02" } // hashes in the vote
+	+ "01" // vote version
+	+ std::string (64, 'A') // account
+	+ std::string (64, 'B') + std::string (64, 'C') // signature
+	+ "0807060504030201" // packed timestamp, low byte first
+	+ std::string (64, '1') // first hash
+	+ std::string (64, '2'); // second hash
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same vote
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto error = false;
+	nano::vote const parsed{ error, stream };
+	ASSERT_FALSE (error);
+	ASSERT_EQ (vote, parsed);
+	ASSERT_EQ (0x0102'0304'0506'0700, parsed.timestamp ());
+	ASSERT_EQ (8, parsed.duration_bits ());
+}
+
+/*
+ * A framed version 2 vote keeps its serialized bytes: the hash count and version 2, then account, signature, the packed timestamp in little endian, and each hash followed by the compact form of its root, the root's 32 bytes and a flag
+ */
+TEST (vote, serialize_known_answer_version_2)
+{
+	// A version 2 vote over a hash at a first block's root, an account with no previous block, and a hash at another block's root, its previous block; the signature is set directly, since signing draws a new one each time
+	std::vector<nano::qualified_hash> const hashes{
+		{ nano::block_hash{ std::string (64, '1') }, nano::qualified_root{ nano::root{ nano::uint256_union{ std::string (64, '3') } }, nano::block_hash{ 0 } } },
+		{ nano::block_hash{ std::string (64, '2') }, nano::qualified_root{ nano::root{ nano::uint256_union{ std::string (64, '4') } }, nano::block_hash{ std::string (64, '4') } } }
+	};
+	nano::vote vote{ nano::account{ std::string (64, 'A') }, nano::raw_key{ 0 }, /* timestamp */ 0x0102'0304'0506'0700, /* duration */ 8, hashes, nano::vote_version::v2 };
+	vote.signature = nano::signature{ nano::uint256_union{ std::string (64, 'B') }, nano::uint256_union{ std::string (64, 'C') } };
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		vote.serialize (stream);
+	}
+
+	auto const expected = std::string{ "02" } // hashes in the vote
+	+ "02" // vote version
+	+ std::string (64, 'A') // account
+	+ std::string (64, 'B') + std::string (64, 'C') // signature
+	+ "0807060504030201" // packed timestamp, low byte first
+	+ std::string (64, '1') + std::string (64, '3') + "01" // first hash, then its root, an account, with flag 1
+	+ std::string (64, '2') + std::string (64, '4') + "00"; // second hash, then its root, the previous block, with flag 0
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same vote, roots included
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	auto error = false;
+	nano::vote const parsed{ error, stream };
+	ASSERT_FALSE (error);
+	ASSERT_EQ (vote, parsed);
+	ASSERT_EQ (nano::vote_version::v2, parsed.version);
+	ASSERT_EQ (hashes, parsed.hashes);
 }
