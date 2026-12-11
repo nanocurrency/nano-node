@@ -306,7 +306,7 @@ TEST (rpc, send_fail)
 	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), response.get<std::string> ("error"));
 
 	// A watched source has no key to sign with either, and the account keeps its head
-	ASSERT_FALSE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
+	ASSERT_TRUE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 	auto watched = wait_response (system, rpc_ctx, request);
 	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), watched.get<std::string> ("error"));
 	ASSERT_EQ (nano::dev::genesis->hash (), node->latest (nano::dev::genesis_key.pub));
@@ -751,7 +751,7 @@ TEST (rpc, account_move)
 	request.put ("wallet", source_id.to_string ());
 	request.put ("source", source_id.to_string ());
 	ASSERT_EQ ("0", wait_response (system, rpc_ctx, request).get<std::string> ("moved"));
-	ASSERT_FALSE (source->insert_watch (key.pub));
+	ASSERT_TRUE (source->insert_watch (key.pub));
 	ASSERT_EQ ("0", wait_response (system, rpc_ctx, request).get<std::string> ("moved"));
 	ASSERT_TRUE (source->exists (key.pub));
 }
@@ -5941,8 +5941,8 @@ TEST (rpc, wallet_add_watch)
 	nano::keypair fresh;
 	entry.put ("", fresh.pub.to_account ());
 	peers_l.push_back (std::make_pair ("", entry));
-	std::pair<std::string, nano::error_common> const invalid_accounts[]{
-		{ nano::account{ 1 }.to_account (), nano::error_common::bad_public_key },
+	std::pair<std::string, std::error_code> const invalid_accounts[]{
+		{ nano::account{ 1 }.to_account (), nano::error_wallet::bad_public_key },
 		{ "bad-address", nano::error_common::bad_account_number },
 	};
 	for (auto const & [bad_address, error] : invalid_accounts)
@@ -5952,7 +5952,7 @@ TEST (rpc, wallet_add_watch)
 		batch.push_back (std::make_pair ("", entry));
 		request.put_child ("accounts", batch);
 		auto response_error = wait_response (system, rpc_ctx, request);
-		ASSERT_EQ (std::error_code (error).message (), response_error.get<std::string> ("error"));
+		ASSERT_EQ (error.message (), response_error.get<std::string> ("error"));
 		ASSERT_FALSE (wallet->exists (fresh.pub));
 	}
 
@@ -8267,7 +8267,7 @@ TEST (rpc, wallet_republish_pruned)
 		auto tx = node->ledger.tx_begin_write ();
 		ASSERT_EQ (1, node->ledger.pruning_action (tx, chain[0]->hash (), 1));
 	}
-	ASSERT_FALSE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
+	ASSERT_TRUE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 
 	// A request covering all three sends returns the two retained ones in ledger order
 	auto const rpc_ctx = add_rpc (system, node);
@@ -8294,7 +8294,7 @@ TEST (rpc, wallet_receivable_min_version)
 	// An epoch 1 send to an account the wallet watches
 	ASSERT_NE (nullptr, system.upgrade_genesis_epoch (*node, nano::epoch::epoch_1));
 	auto send = nano::test::setup_chain (system, *node, 1).front ();
-	ASSERT_FALSE (system.wallet (0)->insert_watch (send->destination ()));
+	ASSERT_TRUE (system.wallet (0)->insert_watch (send->destination ()));
 
 	// Each action reports the send with its amount and epoch, and without a source
 	auto const rpc_ctx = add_rpc (system, node);
@@ -8447,7 +8447,7 @@ TEST (rpc, work_set_refused)
 
 	// A watch-only account has no key to cache work for, it stays watch-only and without work
 	nano::keypair watched;
-	ASSERT_FALSE (wallet->insert_watch (watched.pub));
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
 	request.put ("account", watched.pub.to_account ());
 	auto response_watched = wait_response (system, rpc_ctx, request);
 	ASSERT_EQ ("Account is watch-only", response_watched.get<std::string> ("error", ""));

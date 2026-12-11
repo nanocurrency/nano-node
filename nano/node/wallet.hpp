@@ -123,8 +123,8 @@ public:
 
 	// Stores a private key encrypted under its account, replacing any entry the account had, and returns the account
 	nano::public_key insert_adhoc (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & prv);
-	// Adds a watch-only entry for the account unless the wallet holds one already, returns true for a key that is no account
-	bool insert_watch (nano::store::write_transaction const &, nano::account const & pub);
+	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
+	[[nodiscard]] result<void> insert_watch (nano::store::write_transaction const &, nano::account const & pub);
 	// Erases the account's entry, refusing an account the wallet does not hold
 	[[nodiscard]] result<void> erase (nano::store::write_transaction const &, nano::account const & pub);
 	// Stored entry of an account or a special slot, a zero entry when there is none
@@ -264,10 +264,10 @@ public:
 	nano::result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
 	// Creates the wallet's next seed account, skipping indexes whose accounts it can already sign for
 	nano::result<nano::public_key> deterministic_insert (bool generate_work = true);
-	// Adds a watch-only entry for the account unless the wallet holds one already, returns true when it could not
-	bool insert_watch (nano::public_key const & pub);
+	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
+	[[nodiscard]] result<void> insert_watch (nano::public_key const & pub);
 	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account
-	std::error_code insert_watch_accounts (std::vector<nano::account> const & accounts);
+	[[nodiscard]] result<void> insert_watch_accounts (std::vector<nano::account> const & accounts);
 	// Removes the account from the wallet, refusing one it does not hold
 	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included

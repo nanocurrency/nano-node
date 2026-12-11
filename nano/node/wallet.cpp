@@ -263,14 +263,20 @@ nano::public_key wallet_store::insert_adhoc (nano::store::write_transaction cons
 	return pub;
 }
 
-bool wallet_store::insert_watch (nano::store::write_transaction const & transaction_a, nano::account const & pub_a)
+auto wallet_store::insert_watch (nano::store::write_transaction const & transaction, nano::account const & pub) -> result<void>
 {
-	bool error (!valid_public_key (pub_a));
-	if (!error && !backend.entry_exists (transaction_a, handle, pub_a))
+	// Special entries hold wallet settings, not accounts
+	if (!valid_public_key (pub))
 	{
-		entry_put_raw (transaction_a, pub_a, make_watch_entry ());
+		return nano::error_wallet::bad_public_key;
 	}
-	return error;
+
+	// An entry the wallet already holds for the account, with a key or without, stays as it is
+	if (!backend.entry_exists (transaction, handle, pub))
+	{
+		entry_put_raw (transaction, pub, make_watch_entry ());
+	}
+	return {};
 }
 
 auto wallet_store::erase (nano::store::write_transaction const & transaction, nano::account const & pub) -> result<void>
@@ -496,7 +502,9 @@ auto wallet_store::import (nano::store::write_transaction const & transaction, w
 		auto const & [account, entry] = *i;
 		if (key_type (entry) == key_type::watch)
 		{
-			insert_watch (transaction, account);
+			// The account is one of the source's accounts, so it is no special entry
+			[[maybe_unused]] auto const watched = insert_watch (transaction, account);
+			debug_assert (watched);
 		}
 		else if (auto prv = other.fetch (transaction, other_cipher.value (), account))
 		{
@@ -1024,19 +1032,17 @@ nano::result<nano::public_key> wallet::insert_adhoc (nano::raw_key const & prv, 
 	return key;
 }
 
-bool wallet::insert_watch (nano::public_key const & pub_a)
+auto wallet::insert_watch (nano::public_key const & pub) -> result<void>
 {
 	auto transaction = wallets.tx_begin_write ();
-
 	if (closed)
 	{
-		return true;
+		return nano::error_wallet::wallet_not_found;
 	}
-
-	return store.insert_watch (transaction, pub_a);
+	return store.insert_watch (transaction, pub);
 }
 
-std::error_code wallet::insert_watch_accounts (std::vector<nano::account> const & accounts)
+auto wallet::insert_watch_accounts (std::vector<nano::account> const & accounts) -> result<void>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1049,13 +1055,15 @@ std::error_code wallet::insert_watch_accounts (std::vector<nano::account> const 
 	{
 		return nano::error_wallet::wallet_locked;
 	}
+	// Checked for the whole batch first, so that either every account is added or none
 	if (std::any_of (accounts.begin (), accounts.end (), [this] (auto const & account) { return !store.valid_public_key (account); }))
 	{
-		return nano::error_common::bad_public_key;
+		return nano::error_wallet::bad_public_key;
 	}
 	for (auto const & account : accounts)
 	{
-		store.insert_watch (transaction, account);
+		[[maybe_unused]] auto const watched = store.insert_watch (transaction, account);
+		debug_assert (watched);
 	}
 	return {};
 }
