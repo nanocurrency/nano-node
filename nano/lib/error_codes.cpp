@@ -311,6 +311,8 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Bad private key";
 		case nano::error_wallet::bad_public_key:
 			return "Bad public key";
+		case nano::error_wallet::invalid_password:
+			return "Invalid password";
 		case nano::error_wallet::wallet_create_failed:
 			return "Failed to create wallet";
 		case nano::error_wallet::wallet_lmdb_max_dbs:

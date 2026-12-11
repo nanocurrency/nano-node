@@ -26,6 +26,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <tuple>
 
 #include <fmt/format.h>
 
@@ -1757,7 +1758,8 @@ void nano_qt::wallet::empty_password ()
 {
 	// Taken now, as another wallet may be shown by the time the delay runs out
 	this->node.workers.post_delayed (std::chrono::seconds (3), [wallet_l = wallet_m] () {
-		wallet_l->enter_password (std::string (""));
+		// Locks the wallet again unless its password is the empty one
+		std::ignore = wallet_l->enter_password (std::string (""));
 	});
 }
 
@@ -1960,7 +1962,7 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 		else
 		{
 			// try to unlock wallet
-			if (!this->wallet.wallet_m->enter_password (std::string (password->text ().toLocal8Bit ())))
+			if (this->wallet.wallet_m->enter_password (std::string (password->text ().toLocal8Bit ())))
 			{
 				password->clear ();
 				lock_toggle->setText ("Lock");

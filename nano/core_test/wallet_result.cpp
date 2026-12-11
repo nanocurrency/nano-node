@@ -59,6 +59,7 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Account is watch-only", make_error_code (nano::error_wallet::account_watch_only).message ());
 	ASSERT_EQ ("Bad private key", make_error_code (nano::error_wallet::bad_private_key).message ());
 	ASSERT_EQ ("Bad public key", make_error_code (nano::error_wallet::bad_public_key).message ());
+	ASSERT_EQ ("Invalid password", make_error_code (nano::error_wallet::invalid_password).message ());
 	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
 	ASSERT_EQ ("Failed to create wallet. Increase lmdb_max_dbs in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
 	ASSERT_EQ ("Wallet is locked", make_error_code (nano::error_wallet::wallet_locked).message ());

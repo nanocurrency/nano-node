@@ -247,14 +247,14 @@ TEST (qt_wallet, password_change)
 	wallet->start ();
 	QTest::mouseClick (wallet->settings_button, Qt::LeftButton);
 	// Password "1" should not match current empty password
-	ASSERT_TRUE (system.wallet (0)->enter_password ("1"));
+	ASSERT_FALSE (system.wallet (0)->enter_password ("1"));
 	// Unlock wallet with correct (empty) password before changing
-	ASSERT_FALSE (system.wallet (0)->enter_password (""));
+	ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	QTest::keyClicks (wallet->settings.new_password, "1");
 	QTest::keyClicks (wallet->settings.retype_password, "1");
 	QTest::mouseClick (wallet->settings.change, Qt::LeftButton);
 	// After password change, password "1" should work
-	ASSERT_FALSE (system.wallet (0)->enter_password ("1"));
+	ASSERT_TRUE (system.wallet (0)->enter_password ("1"));
 	ASSERT_EQ ("", wallet->settings.new_password->text ());
 	ASSERT_EQ ("", wallet->settings.retype_password->text ());
 }
@@ -269,15 +269,15 @@ TEST (qt_wallet, password_nochange)
 	wallet->start ();
 	QTest::mouseClick (wallet->settings_button, Qt::LeftButton);
 	// Wait for wallet to be initialized (password should work with empty string)
-	ASSERT_TIMELY (10s, !system.wallet (0)->enter_password (""));
+	ASSERT_TIMELY (10s, system.wallet (0)->enter_password ("").has_value ());
 	// Verify empty password works
-	ASSERT_FALSE (system.wallet (0)->enter_password (""));
+	ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	// Try to change password with mismatched retype
 	QTest::keyClicks (wallet->settings.new_password, "1");
 	QTest::keyClicks (wallet->settings.retype_password, "2");
 	QTest::mouseClick (wallet->settings.change, Qt::LeftButton);
 	// Password should still be empty after failed change
-	ASSERT_FALSE (system.wallet (0)->enter_password (""));
+	ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	ASSERT_EQ ("1", wallet->settings.new_password->text ());
 	ASSERT_EQ ("", wallet->settings.retype_password->text ());
 }
@@ -355,7 +355,7 @@ TEST (qt_wallet, send_locked)
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv));
 	nano::keypair key1;
 	{
-		system.wallet (0)->enter_password ("0");
+		ASSERT_FALSE (system.wallet (0)->enter_password ("0"));
 	}
 	auto account (nano::dev::genesis_key.pub);
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), account));
@@ -1003,12 +1003,12 @@ TEST (qt_wallet, import_locked)
 	seed1.clear ();
 	QTest::keyClicks (wallet->import.seed, seed1.to_string ().c_str ());
 	QTest::keyClicks (wallet->import.clear_line, "clear keys");
-	system.wallet (0)->enter_password ("");
+	ASSERT_FALSE (system.wallet (0)->enter_password (""));
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	auto seed2 = system.wallet (0)->get_seed ();
 	ASSERT_FALSE (seed2);
 	ASSERT_EQ (seed2.error (), nano::error_wallet::wallet_locked);
-	system.wallet (0)->enter_password ("1");
+	ASSERT_TRUE (system.wallet (0)->enter_password ("1"));
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	auto seed3 = system.wallet (0)->get_seed ();
 	ASSERT_TRUE (seed3);
@@ -1427,13 +1427,13 @@ TEST (qt_wallet, use_wallet_lock_state)
 	ASSERT_TRUE (wallet->settings.password->isEnabled ());
 
 	// Entering the empty password of the wallet switched away from leaves the status alone
-	ASSERT_FALSE (open->enter_password (""));
+	ASSERT_TRUE (open->enter_password (""));
 	test_application->processEvents ();
 	ASSERT_TRUE (has_status (nano_qt::status_types::locked));
 	ASSERT_FALSE (has_status (nano_qt::status_types::vulnerable));
 
 	// Unlocking the shown wallet still reaches the status line
-	ASSERT_FALSE (locked->enter_password ("password"));
+	ASSERT_TRUE (locked->enter_password ("password"));
 	test_application->processEvents ();
 	ASSERT_FALSE (has_status (nano_qt::status_types::locked));
 

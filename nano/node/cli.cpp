@@ -329,7 +329,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				auto wallet = inactive_node->node->wallets.open (wallet_id);
 				if (wallet != nullptr)
 				{
-					if (!wallet->enter_password (password))
+					if (wallet->enter_password (password))
 					{
 						auto pub_result = wallet->deterministic_insert ();
 						if (pub_result)
@@ -1169,7 +1169,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				auto wallet = inactive_node->node->wallets.open (wallet_id);
 				if (wallet != nullptr)
 				{
-					if (!wallet->enter_password (password))
+					if (wallet->enter_password (password))
 					{
 						if (auto key = nano::try_parse_raw_key (vm["key"].as<std::string> ()))
 						{
@@ -1226,7 +1226,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				auto wallet (inactive_node->node->wallets.open (wallet_id));
 				if (wallet != nullptr)
 				{
-					if (!wallet->enter_password (password))
+					if (wallet->enter_password (password))
 					{
 						std::optional<nano::raw_key> seed;
 						if (vm.count ("seed"))
@@ -1363,7 +1363,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				auto existing (node->wallets.open (wallet_id));
 				if (existing != nullptr)
 				{
-					if (!existing->enter_password (password))
+					if (existing->enter_password (password))
 					{
 						auto seed_result = existing->get_seed ();
 						if (seed_result)
@@ -1480,7 +1480,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 							bool valid (!existing->is_locked ());
 							if (!valid)
 							{
-								valid = !existing->enter_password (password);
+								valid = existing->enter_password (password).has_value ();
 							}
 							if (valid)
 							{

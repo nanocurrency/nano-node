@@ -3332,8 +3332,8 @@ void nano::json_handler::password_enter ()
 		if (!rpc_l->ec)
 		{
 			std::string password_text (rpc_l->request.get<std::string> ("password"));
-			auto error (wallet->enter_password (password_text));
-			rpc_l->response_l.put ("valid", error ? "0" : "1");
+			auto const entered = wallet->enter_password (password_text);
+			rpc_l->response_l.put ("valid", entered ? "1" : "0");
 		}
 		rpc_l->response_errors ();
 	}));
