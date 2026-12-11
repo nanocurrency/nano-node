@@ -822,11 +822,17 @@ void nano::json_handler::account_remove ()
 		if (!rpc_l->ec)
 		{
 			rpc_l->wallet_locked_impl (wallet);
-			rpc_l->wallet_account_impl (wallet, account);
 			if (!rpc_l->ec)
 			{
-				wallet->remove_account (account);
-				rpc_l->response_l.put ("removed", "1");
+				auto const removed = wallet->remove_account (account);
+				if (removed)
+				{
+					rpc_l->response_l.put ("removed", "1");
+				}
+				else
+				{
+					rpc_l->ec = nano::wallet::to_error_code (removed.error ());
+				}
 			}
 		}
 		rpc_l->response_errors ();
@@ -5419,14 +5425,14 @@ void nano::json_handler::work_set ()
 		auto work (rpc_l->work_optional_impl ());
 		if (!rpc_l->ec)
 		{
-			if (!wallet->exists (account))
+			auto const cached = wallet->set_work (account, work);
+			if (cached)
 			{
-				rpc_l->ec = nano::error_common::account_not_found_wallet;
+				rpc_l->response_l.put ("success", "");
 			}
 			else
 			{
-				wallet->set_work (account, work);
-				rpc_l->response_l.put ("success", "");
+				rpc_l->ec = nano::wallet::to_error_code (cached.error ());
 			}
 		}
 		rpc_l->response_errors ();

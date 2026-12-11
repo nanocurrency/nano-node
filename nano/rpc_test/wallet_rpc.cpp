@@ -421,8 +421,8 @@ TEST (rpc, wallet_concurrent_destroy_use)
 }
 
 /*
- * Requests that remove the same account at the same time. Each of them is answered, with the removal or with
- * the account not being in the wallet, and the account is gone, in every round
+ * Requests that remove the same account at the same time. One of them removes it and each of the others answers
+ * that the account is not in the wallet, in every round
  */
 TEST (rpc, account_remove_concurrent)
 {
@@ -443,7 +443,7 @@ TEST (rpc, account_remove_concurrent)
 		auto responses = wait_responses (system, rpc_ctx, requests, 10s);
 		ASSERT_EQ (requests.size (), responses.size ());
 
-		// Every request answers with the removal or reports the account as not in the wallet, and at least one removed it
+		// Every request answers with the removal or reports the account as not in the wallet, and exactly one removed it
 		auto removed = 0;
 		for (auto const & response : responses)
 		{
@@ -460,7 +460,7 @@ TEST (rpc, account_remove_concurrent)
 				ASSERT_EQ ("Account not found in wallet", *error_text);
 			}
 		}
-		ASSERT_GE (removed, 1);
+		ASSERT_EQ (1, removed);
 		ASSERT_FALSE (wallet->exists (account.value ()));
 	}
 }

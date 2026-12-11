@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+
+source "$(dirname "$0")/lib/common.sh"
+datadir=$(new_datadir)
+cli() {
+    "$NANO_NODE_EXE" --network dev --data_path "$datadir" "$@"
+}
+
+cli --initialize
+wallet=$(cli --wallet_create | tr -d '\r')
+account=$(cli --account_create --wallet "$wallet" | sed -n 's/^Account: //p' | tr -d '\r')
+listing=$(cli --wallet_list)
+grep -q "$account" <<< "$listing"
+
+# Removing the account takes it out of the wallet, which is still listed.
+cli --wallet_remove --wallet "$wallet" --account "$account"
+listing=$(cli --wallet_list)
+grep -q "Wallet ID: $wallet" <<< "$listing"
+if grep -q "$account" <<< "$listing"; then
+    echo "FAIL: the removed account is still listed" >&2
+    exit 1
+fi
+
+# Removing an account the wallet does not hold exits with 1 and says so.
+status=0
+cli --wallet_remove --wallet "$wallet" --account "$account" 2> "$datadir/stderr.txt" || status=$?
+if [ "$status" -ne 1 ]; then
+    echo "FAIL: removing a missing account exited with $status, expected 1" >&2
+    exit 1
+fi
+grep -q "Account not found in wallet" "$datadir/stderr.txt"

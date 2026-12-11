@@ -3573,7 +3573,7 @@ TEST (rpc, wallet_info)
 	ASSERT_TIMELY (5s, node->block_confirmed (send2->hash ()));
 
 	auto account = system.wallet (0)->deterministic_insert ().value ();
-	system.wallet (0)->remove_account (account);
+	ASSERT_TRUE (system.wallet (0)->remove_account (account));
 	account = system.wallet (0)->deterministic_insert ().value ();
 	auto const rpc_ctx = add_rpc (system, node);
 	boost::property_tree::ptree request;
@@ -8428,4 +8428,78 @@ TEST (rpc, account_create_index)
 
 	// The wallet holds no new account
 	EXPECT_EQ (accounts, wallet->accounts ().size ());
+}
+
+/*
+ * work_set answers with an error for an account the wallet cannot cache work for, one it only watches and one it
+ * does not hold, and leaves the wallet as it was
+ */
+TEST (rpc, work_set_refused)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	boost::property_tree::ptree request;
+	request.put ("action", "work_set");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("work", nano::to_string_hex (uint64_t{ 100 }));
+
+	// A watch-only account has no key to cache work for, it stays watch-only and without work
+	nano::keypair watched;
+	ASSERT_FALSE (wallet->insert_watch (watched.pub));
+	request.put ("account", watched.pub.to_account ());
+	auto response_watched = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account is watch-only", response_watched.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_watched.count ("success"));
+	ASSERT_EQ (nano::wallet::key_type::watch, wallet->key_type (watched.pub));
+	{
+		auto transaction = node->wallets_backend.tx_begin_read ();
+		ASSERT_EQ (0, wallet->store.entry_get_raw (transaction, watched.pub).work);
+	}
+
+	// An account the wallet does not hold is not added to it
+	nano::keypair absent;
+	request.put ("account", absent.pub.to_account ());
+	auto response_absent = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account not found in wallet", response_absent.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_absent.count ("success"));
+	ASSERT_FALSE (wallet->exists (absent.pub));
+}
+
+/*
+ * account_remove answers with an error for an account the wallet does not hold, and for any account while the
+ * wallet is locked, which it reports ahead of the account. The wallet keeps its accounts in each case
+ */
+TEST (rpc, account_remove_refused)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const held = wallet->deterministic_insert (/* generate work */ false).value ();
+	boost::property_tree::ptree request;
+	request.put ("action", "account_remove");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// An account the wallet does not hold is reported as not found
+	nano::keypair absent;
+	request.put ("account", absent.pub.to_account ());
+	auto response_absent = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account not found in wallet", response_absent.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_absent.count ("removed"));
+
+	// A locked wallet keeps an account it holds
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+	request.put ("account", held.to_account ());
+	auto response_locked = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Wallet is locked", response_locked.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_locked.count ("removed"));
+	ASSERT_TRUE (wallet->exists (held));
+
+	// The lock is reported ahead of an account the wallet does not hold
+	request.put ("account", absent.pub.to_account ());
+	auto response_locked_absent = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Wallet is locked", response_locked_absent.get<std::string> ("error", ""));
 }

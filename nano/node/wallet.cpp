@@ -273,9 +273,25 @@ bool wallet_store::insert_watch (nano::store::write_transaction const & transact
 	return error;
 }
 
-void wallet_store::erase (nano::store::write_transaction const & transaction_a, nano::account const & pub)
+wallet_result<void> wallet_store::erase (nano::store::write_transaction const & transaction, nano::account const & pub)
 {
-	backend.entry_del (transaction_a, handle, pub);
+	// Special entries hold wallet settings, not accounts
+	if (!valid_public_key (pub))
+	{
+		return wallet_error::account_not_found;
+	}
+
+	auto const erased = backend.entry_del (transaction, handle, pub);
+	if (erased)
+	{
+		// The wallet held the account
+		return {};
+	}
+	else
+	{
+		// There was no entry to erase
+		return wallet_error::account_not_found;
+	}
 }
 
 nano::wallet::wallet_value wallet_store::entry_get_raw (nano::store::transaction const & transaction_a, nano::account const & pub_a) const
@@ -456,7 +472,9 @@ std::error_code wallet_store::move (nano::store::write_transaction const & trans
 	for (auto const & [account, entry] : entries)
 	{
 		entry_put_signing (transaction, cipher.value (), account, entry);
-		other.erase (transaction, account);
+		// The source entry was read in this transaction, so it is there to erase
+		[[maybe_unused]] auto const erased = other.erase (transaction, account);
+		debug_assert (erased);
 	}
 	return {};
 }
@@ -488,7 +506,10 @@ std::error_code wallet_store::import (nano::store::write_transaction const & tra
 			error = prv.error ();
 			continue;
 		}
-		other.erase (transaction, account);
+
+		// The source entry was read in this transaction, so it is there to erase
+		[[maybe_unused]] auto const erased = other.erase (transaction, account);
+		debug_assert (erased);
 	}
 	return error;
 }
@@ -503,12 +524,30 @@ std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const &
 	return std::nullopt;
 }
 
-void wallet_store::work_put (nano::store::write_transaction const & transaction_a, nano::public_key const & pub_a, uint64_t work_a)
+wallet_result<void> wallet_store::work_put (nano::store::write_transaction const & transaction, nano::public_key const & pub, uint64_t work)
 {
-	auto entry (entry_get_raw (transaction_a, pub_a));
-	debug_assert (key_type (entry) != key_type::watch);
-	entry.work = work_a;
-	entry_put_raw (transaction_a, pub_a, entry);
+	// Special entries hold wallet settings, not accounts
+	if (!valid_public_key (pub))
+	{
+		return wallet_error::account_not_found;
+	}
+
+	auto const stored = backend.entry_get (transaction, handle, pub);
+	if (!stored)
+	{
+		return wallet_error::account_not_found;
+	}
+
+	// Work is cached for the account's next block, which a watch-only account cannot sign
+	nano::wallet::wallet_value entry{ stored.value () };
+	if (key_type (entry) == key_type::watch)
+	{
+		return wallet_error::account_watch_only;
+	}
+
+	entry.work = work;
+	entry_put_raw (transaction, pub, entry);
+	return {};
 }
 
 unsigned wallet_store::version (nano::store::transaction const & transaction_a) const
@@ -643,7 +682,9 @@ void wallet_store::deterministic_clear (nano::store::write_transaction const & t
 			case key_type::deterministic:
 			{
 				auto const & key (i->first);
-				erase (transaction_a, key);
+				// The entry was read from the wallet just now, so it is there to erase
+				[[maybe_unused]] auto const erased = erase (transaction_a, key);
+				debug_assert (erased);
 				i = begin (transaction_a, key);
 				break;
 			}
@@ -1483,12 +1524,16 @@ void wallet::send_async_with_result (nano::account const & source_a, nano::accou
 void wallet::work_update_impl (nano::store::write_transaction const & transaction_a, nano::account const & account_a, nano::root const & root_a, uint64_t work_a)
 {
 	debug_assert (!wallets.network_params.work.validate_entry (nano::work_version::work_1, root_a, work_a));
-	debug_assert (store.exists (transaction_a, account_a));
 	auto ledger_txn = wallets.ledger.tx_begin_read ();
 	auto latest (wallets.ledger.latest_root (ledger_txn, account_a));
 	if (latest == root_a)
 	{
-		store.work_put (transaction_a, account_a, work_a);
+		// The account may have left the wallet or turned watch-only while the work was generated
+		auto const cached = store.work_put (transaction_a, account_a, work_a);
+		if (!cached)
+		{
+			logger.debug (nano::log::type::wallet, "Discarding work generated for account: {} ({})", account_a, to_error_code (cached.error ()).message ());
+		}
 	}
 	else
 	{
@@ -1825,19 +1870,23 @@ bool wallet::unlocked_with_empty_password () const
 	return store.unlocked_with (transaction, password_key);
 }
 
-void wallet::remove_account (nano::account const & account_a)
+wallet_result<void> wallet::remove_account (nano::account const & account)
 {
+	wallet_result<void> result;
 	{
 		auto transaction = wallets.tx_begin_write ();
-
 		if (closed)
 		{
-			return;
+			return wallet_error::wallet_not_found;
 		}
-
-		store.erase (transaction, account_a);
+		result = store.erase (transaction, account);
 	}
-	wallets.refresh_rep_keys_cache ();
+	if (result)
+	{
+		// The node must stop voting with a removed representative key
+		wallets.refresh_rep_keys_cache ();
+	}
+	return result;
 }
 
 std::vector<nano::account> wallet::accounts () const
@@ -1959,16 +2008,14 @@ nano::result<uint64_t> wallet::get_work (nano::public_key const & pub) const
 	return nano::error (nano::error_common::account_not_found_wallet);
 }
 
-void wallet::set_work (nano::public_key const & pub_a, uint64_t work_a)
+wallet_result<void> wallet::set_work (nano::public_key const & pub, uint64_t work)
 {
 	auto transaction = wallets.tx_begin_write ();
-
 	if (closed)
 	{
-		return;
+		return wallet_error::wallet_not_found;
 	}
-
-	store.work_put (transaction, pub_a, work_a);
+	return store.work_put (transaction, pub, work);
 }
 
 nano::result<nano::raw_key> wallet::fetch_prv (nano::account const & pub_a) const
@@ -2004,10 +2051,7 @@ void wallet::work_cache_blocking (nano::account const & account_a, nano::root co
 				return;
 			}
 
-			if (store.exists (transaction_l, account_a))
-			{
-				work_update_impl (transaction_l, account_a, root_a, opt_work_l.value ());
-			}
+			work_update_impl (transaction_l, account_a, root_a, opt_work_l.value ());
 		}
 		else if (!wallets.node.stopped)
 		{

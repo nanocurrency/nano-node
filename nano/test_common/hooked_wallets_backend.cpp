@@ -44,9 +44,9 @@ void nano::test::hooked_wallets_backend::entry_put (nano::store::write_transacti
 	inner.entry_put (txn, handle, key, value);
 }
 
-void nano::test::hooked_wallets_backend::entry_del (nano::store::write_transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key)
+bool nano::test::hooked_wallets_backend::entry_del (nano::store::write_transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key)
 {
-	inner.entry_del (txn, handle, key);
+	return inner.entry_del (txn, handle, key);
 }
 
 bool nano::test::hooked_wallets_backend::entry_exists (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle, nano::store::db_val const & key) const

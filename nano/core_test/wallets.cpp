@@ -281,7 +281,7 @@ TEST (wallets, search_receivable)
 		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
 
 		// Erase the key so the confirmation does not trigger an automatic receive
-		wallet->remove_account (nano::dev::genesis_key.pub);
+		ASSERT_TRUE (wallet->remove_account (nano::dev::genesis_key.pub));
 
 		// Now confirm the election
 		election->force_confirm ();
@@ -921,7 +921,7 @@ TEST (wallets, rep_keys_cache_account_removed)
 	}
 
 	// Remove account and refresh
-	system.wallet (0)->remove_account (nano::dev::genesis_key.pub);
+	ASSERT_TRUE (system.wallet (0)->remove_account (nano::dev::genesis_key.pub));
 	node.wallets.refresh_reps ();
 
 	// Cache should be empty
@@ -1555,8 +1555,8 @@ TEST (wallets, representative_watched_in_other_wallet)
 	EXPECT_EQ (1, signer_count ());
 
 	// The scan meets the wallets in the same order after they swap roles, so it has now started from each kind of copy
-	first->remove_account (rep.pub);
-	second->remove_account (rep.pub);
+	ASSERT_TRUE (first->remove_account (rep.pub));
+	ASSERT_TRUE (second->remove_account (rep.pub));
 	ASSERT_TRUE (first->insert_adhoc (rep.prv, false));
 	ASSERT_FALSE (second->insert_watch (rep.pub));
 	wallets.refresh_reps ();
@@ -1662,10 +1662,12 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_EQ (nano::error_common::wallet_not_found, other->move_accounts (*wallet, { key.pub }));
 	EXPECT_TRUE (other->exists (other_key.pub));
 
+	// Removing the account it held and caching work for it report the wallet as gone
+	EXPECT_EQ (nano::wallet::wallet_error::wallet_not_found, wallet->remove_account (key.pub).error ());
+	EXPECT_EQ (nano::wallet::wallet_error::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
+
 	// Calls without a result return, the initial password one after a lock so that it has a password to attempt
-	wallet->remove_account (key.pub);
 	wallet->set_representative (added.pub);
-	wallet->set_work (key.pub, /* work */ 1);
 	wallet->work_cache_blocking (key.pub, nano::dev::genesis->hash ());
 	wallet->deterministic_restore ();
 	wallet->lock ();

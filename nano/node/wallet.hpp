@@ -12,6 +12,7 @@
 #include <nano/node/openclwork.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/store/typed_iterator.hpp>
+#include <nano/wallet/wallet_result.hpp>
 #include <nano/wallet/wallet_value.hpp>
 #include <nano/wallet/wallets_backend.hpp>
 
@@ -112,32 +113,59 @@ public:
 	bool is_representative (nano::store::transaction const &) const;
 	nano::account representative (nano::store::transaction const &) const;
 	void representative_set (nano::store::write_transaction const &, nano::account const & rep);
+
+	// Stores a private key encrypted under its account, replacing any entry the account had, and returns the account
 	nano::public_key insert_adhoc (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & prv);
+	// Adds a watch-only entry for the account unless the wallet holds one already, returns true for a key that is no account
 	bool insert_watch (nano::store::write_transaction const &, nano::account const & pub);
-	void erase (nano::store::write_transaction const &, nano::account const & pub);
+	// Erases the account's entry, refusing an account the wallet does not hold
+	[[nodiscard]] wallet_result<void> erase (nano::store::write_transaction const &, nano::account const & pub);
+	// Stored entry of an account or a special slot, a zero entry when there is none
 	nano::wallet::wallet_value entry_get_raw (nano::store::transaction const &, nano::account const & pub) const;
+	// Stores an entry as it is, for an account or a special slot
 	void entry_put_raw (nano::store::write_transaction const &, nano::account const & pub, nano::wallet::wallet_value const & entry);
+	// Private key of the account, or the reason there is none: a locked wallet or an account it cannot sign for
 	nano::result<nano::raw_key> fetch (nano::store::transaction const &, nano::account const & pub) const;
+	// The same for a wallet that was unlocked earlier
 	nano::result<nano::raw_key> fetch (nano::store::transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub) const;
+	// Whether the wallet holds an entry for the account, with a key or watch-only
 	bool exists (nano::store::transaction const &, nano::account const & pub) const;
+
+	// Drops the wallet's table, after which the store must not be used
 	void destroy (nano::store::write_transaction const &);
+
+	// Entry of the account, end when the wallet holds none
 	iterator find (nano::store::transaction const &, nano::account const & key) const;
+	// Entries from key onwards, which includes special slots when key is one
 	iterator begin (nano::store::transaction const &, nano::account const & key) const;
+	// Entries of the wallet's accounts, its special slots are skipped
 	iterator begin (nano::store::transaction const &) const;
+	// Past the wallet's last entry
 	iterator end (nano::store::transaction const &) const;
+
 	// Derives the password key with the wallet's salt, read through the transaction
 	nano::raw_key derive_key (nano::store::transaction const &, std::string const & password) const;
 	// Derives the password key from a salt read earlier, so that the slow derivation needs no transaction
 	nano::raw_key derive_key (nano::uint256_union const & salt, std::string const & password) const;
+
+	// Sets json to the wallet's export: every entry, the special ones included, with its key data as stored
 	void serialize_json (nano::store::transaction const &, std::string & json) const;
+	// Writes that export to a file it asks to be readable by its owner only, a file that cannot be opened is skipped silently
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
+
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
 	std::error_code move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
 	// Takes over every entry of source it can read, returns the reason one could not be read
 	std::error_code import (nano::store::write_transaction const &, wallet_store & source);
+
+	// Work cached for an account the wallet holds a key for, none for one it only watches or does not hold
 	std::optional<uint64_t> work_get (nano::store::transaction const &, nano::public_key const &) const;
-	void work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
+	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
+	[[nodiscard]] wallet_result<void> work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
+
+	// Version of the format the wallet is stored in
 	unsigned version (nano::store::transaction const &) const;
+	// Records the version of the format the wallet is stored in
 	void version_put (nano::store::write_transaction const &, unsigned version);
 
 public:
@@ -186,7 +214,7 @@ public:
 
 /**
  * A wallet is a set of account keys encrypted by a common encryption key
- * It may be destroyed while it is still held. Its operations then leave the store alone and fail, with wallet_not_found where they return an error code, or read as empty
+ * It may be destroyed while it is still held. Its operations then leave the store alone and fail, with wallet_not_found where they return a result or an error code, or read as empty
  */
 class wallet final : public std::enable_shared_from_this<wallet>
 {
@@ -219,16 +247,25 @@ public:
 	bool unlocked_with_empty_password () const;
 
 	// Account management
+	// Imports a private key and returns its account, replacing any entry the wallet had for it
 	nano::result<nano::public_key> insert_adhoc (nano::raw_key const & prv, bool generate_work = true);
+	// Creates the account at a seed index unless the wallet can already sign for it, and returns the account either way
 	nano::result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
+	// Creates the wallet's next seed account, skipping indexes whose accounts it can already sign for
 	nano::result<nano::public_key> deterministic_insert (bool generate_work = true);
+	// Adds a watch-only entry for the account unless the wallet holds one already, returns true when it could not
 	bool insert_watch (nano::public_key const & pub);
+	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account
 	std::error_code insert_watch_accounts (std::vector<nano::account> const & accounts);
-	void remove_account (nano::account const & account);
+	// Removes the account from the wallet, refusing one it does not hold
+	[[nodiscard]] wallet_result<void> remove_account (nano::account const & account);
+	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;
+	// Whether the wallet holds the account, with a key or watch-only
 	bool exists (nano::public_key const & pub);
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
 	std::error_code move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
+	// How the wallet holds the account, watch-only also for one it does not hold
 	nano::wallet::key_type key_type (nano::account const & account) const;
 
 	// Seed management
@@ -267,10 +304,14 @@ public:
 	void send_async_with_result (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (send_result const &)> const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
 
 	// Work cache
+	// Generates work for root and caches it for the account, if root is still its frontier and the wallet holds its key by then
 	void work_cache_blocking (nano::account const & account, nano::root const & root);
+	// Schedules that work generation for after the precache delay, a later call for the account replaces an earlier one
 	void work_ensure (nano::account const & account, nano::root const & root);
+	// Work cached for an account the wallet holds a key for, the reason there is none for any other
 	nano::result<uint64_t> get_work (nano::public_key const &) const;
-	void set_work (nano::public_key const & pub, uint64_t work);
+	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
+	[[nodiscard]] wallet_result<void> set_work (nano::public_key const & pub, uint64_t work);
 
 	// Receivable
 	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
@@ -299,7 +340,7 @@ private: // Internal implementation methods (accept transactions for batching sc
 	bool register_representative (nano::account const &);
 	// Schedule work for an inserted account using its current ledger frontier
 	void work_ensure (nano::account const & account);
-	// Caches work for an account, discarding it if the root is no longer the account frontier
+	// Caches work for an account, discarding it if the root is no longer the account frontier or the wallet holds no key for the account
 	void work_update_impl (nano::store::write_transaction const &, nano::account const & account, nano::root const & root, uint64_t work);
 	// Scans accounts from index, returns the highest index with ledger activity, if any
 	std::optional<uint32_t> deterministic_check_impl (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
