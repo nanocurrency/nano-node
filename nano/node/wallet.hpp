@@ -270,11 +270,11 @@ public:
 
 	// Account management
 	// Imports a private key and returns its account, replacing any entry the wallet had for it
-	nano::result<nano::public_key> insert_adhoc (nano::raw_key const & prv, bool generate_work = true);
+	result<nano::public_key> insert_adhoc (nano::raw_key const & prv, bool generate_work = true);
 	// Creates the account at a seed index unless the wallet can already sign for it, and returns the account either way
-	nano::result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
+	result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
 	// Creates the wallet's next seed account, skipping indexes whose accounts it can already sign for
-	nano::result<nano::public_key> deterministic_insert (bool generate_work = true);
+	result<nano::public_key> deterministic_insert (bool generate_work = true);
 	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
 	[[nodiscard]] result<void> insert_watch (nano::public_key const & pub);
 	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account

@@ -825,6 +825,7 @@ TEST (wallet, insert_deterministic_locked)
 	auto insert_result = wallet->deterministic_insert ();
 	ASSERT_FALSE (insert_result);
 	ASSERT_EQ (insert_result.error (), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet->deterministic_insert (uint32_t{ 1 }).error (), nano::error_wallet::wallet_locked);
 }
 
 /*

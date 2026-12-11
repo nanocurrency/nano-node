@@ -961,71 +961,71 @@ bool wallet::register_representative (nano::account const & account)
 	return false; // Not a representative
 }
 
-nano::result<nano::public_key> wallet::deterministic_insert (uint32_t index, bool generate_work)
+auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 
-	auto result = deterministic_insert_impl (transaction, cipher.value (), index, generate_work);
+	auto account = deterministic_insert_impl (transaction, cipher.value (), index, generate_work);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
 
 	// Registers the account as a local representative if it has voting weight
-	register_representative (result);
+	register_representative (account);
 
-	return result;
+	return account;
 }
 
-nano::result<nano::public_key> wallet::deterministic_insert (bool generate_work)
+auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 
-	auto result = deterministic_insert_impl (transaction, cipher.value (), generate_work);
+	auto account = deterministic_insert_impl (transaction, cipher.value (), generate_work);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
 
 	// Registers the account as a local representative if it has voting weight
-	register_representative (result);
+	register_representative (account);
 
-	return result;
+	return account;
 }
 
-nano::result<nano::public_key> wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work)
+auto wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 
 	auto key = store.insert_adhoc (transaction, cipher.value (), prv);
@@ -2824,7 +2824,7 @@ nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets,
 			auto inserted = wallet->deterministic_insert ();
 			if (!inserted)
 			{
-				return inserted.error ();
+				return nano::error (inserted.error ());
 			}
 			config.account = inserted.value ();
 		}

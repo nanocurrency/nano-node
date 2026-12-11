@@ -1710,7 +1710,7 @@ nano::error nano_qt::wallet::select_wallet (nano::wallet_id const & id)
 		auto inserted = wallet_l->deterministic_insert ();
 		if (!inserted)
 		{
-			return inserted.error ();
+			return nano::error (inserted.error ());
 		}
 		account_l = inserted.value ();
 	}
