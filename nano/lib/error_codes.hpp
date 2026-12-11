@@ -6,6 +6,7 @@
 
 // Convenience macro to implement the standard boilerplate for using std::error_code with enums
 // Use this at the end of any header defining one or more error code enums.
+// The zero value, which no family defines, converts to the default error code, so a value-initialized enum reads as no error
 #define REGISTER_ERROR_CODES(namespace_name, enum_type)                                                    \
 	namespace namespace_name                                                                               \
 	{                                                                                                      \
@@ -29,6 +30,10 @@
                                                                                                            \
 	inline std::error_code make_error_code (::namespace_name::enum_type err)                               \
 	{                                                                                                      \
+		if (static_cast<int> (err) == 0)                                                                   \
+		{                                                                                                  \
+			return {};                                                                                     \
+		}                                                                                                  \
 		return { static_cast<int> (err), enum_type##_category () };                                        \
 	}                                                                                                      \
 	}                                                                                                      \
@@ -49,7 +54,6 @@ enum class error_common
 	exception,
 	access_denied,
 	account_not_found,
-	account_not_found_wallet,
 	account_exists,
 	bad_account_number,
 	bad_balance,
@@ -85,12 +89,7 @@ enum class error_common
 	insufficient_balance,
 	is_not_state_block,
 	numeric_conversion,
-	tracking_not_enabled,
-	wallet_create_failed,
-	wallet_lmdb_max_dbs,
-	wallet_locked,
-	wallet_not_found,
-	account_watch_only
+	tracking_not_enabled
 };
 
 /** Block related errors */
@@ -197,6 +196,22 @@ enum class error_network
 	max_inbound_connections,
 	max_outbound_connections
 };
+
+/** Wallet related errors */
+enum class error_wallet
+{
+	generic = 1, // A wallet failure without a code of its own
+	account_not_found, // The wallet holds no entry for the account
+	account_watch_only, // The wallet holds the account without a key
+	bad_private_key, // The key data stored for the account does not yield its key
+	bad_public_key, // The key is one of the wallet's own entries, not an account
+	invalid_password, // The password does not unlock the wallet
+	wallet_create_failed, // The wallet could not be created
+	wallet_import_failed, // The export could not be read as a wallet
+	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet
+	wallet_locked, // The wallet has to be unlocked first
+	wallet_not_found // No wallet has the id, or the wallet was destroyed while it was still held
+};
 } // nano errors
 
 REGISTER_ERROR_CODES (nano, error_common);
@@ -205,3 +220,4 @@ REGISTER_ERROR_CODES (nano, error_rpc);
 REGISTER_ERROR_CODES (nano, error_process);
 REGISTER_ERROR_CODES (nano, error_config);
 REGISTER_ERROR_CODES (nano, error_network);
+REGISTER_ERROR_CODES (nano, error_wallet);

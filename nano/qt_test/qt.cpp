@@ -247,14 +247,14 @@ TEST (qt_wallet, password_change)
 	wallet->start ();
 	QTest::mouseClick (wallet->settings_button, Qt::LeftButton);
 	// Password "1" should not match current empty password
-	ASSERT_TRUE (system.wallet (0)->enter_password ("1"));
+	ASSERT_FALSE (system.wallet (0)->enter_password ("1"));
 	// Unlock wallet with correct (empty) password before changing
-	ASSERT_FALSE (system.wallet (0)->enter_password (""));
+	ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	QTest::keyClicks (wallet->settings.new_password, "1");
 	QTest::keyClicks (wallet->settings.retype_password, "1");
 	QTest::mouseClick (wallet->settings.change, Qt::LeftButton);
 	// After password change, password "1" should work
-	ASSERT_FALSE (system.wallet (0)->enter_password ("1"));
+	ASSERT_TRUE (system.wallet (0)->enter_password ("1"));
 	ASSERT_EQ ("", wallet->settings.new_password->text ());
 	ASSERT_EQ ("", wallet->settings.retype_password->text ());
 }
@@ -269,15 +269,15 @@ TEST (qt_wallet, password_nochange)
 	wallet->start ();
 	QTest::mouseClick (wallet->settings_button, Qt::LeftButton);
 	// Wait for wallet to be initialized (password should work with empty string)
-	ASSERT_TIMELY (10s, !system.wallet (0)->enter_password (""));
+	ASSERT_TIMELY (10s, system.wallet (0)->enter_password ("").has_value ());
 	// Verify empty password works
-	ASSERT_FALSE (system.wallet (0)->enter_password (""));
+	ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	// Try to change password with mismatched retype
 	QTest::keyClicks (wallet->settings.new_password, "1");
 	QTest::keyClicks (wallet->settings.retype_password, "2");
 	QTest::mouseClick (wallet->settings.change, Qt::LeftButton);
 	// Password should still be empty after failed change
-	ASSERT_FALSE (system.wallet (0)->enter_password (""));
+	ASSERT_TRUE (system.wallet (0)->enter_password (""));
 	ASSERT_EQ ("1", wallet->settings.new_password->text ());
 	ASSERT_EQ ("", wallet->settings.retype_password->text ());
 }
@@ -299,7 +299,7 @@ TEST (qt_wallet, enter_password)
 	QTest::mouseClick (wallet->settings.lock_toggle, Qt::LeftButton);
 	test_application->processEvents ();
 	ASSERT_NE (wallet->status->text ().toStdString ().rfind ("Status: Wallet password empty", 0), std::string::npos);
-	ASSERT_FALSE (system.wallet (0)->rekey ("abc"));
+	ASSERT_TRUE (system.wallet (0)->rekey ("abc"));
 	QTest::mouseClick (wallet->settings_button, Qt::LeftButton);
 	QTest::mouseClick (wallet->settings.lock_toggle, Qt::LeftButton);
 	test_application->processEvents ();
@@ -355,7 +355,7 @@ TEST (qt_wallet, send_locked)
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv));
 	nano::keypair key1;
 	{
-		system.wallet (0)->enter_password ("0");
+		ASSERT_FALSE (system.wallet (0)->enter_password ("0"));
 	}
 	auto account (nano::dev::genesis_key.pub);
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), account));
@@ -818,6 +818,9 @@ TEST (qt_wallet, import)
 	ASSERT_FALSE (system.wallet (1)->exists (key1.pub));
 	QTest::mouseClick (wallet->import.perform, Qt::LeftButton);
 	ASSERT_TRUE (system.wallet (1)->exists (key1.pub));
+
+	// The dialog took the import as done and cleared the file name for the next one
+	ASSERT_TRUE (wallet->import.filename->text ().isEmpty ());
 }
 
 TEST (qt_wallet, republish)
@@ -957,7 +960,7 @@ TEST (qt_wallet, seed_work_generation)
 	auto pub (nano::pub_key (prv));
 	QTest::keyClicks (wallet->import.seed, seed.to_string ().c_str ());
 	QTest::keyClicks (wallet->import.clear_line, "clear keys");
-	nano::result<uint64_t> work_result = nano::error (nano::error_common::account_not_found_wallet);
+	nano::result<uint64_t> work_result = nano::error (nano::error_wallet::account_not_found);
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	system.deadline_set (10s);
 	while (!work_result || work_result.value () == 0)
@@ -992,7 +995,7 @@ TEST (qt_wallet, import_locked)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	auto key1 = system.wallet (0)->deterministic_insert ().value ();
-	system.wallet (0)->rekey ("1");
+	ASSERT_TRUE (system.wallet (0)->rekey ("1"));
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1));
 	wallet->start ();
 	QTest::mouseClick (wallet->show_advanced, Qt::LeftButton);
@@ -1003,12 +1006,12 @@ TEST (qt_wallet, import_locked)
 	seed1.clear ();
 	QTest::keyClicks (wallet->import.seed, seed1.to_string ().c_str ());
 	QTest::keyClicks (wallet->import.clear_line, "clear keys");
-	system.wallet (0)->enter_password ("");
+	ASSERT_FALSE (system.wallet (0)->enter_password (""));
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	auto seed2 = system.wallet (0)->get_seed ();
 	ASSERT_FALSE (seed2);
-	ASSERT_EQ (seed2.error (), nano::error_common::wallet_locked);
-	system.wallet (0)->enter_password ("1");
+	ASSERT_EQ (seed2.error (), nano::error_wallet::wallet_locked);
+	ASSERT_TRUE (system.wallet (0)->enter_password ("1"));
 	QTest::mouseClick (wallet->import.import_seed, Qt::LeftButton);
 	auto seed3 = system.wallet (0)->get_seed ();
 	ASSERT_TRUE (seed3);
@@ -1379,7 +1382,7 @@ TEST (qt_wallet, use_wallet_destroyed)
 	ASSERT_TRUE (node.wallets.destroy (id));
 	use_wallet (*wallet, id);
 	ASSERT_EQ (system_wallet, wallet->wallet_m);
-	ASSERT_EQ (nano::error (nano::error_common::wallet_not_found).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
+	ASSERT_EQ (nano::error (nano::error_wallet::wallet_not_found).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
 
 	// The failed pick refreshes the list without it
 	ASSERT_EQ (-1, wallet_row (*wallet, id));
@@ -1403,12 +1406,12 @@ TEST (qt_wallet, use_wallet_lock_state)
 	auto const id_locked = nano::random_wallet_id ();
 	auto locked = node.wallets.create (id_locked);
 	ASSERT_TRUE (locked->deterministic_insert ());
-	ASSERT_FALSE (locked->rekey ("password"));
+	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A locked wallet without accounts
 	auto const id_empty = nano::random_wallet_id ();
 	auto empty = node.wallets.create (id_empty);
-	ASSERT_FALSE (empty->rekey ("password"));
+	ASSERT_TRUE (empty->rekey ("password"));
 	empty->lock ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, open, key);
 	wallet->start ();
@@ -1427,13 +1430,13 @@ TEST (qt_wallet, use_wallet_lock_state)
 	ASSERT_TRUE (wallet->settings.password->isEnabled ());
 
 	// Entering the empty password of the wallet switched away from leaves the status alone
-	ASSERT_FALSE (open->enter_password (""));
+	ASSERT_TRUE (open->enter_password (""));
 	test_application->processEvents ();
 	ASSERT_TRUE (has_status (nano_qt::status_types::locked));
 	ASSERT_FALSE (has_status (nano_qt::status_types::vulnerable));
 
 	// Unlocking the shown wallet still reaches the status line
-	ASSERT_FALSE (locked->enter_password ("password"));
+	ASSERT_TRUE (locked->enter_password ("password"));
 	test_application->processEvents ();
 	ASSERT_FALSE (has_status (nano_qt::status_types::locked));
 
@@ -1450,7 +1453,7 @@ TEST (qt_wallet, use_wallet_lock_state)
 	ASSERT_EQ (open, wallet->wallet_m);
 	ASSERT_EQ (key, wallet->account);
 	ASSERT_TRUE (empty->accounts ().empty ());
-	ASSERT_EQ (nano::error (nano::error_common::wallet_locked).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
+	ASSERT_EQ (nano::error (nano::error_wallet::wallet_locked).get_message (), wallet->wallets_viewer.use_wallet->text ().toStdString ());
 }
 
 /*
@@ -1466,7 +1469,7 @@ TEST (qt_wallet, use_wallet_clears_typed_input)
 	auto const id_locked = nano::random_wallet_id ();
 	auto locked = node.wallets.create (id_locked);
 	auto key = locked->deterministic_insert ().value ();
-	ASSERT_FALSE (locked->rekey ("password"));
+	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A second wallet to switch to
 	auto const id_other = nano::random_wallet_id ();

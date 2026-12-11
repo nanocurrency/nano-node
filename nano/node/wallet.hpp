@@ -60,7 +60,14 @@ private:
 class wallet_store final
 {
 public:
-	using iterator = store::typed_iterator<nano::account, nano::wallet::wallet_value>;
+	// Outcome of a store operation: its value, void when it has none, or the reason it failed
+	template <typename T>
+	using result = nano::wallet::wallet_result<T>;
+
+	// What the store holds for an account or a special slot
+	using value = nano::wallet::wallet_value;
+
+	using iterator = store::typed_iterator<nano::account, value>;
 
 	// What writing a signing entry did to the account's entry
 	enum class put_outcome
@@ -73,7 +80,7 @@ public:
 	struct deterministic_insert_result
 	{
 		nano::public_key account;
-		nano::wallet::wallet_store::put_outcome outcome; // Whether its entry was written or kept
+		put_outcome outcome; // Whether its entry was written or kept
 	};
 
 public:
@@ -84,11 +91,17 @@ public:
 	// The cipher is the only way to encrypt/decrypt account data.
 	std::optional<nano::wallet::wallet_cipher> unlock (nano::store::transaction const &) const;
 
+	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts (nano::store::transaction const &) const;
-	bool rekey (nano::store::write_transaction const &, std::string const & password);
+
+	// Changes the password of an unlocked wallet, which stays unlocked with the new one
+	[[nodiscard]] result<void> rekey (nano::store::write_transaction const &, std::string const & password);
+	// Whether the wallet is unlocked
 	bool valid_password (nano::store::transaction const &) const;
+	// Whether the key can be an account, which the keys of the wallet's own entries cannot
 	bool valid_public_key (nano::public_key const &) const;
-	bool attempt_password (nano::store::transaction const &, std::string const & password);
+	// Makes password the one the wallet is tried with and reports whether it unlocks the wallet
+	[[nodiscard]] result<void> attempt_password (nano::store::transaction const &, std::string const & password);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::store::transaction const &, std::string const & password) const;
 	// The same for a key already derived from the password and the wallet's salt
@@ -97,11 +110,11 @@ public:
 	void password_clear ();
 	nano::raw_key seed (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
 	void seed_set (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & seed);
-	nano::wallet::key_type key_type (nano::wallet::wallet_value const &) const;
+	nano::wallet::key_type key_type (value const &) const;
 	// Allocates the next account: inserts at the stored index and advances it, skipping indexes whose accounts the wallet can already sign for
 	nano::public_key deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &);
 	// Creates the account at an explicit index unless the wallet can already sign for it, leaving the stored index alone so sequential allocation still fills the indexes below it
-	nano::wallet::wallet_store::deterministic_insert_result deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
+	deterministic_insert_result deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	// Restores the exact seed index, keeping an entry the wallet can already sign with
 	nano::public_key deterministic_restore (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	nano::raw_key deterministic_key (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index) const;
@@ -116,18 +129,18 @@ public:
 
 	// Stores a private key encrypted under its account, replacing any entry the account had, and returns the account
 	nano::public_key insert_adhoc (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & prv);
-	// Adds a watch-only entry for the account unless the wallet holds one already, returns true for a key that is no account
-	bool insert_watch (nano::store::write_transaction const &, nano::account const & pub);
+	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
+	[[nodiscard]] result<void> insert_watch (nano::store::write_transaction const &, nano::account const & pub);
 	// Erases the account's entry, refusing an account the wallet does not hold
-	[[nodiscard]] wallet_result<void> erase (nano::store::write_transaction const &, nano::account const & pub);
+	[[nodiscard]] result<void> erase (nano::store::write_transaction const &, nano::account const & pub);
 	// Stored entry of an account or a special slot, a zero entry when there is none
-	nano::wallet::wallet_value entry_get_raw (nano::store::transaction const &, nano::account const & pub) const;
+	value entry_get_raw (nano::store::transaction const &, nano::account const & pub) const;
 	// Stores an entry as it is, for an account or a special slot
-	void entry_put_raw (nano::store::write_transaction const &, nano::account const & pub, nano::wallet::wallet_value const & entry);
+	void entry_put_raw (nano::store::write_transaction const &, nano::account const & pub, value const & entry);
 	// Private key of the account, or the reason there is none: a locked wallet or an account it cannot sign for
-	nano::result<nano::raw_key> fetch (nano::store::transaction const &, nano::account const & pub) const;
+	result<nano::raw_key> fetch (nano::store::transaction const &, nano::account const & pub) const;
 	// The same for a wallet that was unlocked earlier
-	nano::result<nano::raw_key> fetch (nano::store::transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub) const;
+	result<nano::raw_key> fetch (nano::store::transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub) const;
 	// Whether the wallet holds an entry for the account, with a key or watch-only
 	bool exists (nano::store::transaction const &, nano::account const & pub) const;
 
@@ -154,14 +167,14 @@ public:
 	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
 
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
-	std::error_code move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
+	[[nodiscard]] result<void> move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
 	// Takes over every entry of source it can read, returns the reason one could not be read
-	std::error_code import (nano::store::write_transaction const &, wallet_store & source);
+	[[nodiscard]] result<void> import (nano::store::write_transaction const &, wallet_store & source);
 
 	// Work cached for an account the wallet holds a key for, none for one it only watches or does not hold
 	std::optional<uint64_t> work_get (nano::store::transaction const &, nano::public_key const &) const;
 	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
-	[[nodiscard]] wallet_result<void> work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
+	[[nodiscard]] result<void> work_put (nano::store::write_transaction const &, nano::public_key const & pub, uint64_t work);
 
 	// Version of the format the wallet is stored in
 	unsigned version (nano::store::transaction const &) const;
@@ -188,7 +201,7 @@ private:
 	// Centralises the seed_special / seed_iv_index plumbing so callers can't drift.
 	nano::raw_key seed_decrypt (nano::store::transaction const &, nano::wallet::wallet_cipher const &) const;
 	// Writes a signing entry unless the wallet can already sign for the account, in which case its entry is kept
-	nano::wallet::wallet_store::put_outcome entry_put_signing (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub, nano::wallet::wallet_value const & entry);
+	put_outcome entry_put_signing (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::account const & pub, value const & entry);
 
 private:
 	nano::wallet::wallets_backend & backend;
@@ -219,6 +232,10 @@ public:
 class wallet final : public std::enable_shared_from_this<wallet>
 {
 public:
+	// Outcome of a wallet operation: its value, void when it has none, or the reason it failed
+	template <typename T>
+	using result = nano::wallet::wallet_result<T>;
+
 	struct send_result
 	{
 		nano::block_hash hash{}; // Zero on failure
@@ -238,10 +255,15 @@ public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
 
 	// Password and lock management
+	// Unlocks a wallet that still has the empty password it was created with
 	void enter_initial_password ();
-	bool enter_password (std::string const & password);
-	bool rekey (std::string const & password);
+	// Unlocks the wallet with the password, a wrong one leaves it locked
+	[[nodiscard]] result<void> enter_password (std::string const & password);
+	// Changes the password of an unlocked wallet, which stays unlocked with the new one
+	[[nodiscard]] result<void> rekey (std::string const & password);
+	// Whether the wallet is locked, which a destroyed wallet reads as too
 	bool is_locked () const;
+	// Locks the wallet by forgetting its password
 	void lock ();
 	// Whether the wallet is unlocked with the empty password
 	bool unlocked_with_empty_password () const;
@@ -253,18 +275,18 @@ public:
 	nano::result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
 	// Creates the wallet's next seed account, skipping indexes whose accounts it can already sign for
 	nano::result<nano::public_key> deterministic_insert (bool generate_work = true);
-	// Adds a watch-only entry for the account unless the wallet holds one already, returns true when it could not
-	bool insert_watch (nano::public_key const & pub);
+	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
+	[[nodiscard]] result<void> insert_watch (nano::public_key const & pub);
 	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account
-	std::error_code insert_watch_accounts (std::vector<nano::account> const & accounts);
+	[[nodiscard]] result<void> insert_watch_accounts (std::vector<nano::account> const & accounts);
 	// Removes the account from the wallet, refusing one it does not hold
-	[[nodiscard]] wallet_result<void> remove_account (nano::account const & account);
+	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;
 	// Whether the wallet holds the account, with a key or watch-only
 	bool exists (nano::public_key const & pub);
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
-	std::error_code move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
+	[[nodiscard]] result<void> move_accounts (wallet & source, std::vector<nano::public_key> const & accounts);
 	// How the wallet holds the account, watch-only also for one it does not hold
 	nano::wallet::key_type key_type (nano::account const & account) const;
 
@@ -286,7 +308,7 @@ public:
 	std::unordered_set<nano::account> reps () const;
 
 	// Key retrieval
-	nano::result<nano::raw_key> fetch_prv (nano::account const & pub) const;
+	result<nano::raw_key> fetch_prv (nano::account const & pub) const;
 
 	// Block actions
 	std::shared_ptr<nano::block> change_action (nano::account const & source, nano::account const & representative, uint64_t work = 0, bool generate_work = true);
@@ -311,15 +333,18 @@ public:
 	// Work cached for an account the wallet holds a key for, the reason there is none for any other
 	nano::result<uint64_t> get_work (nano::public_key const &) const;
 	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
-	[[nodiscard]] wallet_result<void> set_work (nano::public_key const & pub, uint64_t work);
+	[[nodiscard]] result<void> set_work (nano::public_key const & pub, uint64_t work);
 
 	// Receivable
 	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, returns true if the wallet is locked
 	bool search_receivable ();
 
 	// Import/export
-	bool import (std::string const & json, std::string const & password);
+	// Takes over the entries of a wallet exported as JSON, which password has to unlock
+	[[nodiscard]] result<void> import (std::string const & json, std::string const & password);
+	// Sets json to the wallet's export, a destroyed wallet leaves it as it is
 	void serialize_json (std::string & json);
+	// Writes that export to a file, a destroyed wallet writes none
 	void write_backup (std::filesystem::path const & path);
 
 public:
@@ -330,8 +355,8 @@ public:
 
 private: // Internal implementation methods (accept transactions for batching scenarios)
 	send_result send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id);
-	// Attempts to unlock with the password and queues a receivable search on success, returns true if the password was wrong
-	bool enter_password_impl (nano::store::transaction const &, std::string const & password);
+	// Attempts to unlock with the password and queues a receivable search on success
+	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
 	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, bool generate_work = true);
 	// Inserts the account at an explicit index unless the wallet can already sign for it, leaving the stored index untouched

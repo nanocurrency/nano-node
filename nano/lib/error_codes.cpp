@@ -31,10 +31,6 @@ std::string nano::error_common_messages::message (int ev) const
 			return "Account already exists";
 		case nano::error_common::account_not_found:
 			return "Account not found";
-		case nano::error_common::account_not_found_wallet:
-			return "Account not found in wallet";
-		case nano::error_common::account_watch_only:
-			return "Account is watch-only";
 		case nano::error_common::bad_account_number:
 			return "Bad account number";
 		case nano::error_common::bad_balance:
@@ -91,14 +87,6 @@ std::string nano::error_common_messages::message (int ev) const
 			return "Numeric conversion error";
 		case nano::error_common::tracking_not_enabled:
 			return "Database transaction tracking is not enabled in the config";
-		case nano::error_common::wallet_create_failed:
-			return "Failed to create wallet";
-		case nano::error_common::wallet_lmdb_max_dbs:
-			return "Failed to create wallet. Increase lmdb_max_dbs in node config";
-		case nano::error_common::wallet_locked:
-			return "Wallet is locked";
-		case nano::error_common::wallet_not_found:
-			return "Wallet not found";
 	}
 
 	return "Invalid error code";
@@ -304,6 +292,37 @@ std::string nano::error_network_messages::message (int ev) const
 			return "Maximum inbound connections reached";
 		case nano::error_network::max_outbound_connections:
 			return "Maximum outbound connections reached";
+	}
+
+	return "Invalid error code";
+}
+
+std::string nano::error_wallet_messages::message (int ev) const
+{
+	switch (static_cast<nano::error_wallet> (ev))
+	{
+		case nano::error_wallet::generic:
+			return "Unknown error";
+		case nano::error_wallet::account_not_found:
+			return "Account not found in wallet";
+		case nano::error_wallet::account_watch_only:
+			return "Account is watch-only";
+		case nano::error_wallet::bad_private_key:
+			return "Bad private key";
+		case nano::error_wallet::bad_public_key:
+			return "Bad public key";
+		case nano::error_wallet::invalid_password:
+			return "Invalid password";
+		case nano::error_wallet::wallet_create_failed:
+			return "Failed to create wallet";
+		case nano::error_wallet::wallet_import_failed:
+			return "Failed to import wallet";
+		case nano::error_wallet::wallet_lmdb_max_dbs:
+			return "Failed to create wallet. Increase lmdb_max_dbs in node config";
+		case nano::error_wallet::wallet_locked:
+			return "Wallet is locked";
+		case nano::error_wallet::wallet_not_found:
+			return "Wallet not found";
 	}
 
 	return "Invalid error code";

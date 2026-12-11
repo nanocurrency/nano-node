@@ -26,6 +26,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <tuple>
 
 #include <fmt/format.h>
 
@@ -473,7 +474,7 @@ nano::error nano_qt::wallets_viewer::add_wallet (std::optional<nano::raw_key> co
 	if (created == nullptr)
 	{
 		// create has logged the cause
-		return nano::error (nano::error_common::wallet_create_failed);
+		return nano::error (nano::error_wallet::wallet_create_failed);
 	}
 	if (seed_a)
 	{
@@ -567,7 +568,7 @@ nano_qt::import::import (nano_qt::wallet & wallet_a) :
 			show_line_ok (*filename);
 			std::stringstream contents;
 			contents << stream.rdbuf ();
-			if (!this->wallet.wallet_m->import (contents.str (), password->text ().toStdString ().c_str ()))
+			if (this->wallet.wallet_m->import (contents.str (), password->text ().toStdString ().c_str ()))
 			{
 				show_line_ok (*password);
 				this->wallet.accounts.refresh ();
@@ -1691,7 +1692,7 @@ nano::error nano_qt::wallet::select_wallet (nano::wallet_id const & id)
 	auto wallet_l = node.wallets.open (id);
 	if (wallet_l == nullptr)
 	{
-		return nano::error (nano::error_common::wallet_not_found);
+		return nano::error (nano::error_wallet::wallet_not_found);
 	}
 	if (wallet_l == wallet_m)
 	{
@@ -1757,7 +1758,8 @@ void nano_qt::wallet::empty_password ()
 {
 	// Taken now, as another wallet may be shown by the time the delay runs out
 	this->node.workers.post_delayed (std::chrono::seconds (3), [wallet_l = wallet_m] () {
-		wallet_l->enter_password (std::string (""));
+		// Locks the wallet again unless its password is the empty one
+		std::ignore = wallet_l->enter_password (std::string (""));
 	});
 }
 
@@ -1837,6 +1839,18 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 	layout->addWidget (back);
 	window->setLayout (layout);
 	QObject::connect (change, &QPushButton::released, [this] () {
+		// Tells the user that the wallet has to be unlocked first
+		auto const show_locked = [this] () {
+			show_button_error (*change);
+			change->setText ("Wallet is locked, unlock it");
+			this->wallet.node.workers.post_delayed (std::chrono::seconds (5), [this] () {
+				this->wallet.application.postEvent (&this->wallet.processor, new eventloop_event ([this] () {
+					show_button_ok (*change);
+					change->setText ("Set/Change password");
+				}));
+			});
+		};
+
 		if (!this->wallet.wallet_m->is_locked ())
 		{
 			if (new_password->text ().isEmpty ())
@@ -1850,20 +1864,28 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 			{
 				if (new_password->text () == retype_password->text ())
 				{
-					this->wallet.wallet_m->rekey (std::string (new_password->text ().toLocal8Bit ()));
-					new_password->clear ();
-					retype_password->clear ();
-					retype_password->setPlaceholderText ("Retype password");
-					show_button_success (*change);
-					change->setText ("Password was changed");
-					this->wallet.node.logger.warn (nano::log::type::qt, "Wallet password changed");
-					update_locked (false, false);
-					this->wallet.node.workers.post_delayed (std::chrono::seconds (5), [this] () {
-						this->wallet.application.postEvent (&this->wallet.processor, new eventloop_event ([this] () {
-							show_button_ok (*change);
-							change->setText ("Set/Change password");
-						}));
-					});
+					auto const changed = this->wallet.wallet_m->rekey (std::string (new_password->text ().toLocal8Bit ()));
+					if (changed)
+					{
+						new_password->clear ();
+						retype_password->clear ();
+						retype_password->setPlaceholderText ("Retype password");
+						show_button_success (*change);
+						change->setText ("Password was changed");
+						this->wallet.node.logger.warn (nano::log::type::qt, "Wallet password changed");
+						update_locked (false, false);
+						this->wallet.node.workers.post_delayed (std::chrono::seconds (5), [this] () {
+							this->wallet.application.postEvent (&this->wallet.processor, new eventloop_event ([this] () {
+								show_button_ok (*change);
+								change->setText ("Set/Change password");
+							}));
+						});
+					}
+					else
+					{
+						// The wallet was locked after the check above
+						show_locked ();
+					}
 				}
 				else
 				{
@@ -1874,14 +1896,7 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 		}
 		else
 		{
-			show_button_error (*change);
-			change->setText ("Wallet is locked, unlock it");
-			this->wallet.node.workers.post_delayed (std::chrono::seconds (5), [this] () {
-				this->wallet.application.postEvent (&this->wallet.processor, new eventloop_event ([this] () {
-					show_button_ok (*change);
-					change->setText ("Set/Change password");
-				}));
-			});
+			show_locked ();
 		}
 	});
 	QObject::connect (change_rep, &QPushButton::released, [this] () {
@@ -1947,7 +1962,7 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 		else
 		{
 			// try to unlock wallet
-			if (!this->wallet.wallet_m->enter_password (std::string (password->text ().toLocal8Bit ())))
+			if (this->wallet.wallet_m->enter_password (std::string (password->text ().toLocal8Bit ())))
 			{
 				password->clear ();
 				lock_toggle->setText ("Lock");
@@ -2550,7 +2565,7 @@ void nano_qt::block_creation::create_send ()
 				else
 				{
 					show_label_error (*status);
-					status->setText (key_result.error ().get_message ().c_str ());
+					status->setText (make_error_code (key_result.error ()).message ().c_str ());
 				}
 			}
 			else
@@ -2625,7 +2640,7 @@ void nano_qt::block_creation::create_receive ()
 						else
 						{
 							show_label_error (*status);
-							status->setText (key_result.error ().get_message ().c_str ());
+							status->setText (make_error_code (key_result.error ()).message ().c_str ());
 						}
 					}
 					else
@@ -2706,7 +2721,7 @@ void nano_qt::block_creation::create_change ()
 				else
 				{
 					show_label_error (*status);
-					status->setText (key_result.error ().get_message ().c_str ());
+					status->setText (make_error_code (key_result.error ()).message ().c_str ());
 				}
 			}
 			else
@@ -2785,7 +2800,7 @@ void nano_qt::block_creation::create_open ()
 							else
 							{
 								show_label_error (*status);
-								status->setText (key_result.error ().get_message ().c_str ());
+								status->setText (make_error_code (key_result.error ()).message ().c_str ());
 							}
 						}
 						else

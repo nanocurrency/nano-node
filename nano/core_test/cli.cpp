@@ -209,7 +209,7 @@ TEST (cli, wallet_malformed_seed_or_key)
 	ASSERT_EQ (1, node.node->wallets.wallet_count ());
 	auto wallet = node.node->wallets.open (id);
 	ASSERT_NE (nullptr, wallet);
-	ASSERT_FALSE (wallet->enter_password (""));
+	ASSERT_TRUE (wallet->enter_password (""));
 	ASSERT_EQ (seed, wallet->get_seed ().value ());
 	auto const accounts = wallet->accounts ();
 	ASSERT_EQ (1, accounts.size ());
@@ -409,6 +409,66 @@ TEST (cli, vacuum_lmdb_backend)
 	flags.config_overrides = lmdb_override;
 	nano::inactive_node node (path, flags);
 	ASSERT_NE (nullptr, node.node->block (node.node->network_params.ledger.genesis->hash ()));
+}
+
+/*
+ * The wallet commands that need an unlocked wallet take its password with --password. A wrong password refuses
+ * each of them and leaves the wallet as it was, the right one lets each of them through
+ */
+TEST (cli, wallet_password)
+{
+	// An initialized data directory, which the wallet commands open read only
+	auto const path = nano::unique_path ().string ();
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		nano::inactive_node node (path, flags);
+	}
+	// Runs a command on the wallet with a password, the options that every command takes are added here
+	auto run = [&path] (nano::wallet_id const & id, std::string const & password, std::vector<std::pair<std::string, std::string>> options) {
+		options.insert (options.end (), { { "wallet", id.to_string () }, { "password", password }, { "data_path", path } });
+		return run_cli_command (cli_options (options));
+	};
+
+	// A wallet restored from a seed, with a password of its own
+	auto const seed = nano::keypair ().prv;
+	auto const created = run_cli_command (cli_options ({ { "wallet_create", "" }, { "seed", seed.to_string () }, { "password", "secret" }, { "data_path", path } }));
+	ASSERT_FALSE (created.error);
+	auto const id = nano::try_parse_wallet_id (created.output.substr (0, created.output.find ('\n')));
+	ASSERT_TRUE (id);
+
+	// A wrong password refuses every command, and none of them prints an account, a key or the seed
+	nano::keypair const adhoc;
+	auto const new_seed = nano::keypair ().prv;
+	std::vector<std::vector<std::pair<std::string, std::string>>> const commands{
+		{ { "account_create", "" } },
+		{ { "wallet_add_adhoc", "" }, { "key", adhoc.prv.to_string () } },
+		{ { "wallet_change_seed", "" }, { "seed", new_seed.to_string () } },
+		{ { "wallet_decrypt_unsafe", "" } },
+	};
+	for (auto const & command : commands)
+	{
+		auto const refused = run (*id, "wrong", command);
+		ASSERT_EQ (std::error_code (nano::error_cli::invalid_arguments), refused.error) << command.front ().first;
+		ASSERT_TRUE (refused.output.empty ()) << command.front ().first << " printed: " << refused.output;
+	}
+
+	// The wallet still has its seed and holds neither the key nor a second account
+	auto const unchanged = run (*id, "secret", { { "wallet_decrypt_unsafe", "" } });
+	ASSERT_FALSE (unchanged.error);
+	ASSERT_TRUE (unchanged.output.starts_with ("Seed: " + seed.to_string () + "\n"));
+	ASSERT_EQ (std::string::npos, unchanged.output.find (adhoc.pub.to_account ()));
+	ASSERT_EQ (1, std::count (unchanged.output.begin (), unchanged.output.end (), '\n') - 1);
+
+	// The right password lets every command through
+	for (auto const & command : commands)
+	{
+		auto const accepted = run (*id, "secret", command);
+		ASSERT_FALSE (accepted.error) << command.front ().first;
+	}
+	auto const changed = run (*id, "secret", { { "wallet_decrypt_unsafe", "" } });
+	ASSERT_TRUE (changed.output.starts_with ("Seed: " + new_seed.to_string () + "\n"));
+	ASSERT_NE (std::string::npos, changed.output.find ("Pub: " + adhoc.pub.to_account () + " Prv: " + adhoc.prv.to_string () + "\n"));
 }
 
 namespace

@@ -26,3 +26,12 @@ rpc "{\"action\":\"wallet_info\",\"wallet\":\"$destination\"}" | jq -e '.determi
 rpc "{\"action\":\"wallet_change_seed\",\"wallet\":\"$destination\",\"seed\":\"2222222222222222222222222222222222222222222222222222222222222222\"}" | jq -e '.success == ""' > /dev/null
 rpc "{\"action\":\"wallet_contains\",\"wallet\":\"$destination\",\"account\":\"$original\"}" | jq -e '.exists == "0"' > /dev/null
 rpc "{\"action\":\"wallet_contains\",\"wallet\":\"$destination\",\"account\":\"$additional\"}" | jq -e '.exists == "1"' > /dev/null
+
+# A file that is no wallet export is refused.
+echo "not a wallet" > "$datadir/garbage.json"
+status=0
+cli --wallet_import --wallet "$destination" --file "$datadir/garbage.json" 2> /dev/null || status=$?
+if [ "$status" -ne 1 ]; then
+    echo "FAIL: importing a file that is no export exited with $status, expected 1" >&2
+    exit 1
+fi

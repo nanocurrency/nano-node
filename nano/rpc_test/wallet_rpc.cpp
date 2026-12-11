@@ -317,7 +317,7 @@ TEST (rpc, wallet_concurrent_lock_create)
 		ASSERT_EQ (requests.size (), responses.size ());
 
 		// Key operations either succeed or report a locked wallet, never a torn result or another error
-		auto const locked_message = std::error_code (nano::error_common::wallet_locked).message ();
+		auto const locked_message = std::error_code (nano::error_wallet::wallet_locked).message ();
 		for (auto const index : { 0, 2, 5 })
 		{
 			auto account_text (responses[index].get_optional<std::string> ("account"));
@@ -339,7 +339,7 @@ TEST (rpc, wallet_concurrent_lock_create)
 		ASSERT_EQ ("1", responses[4].get<std::string> ("valid", ""));
 
 		// The wallet must be functional again once unlocked
-		ASSERT_FALSE (wallet->enter_password (""));
+		ASSERT_TRUE (wallet->enter_password (""));
 		ASSERT_TRUE (wallet->deterministic_insert (false));
 	}
 }
