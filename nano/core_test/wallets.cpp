@@ -1658,8 +1658,8 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_TRUE (wallet->import (json, ""));
 
 	// A move fails whichever side is gone and leaves the other wallet's account in place
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }));
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, other->move_accounts (*wallet, { key.pub }));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, other->move_accounts (*wallet, { key.pub }).error ());
 	EXPECT_TRUE (other->exists (other_key.pub));
 
 	// Removing the account it held and caching work for it report the wallet as gone

@@ -446,7 +446,7 @@ void wallet_store::write_backup (nano::store::transaction const & transaction, s
 	}
 }
 
-std::error_code wallet_store::move (nano::store::write_transaction const & transaction, wallet_store & other, std::vector<nano::public_key> const & keys)
+auto wallet_store::move (nano::store::write_transaction const & transaction, wallet_store & other, std::vector<nano::public_key> const & keys) -> result<void>
 {
 	// Unlock both stores once so a concurrent password change cannot interrupt the transfer midway
 	auto cipher = unlock (transaction);
@@ -482,7 +482,7 @@ std::error_code wallet_store::move (nano::store::write_transaction const & trans
 	return {};
 }
 
-std::error_code wallet_store::import (nano::store::write_transaction const & transaction, wallet_store & other)
+auto wallet_store::import (nano::store::write_transaction const & transaction, wallet_store & other) -> result<void>
 {
 	// Unlock both stores once so a concurrent password change cannot interrupt the transfer midway
 	auto cipher = unlock (transaction);
@@ -492,7 +492,8 @@ std::error_code wallet_store::import (nano::store::write_transaction const & tra
 		return nano::error_wallet::wallet_locked;
 	}
 
-	std::error_code error;
+	// Stays a success unless an entry cannot be read
+	result<void> imported;
 	for (auto i (other.begin (transaction)), n (other.end (transaction)); i != n; ++i)
 	{
 		auto const & [account, entry] = *i;
@@ -506,7 +507,7 @@ std::error_code wallet_store::import (nano::store::write_transaction const & tra
 		}
 		else
 		{
-			error = prv.error ();
+			imported = prv.error ();
 			continue;
 		}
 
@@ -514,7 +515,7 @@ std::error_code wallet_store::import (nano::store::write_transaction const & tra
 		[[maybe_unused]] auto const erased = other.erase (transaction, account);
 		debug_assert (erased);
 	}
-	return error;
+	return imported;
 }
 
 std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const & transaction, nano::public_key const & pub) const
@@ -1098,7 +1099,7 @@ bool wallet::import (std::string const & json_a, std::string const & password_a)
 		if (!temp->attempt_password (transaction, password_a))
 		{
 			auto const imported = store.import (transaction, *temp);
-			error = static_cast<bool> (imported);
+			error = !imported;
 		}
 		temp->destroy (transaction);
 	}
@@ -1915,9 +1916,9 @@ std::vector<nano::account> wallet::accounts () const
 	return store.accounts (transaction);
 }
 
-std::error_code wallet::move_accounts (wallet & source, std::vector<nano::public_key> const & accounts)
+auto wallet::move_accounts (wallet & source, std::vector<nano::public_key> const & accounts) -> result<void>
 {
-	std::error_code result;
+	result<void> moved;
 	{
 		// The one write transaction keeps both wallets open
 		auto transaction = wallets.tx_begin_write ();
@@ -1927,10 +1928,10 @@ std::error_code wallet::move_accounts (wallet & source, std::vector<nano::public
 			return nano::error_wallet::wallet_not_found;
 		}
 
-		result = store.move (transaction, source.store, accounts);
+		moved = store.move (transaction, source.store, accounts);
 	}
 	wallets.refresh_rep_keys_cache ();
-	return result;
+	return moved;
 }
 
 key_type wallet::key_type (nano::account const & account) const
