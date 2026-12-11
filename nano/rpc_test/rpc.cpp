@@ -804,7 +804,7 @@ TEST (rpc, account_move_locked)
 	source->insert_adhoc (key.prv);
 
 	// Lock destination wallet
-	destination->rekey ("password");
+	ASSERT_TRUE (destination->rekey ("password"));
 	destination->enter_password ("");
 	ASSERT_TRUE (destination->is_locked ());
 
@@ -5366,7 +5366,7 @@ TEST (rpc, accounts_create_locked)
 	auto const rpc_ctx = add_rpc (system, node);
 
 	// Lock the wallet
-	system.wallet (0)->rekey ("password");
+	ASSERT_TRUE (system.wallet (0)->rekey ("password"));
 	system.wallet (0)->enter_password ("");
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
 
@@ -5957,7 +5957,7 @@ TEST (rpc, wallet_add_watch)
 	}
 
 	// A locked wallet refuses the valid batch as well
-	ASSERT_FALSE (wallet->rekey ("password"));
+	ASSERT_TRUE (wallet->rekey ("password"));
 	wallet->lock ();
 	request.put_child ("accounts", peers_l);
 	auto response_locked = wait_response (system, rpc_ctx, request);
@@ -8502,4 +8502,34 @@ TEST (rpc, account_remove_refused)
 	request.put ("account", absent.pub.to_account ());
 	auto response_locked_absent = wait_response (system, rpc_ctx, request);
 	ASSERT_EQ ("Wallet is locked", response_locked_absent.get<std::string> ("error", ""));
+}
+
+/*
+ * password_change answers with an error for a locked wallet, which keeps the password it had
+ */
+TEST (rpc, wallet_password_change_locked)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+
+	// The wallet has a password of its own and is locked
+	ASSERT_TRUE (wallet->rekey ("old"));
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+
+	// The change is refused
+	boost::property_tree::ptree request;
+	request.put ("action", "password_change");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("password", "new");
+	auto response = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Wallet is locked", response.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response.count ("changed"));
+
+	// Only the old password unlocks the wallet
+	ASSERT_TRUE (wallet->enter_password ("new"));
+	ASSERT_FALSE (wallet->enter_password ("old"));
+	ASSERT_FALSE (wallet->is_locked ());
 }

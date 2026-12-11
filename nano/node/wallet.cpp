@@ -759,20 +759,20 @@ void wallet_store::password_clear ()
 	password.value_set (empty);
 }
 
-bool wallet_store::rekey (nano::store::write_transaction const & transaction_a, std::string const & password_a)
+auto wallet_store::rekey (nano::store::write_transaction const & transaction_a, std::string const & password_a) -> result<void>
 {
 	nano::lock_guard<std::recursive_mutex> lock{ mutex };
 	auto cipher = unlock (transaction_a);
 	if (!cipher)
 	{
-		return true;
+		return nano::error_wallet::wallet_locked;
 	}
 	auto password_new = derive_key (transaction_a, password_a);
 	auto encrypted = cipher.value ().reseal (password_new, salt_get (transaction_a).owords[0]);
 	password.value_set (password_new);
 	wallet_key_mem.value_set (encrypted);
 	entry_put_raw (transaction_a, wallet_store::wallet_key_special, nano::wallet::wallet_value (encrypted, 0));
-	return false;
+	return {};
 }
 
 nano::raw_key wallet_store::derive_key (nano::store::transaction const & transaction_a, std::string const & password_a) const
@@ -1810,24 +1810,22 @@ void wallet::deterministic_restore_impl (nano::store::write_transaction const & 
 	}
 }
 
-bool wallet::rekey (std::string const & password_a)
+auto wallet::rekey (std::string const & password) -> result<void>
 {
-	bool result;
+	result<void> rekeyed;
 	{
 		auto transaction = wallets.tx_begin_write ();
-
 		if (closed)
 		{
-			return true;
+			return nano::error_wallet::wallet_not_found;
 		}
-
-		result = store.rekey (transaction, password_a);
+		rekeyed = store.rekey (transaction, password);
 	}
-	if (!result)
+	if (rekeyed)
 	{
 		wallets.refresh_rep_keys_cache ();
 	}
-	return result;
+	return rekeyed;
 }
 
 bool wallet::is_locked () const

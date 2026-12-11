@@ -19,6 +19,7 @@
 #include <gtest/gtest.h>
 
 #include <future>
+#include <tuple>
 
 using namespace std::chrono_literals;
 
@@ -281,7 +282,7 @@ TEST (wallet_store, rekey)
 	auto result1 = wallet.fetch (transaction, key1.pub);
 	ASSERT_TRUE (result1);
 	ASSERT_EQ (key1.prv, result1.value ());
-	ASSERT_FALSE (wallet.rekey (transaction, "1"));
+	ASSERT_TRUE (wallet.rekey (transaction, "1"));
 	wallet.password.value (password);
 	auto password1 = wallet.derive_key (transaction, "1");
 	ASSERT_EQ (password1, password);
@@ -289,7 +290,7 @@ TEST (wallet_store, rekey)
 	ASSERT_TRUE (result2);
 	ASSERT_EQ (key1.prv, result2.value ());
 	*wallet.password.values[0] = 2;
-	ASSERT_TRUE (wallet.rekey (transaction, "2"));
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet.rekey (transaction, "2").error ());
 }
 
 TEST (wallet_store, hash_password)
@@ -321,7 +322,7 @@ TEST (wallet_store, reopen_default_password)
 	{
 		// Rekey to a non-default password
 		nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
-		wallet.rekey (transaction, "secret");
+		ASSERT_TRUE (wallet.rekey (transaction, "secret"));
 		ASSERT_TRUE (wallet.valid_password (transaction));
 	}
 	{
@@ -412,7 +413,7 @@ TEST (wallet_store, serialize_json_password)
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key;
-	wallet1.rekey (transaction, "password");
+	ASSERT_TRUE (wallet1.rekey (transaction, "password"));
 	wallet1.insert_adhoc (transaction, wallet1.unlock (transaction).value (), key.prv);
 	std::string serialized;
 	wallet1.serialize_json (transaction, serialized);
@@ -806,7 +807,7 @@ TEST (wallet, insert_locked)
 	nano::test::system system (1);
 	auto wallet (system.wallet (0));
 	{
-		wallet->rekey ("1");
+		ASSERT_TRUE (wallet->rekey ("1"));
 		ASSERT_FALSE (wallet->is_locked ());
 		wallet->enter_password ("");
 	}
@@ -820,7 +821,7 @@ TEST (wallet, insert_deterministic_locked)
 {
 	nano::test::system system (1);
 	auto wallet (system.wallet (0));
-	wallet->rekey ("1");
+	ASSERT_TRUE (wallet->rekey ("1"));
 	ASSERT_FALSE (wallet->is_locked ());
 	wallet->enter_password ("");
 	ASSERT_TRUE (wallet->is_locked ());
@@ -869,7 +870,7 @@ TEST (wallet, lock_rekey_race)
 		while (!done)
 		{
 			// Rekey to the current password, succeeds only while the wallet is unlocked
-			wallet->rekey ("");
+			std::ignore = wallet->rekey ("");
 		}
 	});
 	bool unlocked = true;
@@ -925,7 +926,7 @@ TEST (wallet, move_accounts_locked)
 	wallet2->insert_adhoc (key1.prv);
 
 	// Lock destination wallet
-	wallet1->rekey ("1");
+	ASSERT_TRUE (wallet1->rekey ("1"));
 	wallet1->enter_password ("");
 	ASSERT_TRUE (wallet1->is_locked ());
 
@@ -968,7 +969,7 @@ TEST (wallet, password_race)
 	std::thread thread ([&wallet] () {
 		for (int i = 0; i < 100; i++)
 		{
-			wallet->rekey (std::to_string (i));
+			std::ignore = wallet->rekey (std::to_string (i));
 		}
 	});
 	for (int i = 0; i < 100; i++)
@@ -994,7 +995,7 @@ TEST (wallet, password_race_corrupt_seed)
 	auto wallet = system.wallet (0);
 	nano::raw_key seed;
 	{
-		ASSERT_FALSE (wallet->rekey ("4567"));
+		ASSERT_TRUE (wallet->rekey ("4567"));
 		auto seed_result = wallet->get_seed ();
 		ASSERT_TRUE (seed_result);
 		seed = seed_result.value ();
@@ -1006,13 +1007,13 @@ TEST (wallet, password_race_corrupt_seed)
 		threads.emplace_back ([&wallet] () {
 			for (int i = 0; i < 10; i++)
 			{
-				wallet->rekey ("0000");
+				std::ignore = wallet->rekey ("0000");
 			}
 		});
 		threads.emplace_back ([&wallet] () {
 			for (int i = 0; i < 10; i++)
 			{
-				wallet->rekey ("1234");
+				std::ignore = wallet->rekey ("1234");
 			}
 		});
 		threads.emplace_back ([&wallet] () {
@@ -1397,7 +1398,7 @@ TEST (wallet, unlocked_with_empty_password)
 	ASSERT_TRUE (wallet->unlocked_with_empty_password ());
 
 	// A wallet unlocked with its own password fails the check
-	ASSERT_FALSE (wallet->rekey ("password"));
+	ASSERT_TRUE (wallet->rekey ("password"));
 	ASSERT_FALSE (wallet->unlocked_with_empty_password ());
 	ASSERT_FALSE (wallet->is_locked ());
 
@@ -1989,7 +1990,7 @@ TEST (wallet, insert_watch_accounts)
 	ASSERT_FALSE (wallet->exists (last.pub));
 
 	// A locked wallet refuses a valid batch
-	ASSERT_FALSE (wallet->rekey ("password"));
+	ASSERT_TRUE (wallet->rekey ("password"));
 	wallet->lock ();
 	ASSERT_EQ (wallet->insert_watch_accounts ({ first.pub, last.pub }).error (), nano::error_wallet::wallet_locked);
 	ASSERT_FALSE (wallet->exists (first.pub));
@@ -2170,7 +2171,7 @@ TEST (wallet, enter_initial_password_after_lock)
 	ASSERT_FALSE (wallet->is_locked ());
 
 	// With a password of its own the wallet stays locked
-	ASSERT_FALSE (wallet->rekey ("password"));
+	ASSERT_TRUE (wallet->rekey ("password"));
 	wallet->lock ();
 	wallet->enter_initial_password ();
 	ASSERT_TRUE (wallet->is_locked ());

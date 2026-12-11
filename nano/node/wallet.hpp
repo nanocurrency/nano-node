@@ -91,10 +91,16 @@ public:
 	// The cipher is the only way to encrypt/decrypt account data.
 	std::optional<nano::wallet::wallet_cipher> unlock (nano::store::transaction const &) const;
 
+	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts (nano::store::transaction const &) const;
-	bool rekey (nano::store::write_transaction const &, std::string const & password);
+
+	// Changes the password of an unlocked wallet, which stays unlocked with the new one
+	[[nodiscard]] result<void> rekey (nano::store::write_transaction const &, std::string const & password);
+	// Whether the wallet is unlocked
 	bool valid_password (nano::store::transaction const &) const;
+	// Whether the key can be an account, which the keys of the wallet's own entries cannot
 	bool valid_public_key (nano::public_key const &) const;
+	// Makes password the one the wallet is tried with, returns true when it does not unlock the wallet
 	bool attempt_password (nano::store::transaction const &, std::string const & password);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::store::transaction const &, std::string const & password) const;
@@ -249,10 +255,15 @@ public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
 
 	// Password and lock management
+	// Unlocks a wallet that still has the empty password it was created with
 	void enter_initial_password ();
+	// Tries to unlock the wallet with the password, returns true when it stays locked
 	bool enter_password (std::string const & password);
-	bool rekey (std::string const & password);
+	// Changes the password of an unlocked wallet, which stays unlocked with the new one
+	[[nodiscard]] result<void> rekey (std::string const & password);
+	// Whether the wallet is locked, which a destroyed wallet reads as too
 	bool is_locked () const;
+	// Locks the wallet by forgetting its password
 	void lock ();
 	// Whether the wallet is unlocked with the empty password
 	bool unlocked_with_empty_password () const;
