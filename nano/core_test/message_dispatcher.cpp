@@ -2,8 +2,10 @@
 #include <nano/lib/stats.hpp>
 #include <nano/messages/asc_pull.hpp>
 #include <nano/messages/confirm.hpp>
+#include <nano/messages/publish.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/messages/vote_publish.hpp>
+#include <nano/node/block_processor.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
@@ -336,4 +338,33 @@ TEST (message_dispatcher, vote_publish_refused)
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
 	ASSERT_FALSE (node.network.filter.contains (second));
 	ASSERT_TRUE (node.network.filter.contains (first));
+}
+
+/*
+ * With deduplication turned off and a duplicate filter of no slots, a refused block or vote is dropped under its message type as on any other node, and its digest of zero leaves a filter that holds nothing
+ */
+TEST (message_dispatcher, refused_without_filter_slots)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.network->duplicate_filter_enable = false;
+	config.network->duplicate_filter_size = 0;
+	config.block_processor->max_peer_queue = 0; // The block processor takes no blocks from peers
+	config.vote_processor->max_pr_queue = 0; // Nor the vote processor any votes
+	config.vote_processor->max_non_pr_queue = 0;
+	auto & node = *system.add_node (config);
+	auto channel = nano::test::fake_channel (node);
+
+	// Nothing went through the filter, so every message carries the zero digest
+	nano::messages::publish const publish{ nano::dev::network_params.network, nano::dev::genesis };
+	nano::messages::confirm_ack const confirm_ack{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
+	nano::messages::vote_publish const vote_publish{ nano::dev::network_params.network, nano::test::make_vote (nano::dev::genesis_key, { nano::dev::genesis->hash () }) };
+
+	// Each is refused and counted as dropped
+	node.inbound (publish, channel);
+	node.inbound (confirm_ack, channel);
+	node.inbound (vote_publish, channel);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::publish, nano::stat::dir::in));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::confirm_ack, nano::stat::dir::in));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::vote_publish, nano::stat::dir::in));
 }

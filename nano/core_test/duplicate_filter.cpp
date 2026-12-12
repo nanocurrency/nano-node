@@ -250,3 +250,33 @@ TEST (duplicate_filter_DeathTest, age_cutoff)
 	uint64_t const beyond = nano::duplicate_filter::max_age_cutoff + 1;
 	ASSERT_DEATH ((nano::duplicate_filter{ /* size */ 4, beyond }), "age_cutoff <= max_age_cutoff");
 }
+
+/*
+ * A filter without slots holds nothing: every input goes in as new and none is ever present, and erasing, clearing and advancing leave it so
+ */
+TEST (duplicate_filter, no_slots)
+{
+	nano::duplicate_filter filter{ /* size */ 0 };
+	std::vector<uint8_t> const bytes{ 1, 2, 3 };
+
+	// The same digest goes in as new every time and is never present
+	ASSERT_TRUE (filter.insert (34));
+	ASSERT_TRUE (filter.insert (34));
+	ASSERT_FALSE (filter.contains (34));
+
+	// So do the same bytes
+	ASSERT_TRUE (filter.insert (bytes));
+	ASSERT_TRUE (filter.insert (bytes));
+	ASSERT_FALSE (filter.contains (bytes));
+
+	// Erasing has nothing to remove, the zero digest included, and clearing and advancing have no entries to touch
+	filter.erase (34);
+	filter.erase (0);
+	filter.erase (bytes);
+	filter.clear ();
+	ASSERT_FALSE (filter.advance ());
+
+	// Every input is still new
+	ASSERT_TRUE (filter.insert (34));
+	ASSERT_FALSE (filter.contains (34));
+}

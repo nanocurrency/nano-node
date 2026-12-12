@@ -32,7 +32,7 @@ public: // Constants
 	static constexpr uint64_t max_age_cutoff = (uint64_t{ 1 } << epoch_bits) - 1;
 
 public:
-	// A table of `size` slots, where entries older than `age_cutoff` epochs no longer count as present. The cutoff is at most `max_age_cutoff`
+	// A table of `size` slots, where entries older than `age_cutoff` epochs no longer count as present; one without slots holds nothing, so every input is new. The cutoff is at most `max_age_cutoff`
 	explicit duplicate_filter (std::size_t size, uint64_t age_cutoff = 0);
 	~duplicate_filter ();
 
