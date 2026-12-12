@@ -3299,10 +3299,15 @@ TEST (node, pruning_automatic)
 	ASSERT_TRUE (nano::test::block_or_pruned_all_exists (node1, { nano::dev::genesis, send1, send2 }));
 }
 
+/*
+ * Without a depth limit, a pass prunes only blocks older than max_pruning_age.
+ * Both sends are seconds old, so a pass with the default age of one day prunes nothing, while a pass with age 0 prunes send1.
+ */
 TEST (node, pruning_age)
 {
 	nano::test::system system{};
 
+	// A node with pruning enabled
 	nano::node_config node_config;
 	node_config.peering_port = system.get_available_port ();
 	// TODO: remove after allowing pruned voting
@@ -3313,6 +3318,8 @@ TEST (node, pruning_age)
 	node_flags.disable_topo_index = true; // Topo index is incompatible with pruning
 
 	auto & node1 = *system.add_node (node_config, node_flags);
+
+	// Two sends from the genesis account
 	nano::keypair key1{};
 	nano::send_block_builder builder{};
 	auto latest_hash = nano::dev::genesis->hash ();
@@ -3346,26 +3353,33 @@ TEST (node, pruning_age)
 	ASSERT_EQ (0, node1.ledger.pruned_count ());
 	ASSERT_EQ (3, node1.ledger.block_count ());
 
+	// Changing node1.config would race with the node's pruning thread, so these passes run on a pruning component reading node_config
+	nano::pruning pruning{ node_config, node_flags, node1.ledger, node1.stats, node1.logger };
+
 	// Pruning with default age 1 day
-	node1.pruning.ledger_pruning (1, true);
+	pruning.ledger_pruning (/* batch size */ 1, /* bootstrap weight reached */ true);
 	ASSERT_EQ (0, node1.ledger.pruned_count ());
 	ASSERT_EQ (3, node1.ledger.block_count ());
 
 	// Pruning with max age 0
-	node1.config.max_pruning_age = std::chrono::seconds{ 0 };
-	node1.pruning.ledger_pruning (1, true);
+	node_config.max_pruning_age = std::chrono::seconds{ 0 };
+	pruning.ledger_pruning (/* batch size */ 1, /* bootstrap weight reached */ true);
 	ASSERT_EQ (1, node1.ledger.pruned_count ());
 	ASSERT_EQ (3, node1.ledger.block_count ());
 
+	// Pruning loses no block
 	ASSERT_TRUE (nano::test::block_or_pruned_all_exists (node1, { nano::dev::genesis, send1, send2 }));
 }
 
-// Test that a node configured with `enable_pruning` will
-// prune DEEP-enough confirmed blocks by explicitly saying `node.ledger_pruning` in the unit test
+/*
+ * A depth limit lets a pass prune blocks below the newest max_pruning_depth of an account, however young.
+ * Both sends are younger than the default age of one day, so a pass without a depth limit prunes nothing, while a pass with depth 1 prunes send1.
+ */
 TEST (node, pruning_depth)
 {
 	nano::test::system system{};
 
+	// A node with pruning enabled
 	nano::node_config node_config;
 	node_config.peering_port = system.get_available_port ();
 	// TODO: remove after allowing pruned voting
@@ -3376,6 +3390,8 @@ TEST (node, pruning_depth)
 	node_flags.disable_topo_index = true; // Topo index is incompatible with pruning
 
 	auto & node1 = *system.add_node (node_config, node_flags);
+
+	// Two sends from the genesis account
 	nano::keypair key1{};
 	nano::send_block_builder builder{};
 	auto latest_hash = nano::dev::genesis->hash ();
@@ -3409,17 +3425,21 @@ TEST (node, pruning_depth)
 	ASSERT_EQ (0, node1.ledger.pruned_count ());
 	ASSERT_EQ (3, node1.ledger.block_count ());
 
+	// Changing node1.config would race with the node's pruning thread, so these passes run on a pruning component reading node_config
+	nano::pruning pruning{ node_config, node_flags, node1.ledger, node1.stats, node1.logger };
+
 	// Pruning with default depth (unlimited)
-	node1.pruning.ledger_pruning (1, true);
+	pruning.ledger_pruning (/* batch size */ 1, /* bootstrap weight reached */ true);
 	ASSERT_EQ (0, node1.ledger.pruned_count ());
 	ASSERT_EQ (3, node1.ledger.block_count ());
 
 	// Pruning with max depth 1
-	node1.config.max_pruning_depth = 1;
-	node1.pruning.ledger_pruning (1, true);
+	node_config.max_pruning_depth = 1;
+	pruning.ledger_pruning (/* batch size */ 1, /* bootstrap weight reached */ true);
 	ASSERT_EQ (1, node1.ledger.pruned_count ());
 	ASSERT_EQ (3, node1.ledger.block_count ());
 
+	// Pruning loses no block
 	ASSERT_TRUE (nano::test::block_or_pruned_all_exists (node1, { nano::dev::genesis, send1, send2 }));
 }
 
