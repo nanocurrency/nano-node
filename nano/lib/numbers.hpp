@@ -474,7 +474,7 @@ struct compact_root final
 
 	// Writes the wire form
 	void serialize (nano::stream &) const;
-	// Reads the wire form, returns true on error, which includes a flag other than 0 and 1
+	// Reads the wire form, returns true on error, which includes a flag other than 0 and 1 and a zero root with flag 0, so every form that reads writes back the same bytes
 	bool deserialize (nano::stream &);
 };
 

@@ -922,3 +922,35 @@ TEST (vote, log_output)
 	ASSERT_NE (std::string::npos, nano::object_stream_adapters::to_json (second).find ("\"version\":2"));
 	ASSERT_NE (std::string::npos, second_text.find ("roots"));
 }
+
+/*
+ * A version 2 vote naming a zero root with flag 0 does not read: compact () writes that root with flag 1, so the vote would hash and travel as other bytes than it arrived in
+ */
+TEST (vote, version_2_zero_root)
+{
+	// A version 2 vote over one hash at the zero qualified root, whose flag byte ends the vote
+	nano::keypair key;
+	nano::vote const vote{ key.pub, key.prv, 0x1230, 0, { { nano::block_hash{ 1 }, nano::qualified_root{} } }, nano::vote_version::v2 };
+	std::vector<uint8_t> bytes;
+	{
+		nano::vectorstream stream (bytes);
+		vote.serialize (stream);
+	}
+	ASSERT_EQ (1, bytes.back ());
+
+	// As written, it reads back equal
+	{
+		bool error = false;
+		nano::bufferstream stream (bytes.data (), bytes.size ());
+		nano::vote const read{ error, stream };
+		ASSERT_FALSE (error);
+		ASSERT_EQ (vote, read);
+	}
+
+	// With flag 0 on the zero root it does not read
+	bytes.back () = 0;
+	bool error = false;
+	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::vote const read{ error, stream };
+	ASSERT_TRUE (error);
+}
