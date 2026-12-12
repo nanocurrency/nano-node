@@ -274,7 +274,7 @@ namespace websocket
 
 	public:
 		/** Constructor that takes ownership over \p socket_a */
-		explicit session (nano::websocket::listener & listener_a, socket_type socket_a, nano::logger &);
+		explicit session (std::shared_ptr<nano::websocket::listener> listener_a, socket_type socket_a, nano::logger &);
 
 		~session ();
 
@@ -291,8 +291,8 @@ namespace websocket
 		void write (nano::websocket::message message_a);
 
 	private:
-		/** The owning listener */
-		nano::websocket::listener & ws_listener;
+		/** The owning listener, shared since the io_context can destroy the session after the node has released it */
+		std::shared_ptr<nano::websocket::listener> ws_listener;
 		/** Websocket stream */
 		nano::websocket::stream ws;
 		nano::logger & logger;

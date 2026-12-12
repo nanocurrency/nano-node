@@ -2,6 +2,7 @@
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/jsonconfig.hpp>
+#include <nano/lib/thread_runner.hpp>
 #include <nano/lib/work_version.hpp>
 #include <nano/messages/messages.hpp>
 #include <nano/node/active_elections.hpp>
@@ -1339,4 +1340,45 @@ TEST (websocket, confirmation_resubscribe_during_broadcast)
 	ASSERT_EQ ("active_confirmation_height", message.get<std::string> ("confirmation_type"));
 	ASSERT_EQ (0, message.count ("block"));
 	ASSERT_EQ (1, message.count ("sideband"));
+}
+
+/*
+ * A session still held by a pending handler when the io threads stop is only destroyed with the io_context
+ * The node releases the listener before that, so the session keeps it alive until it has removed its subscriptions
+ */
+TEST (websocket, session_outlives_listener)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// The io_context is declared before the listener so it is destroyed after it, the order the node destroys them in
+	auto io_ctx = std::make_shared<boost::asio::io_context> ();
+	auto listener = std::make_shared<nano::websocket::listener> (node.logger, node, node.wallets, *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+	std::weak_ptr<nano::websocket::listener> weak_listener{ listener };
+
+	// Declared before the acceptor, so an early exit closes the acceptor and cancels its accept before the runner joins
+	socket_type socket{ *io_ctx };
+	nano::thread_runner runner{ io_ctx, node.logger, /* num_threads */ 1 };
+
+	// Accept one connection into a session, leaving the listener's own accept loop off since it would hold the listener too
+	boost::asio::ip::tcp::acceptor acceptor{ *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 } };
+	acceptor.async_accept (socket, [&socket, &listener, &node] (boost::system::error_code const & ec) {
+		if (!ec)
+		{
+			std::make_shared<nano::websocket::session> (listener, std::move (socket), node.logger)->handshake ();
+		}
+	});
+
+	// The client subscribes and stays connected, so its session waits on a read
+	fake_websocket_client client (acceptor.local_endpoint ().port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, listener->subscriber_count (nano::websocket::topic::confirmation));
+
+	// Stop the io thread with the read still pending, as node shutdown does
+	runner.abort ();
+	runner.join ();
+
+	// Without the test's reference the listener is left to the session, which the io_context destroys at the end of the test
+	listener.reset ();
+	ASSERT_FALSE (weak_listener.expired ());
 }
