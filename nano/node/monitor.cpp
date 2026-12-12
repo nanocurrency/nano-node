@@ -137,7 +137,7 @@ void nano::monitor::run_one ()
 
 	if (auto const disk_space = nano::get_disk_space (node.store.get_database_path ()))
 	{
-		logger.info (nano::log::type::monitor, "Ledger disk space: {}", nano::log::as_disk_space (*disk_space));
+		logger.paced (1h).info (nano::log::type::monitor, "Ledger disk space: {}", nano::log::as_disk_space (*disk_space));
 
 		if (disk_space->available < disk_space_critical_threshold)
 		{
@@ -146,13 +146,13 @@ void nano::monitor::run_one ()
 		}
 		else if (disk_space->available < disk_space_low_threshold)
 		{
-			logger.warn (nano::log::type::monitor, "Disk space for the ledger database is running low ({} available). The ledger keeps growing, free up space to avoid the node failing.",
+			logger.paced (5min).warn (nano::log::type::monitor, "Disk space for the ledger database is running low ({} available). The ledger keeps growing, free up space to avoid the node failing.",
 			nano::log::as_size (disk_space->available));
 		}
 	}
 	else
 	{
-		logger.warn (nano::log::type::monitor, "Unable to determine available disk space for the ledger database");
+		logger.paced (5min).warn (nano::log::type::monitor, "Unable to determine available disk space for the ledger database");
 	}
 
 	last_time = now;
