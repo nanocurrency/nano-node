@@ -12,16 +12,16 @@
 namespace nano::messages
 {
 /*
- * Common Header Binary Format:
- * [2 bytes] Network (big endian)
- * [1 byte] Maximum protocol version
- * [1 byte] Protocol version currently in use
- * [1 byte] Minimum protocol version
- * [1 byte] Message type
- * [2 bytes] Extensions (message-specific flags and properties)
+ * Header in front of every message.
  *
- * Notes:
- * - The structure and bit usage of the `extensions` field vary by message type.
+ * [2]       network, big endian, see nano::network_type
+ * [1]       highest protocol version the sender speaks
+ * [1]       protocol version the sender uses
+ * [1]       lowest protocol version the sender accepts
+ * [1]       message type
+ * [2]       extensions, little endian: flags and small fields whose meaning each message type defines
+ *
+ * There is no length field: each message type works out its payload length from the header, see payload_length_bytes ()
  */
 class message_header final
 {

@@ -25,8 +25,23 @@ enum class asc_pull_type : uint8_t
 	topo_index = 0x5,
 };
 
-/**
- * Ascending bootstrap pull request
+/*
+ * Ascending bootstrap request for one kind of data, answered by an asc_pull_ack with the same id.
+ *
+ * Payload:
+ * [1]       type, see asc_pull_type: it picks the body, and an unknown type is refused
+ * [8]       id, big endian
+ * [...]     body of the type:
+ *           blocks         [32] start block hash or account, [1] count, 1 to 128, [1] start type: 0 account, 1 block
+ *           account_info   [32] target block hash or account, nonzero, [1] target type: 0 account, 1 block
+ *           frontiers      [32] start account, [2] count, big endian, 1 to 1000
+ *           blocks_random  [N x 32] block hashes, then a zero hash; at least one, and at most 128 are kept
+ *           topo_index     [8] start height, big endian, [32] start block hash, [2] count, big endian, 1 to 1637
+ *
+ * Header extensions:
+ * [0xffff]  length of the payload after type and id
+ *
+ * Bytes past the body are ignored, which leaves room for fields added by newer versions
  */
 class asc_pull_req final : public message
 {
@@ -148,8 +163,22 @@ public: // Logging
 	void operator() (nano::object_stream &) const override;
 };
 
-/**
- * Ascending bootstrap pull response
+/*
+ * Ascending bootstrap response carrying what the asc_pull_req with the same id asked for.
+ *
+ * Payload:
+ * [1]       type of the request; an unknown type is refused
+ * [8]       id of the request, big endian
+ * [...]     body of the type:
+ *           blocks, blocks_random  [N x ...] blocks, each [1] block type then the block, then [1] not_a_block; at most 128 are kept
+ *           account_info           [32] account, [32] open block hash, [32] head block hash, [8] block count, big endian, [32] confirmed frontier hash, [8] confirmed height, big endian
+ *           frontiers              [N x 64] accounts, each followed by its head block hash, then 64 zero bytes; a zero account or hash ends the list, at most 1000 are kept
+ *           topo_index             [N x 40] entries, each [8] height, big endian, then [32] block hash, then 40 zero bytes; at most 1637 are kept
+ *
+ * Header extensions:
+ * [0xffff]  length of the payload after type and id
+ *
+ * Bytes past the body are ignored, which leaves room for fields added by newer versions
  */
 class asc_pull_ack final : public message
 {

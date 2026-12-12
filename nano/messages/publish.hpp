@@ -9,13 +9,14 @@
 namespace nano::messages
 {
 /*
- * Binary Format:
- * [message_header] Common message header
- * [variable] Block (serialized according to the block type specified in the header)
+ * A block flooded to peers.
+ *
+ * Payload:
+ * [...]     block, with no type in front since the header holds it
  *
  * Header extensions:
- * - [0x0f00] Block type: Identifies the specific type of the block.
- * - [0x0004] Originator flag
+ * [0x0f00]  block type, which also gives the payload length; a type that names no block is refused
+ * [0x0004]  originator: the block was submitted to the sending node, not passed on from a peer
  */
 class publish final : public message
 {

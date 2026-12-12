@@ -15,20 +15,17 @@
 namespace nano::messages
 {
 /*
- * Binary Format:
- * [message_header] Common message header
- * [N x (32 bytes (block hash) + 32 bytes (root))] Pairs of (block_hash, root)
- * - The count is determined by the header's count bits.
+ * Request for votes on a set of blocks, answered with confirm_ack messages.
+ *
+ * Payload:
+ * [N x 64]  requested blocks, each [32] block hash then [32] root; at least one, and an all-zero pair is refused
  *
  * Header extensions:
- * - [0xf000] Count (for V1 protocol)
- * - [0x0f00] Highest vote version the requester reads, at least 1
- *   - Older nodes write the block type `not_a_block = 0x1` here, which reads as version 1, and ignore it when they reply
- * - [0xf000 (high), 0x00f0 (low)] Count V2 (for V2 protocol)
- * - [0x0001] Confirm V2 flag
- * - [0x0002] Reserved for V3+ versioning
- * - [0x0008] Include non-final votes, otherwise only final votes are wanted
- *   - Nodes that predate the flag ignore it and answer with final votes only
+ * [0xf000]  count of requested blocks, 1 to 15
+ * [0x0001]  v2 count: 0xf000 holds the high 4 bits of the count and 0x00f0 the low 4 bits, which reaches 255
+ * [0x0f00]  highest vote version the requester reads, at least 1; older nodes write the block type not_a_block (1) here, which reads as version 1, and ignore it when they reply
+ * [0x0008]  include non-final votes, otherwise only final votes are wanted; nodes that predate the flag ignore it and answer with final votes only
+ * [0x0002]  reserved
  */
 class confirm_req final : public message
 {
@@ -69,19 +66,17 @@ public: // Logging
 };
 
 /*
- * Binary Format:
- * [message_header] Common message header
- * [variable] Vote body, see nano::vote
- * - Its hash count is determined by the header's count bits.
+ * A vote, flooded to peers or sent in answer to a confirm_req.
+ *
+ * Payload:
+ * [...]     vote body, see nano::vote, whose hash count and version the header holds
  *
  * Header extensions:
- * - [0xf000] Count (for V1 protocol)
- * - [0x0f00] Version of the vote, which decides the length of its body; a version this node cannot read is refused with the header
- *   - Older nodes write the block type `not_a_block = 0x1` here, which reads as version 1
- * - [0xf000 (high), 0x00f0 (low)] Count V2 masks (for V2 protocol)
- * - [0x0001] Confirm V2 flag
- * - [0x0002] Reserved for V3+ versioning
- * - [0x0004] Rebroadcasted flag
+ * [0xf000]  count of hashes in the vote, up to 15
+ * [0x0001]  v2 count: 0xf000 holds the high 4 bits of the count and 0x00f0 the low 4 bits, which reaches 255
+ * [0x0f00]  vote version, which decides the length of the body; a version this node cannot read is refused with the header; older nodes write the block type not_a_block (1) here, which reads as version 1
+ * [0x0004]  rebroadcasted: passed on by a peer, not sent by the node of the representative that signed the vote
+ * [0x0002]  reserved
  */
 class confirm_ack final : public message
 {

@@ -6,6 +6,14 @@
 
 namespace nano::messages
 {
+/*
+ * Legacy bootstrap request for an account's receivable blocks, which this node does not serve.
+ *
+ * Payload:
+ * [32]      account
+ * [16]      minimum amount, big endian; smaller receivables are left out
+ * [1]       what the answer lists, see bulk_pull_account_flags: 0 hash and amount of each receivable, 1 the source accounts, 2 hash, amount and source account of each receivable
+ */
 class bulk_pull_account final : public message
 {
 public:
