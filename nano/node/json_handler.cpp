@@ -217,12 +217,12 @@ std::shared_ptr<nano::wallet::wallet> nano::json_handler::wallet_impl ()
 	return nullptr;
 }
 
-bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::wallet> const & wallet_a)
+bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::wallet> const & wallet)
 {
 	bool result (false);
 	if (!ec)
 	{
-		if (wallet_a->is_locked ())
+		if (wallet->is_locked ())
 		{
 			ec = nano::error_common::wallet_locked;
 			result = true;
@@ -231,12 +231,12 @@ bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::walle
 	return result;
 }
 
-bool nano::json_handler::wallet_account_impl (std::shared_ptr<nano::wallet::wallet> const & wallet_a, nano::account const & account_a)
+bool nano::json_handler::wallet_account_impl (std::shared_ptr<nano::wallet::wallet> const & wallet, nano::account const & account)
 {
 	bool result (false);
 	if (!ec)
 	{
-		if (wallet_a->exists (account_a))
+		if (wallet->exists (account))
 		{
 			result = true;
 		}

@@ -85,10 +85,10 @@ public:
 	std::optional<nano::wallet::wallet_cipher> unlock (nano::store::transaction const &) const;
 
 	std::vector<nano::account> accounts (nano::store::transaction const &) const;
-	bool rekey (nano::store::write_transaction const &, std::string const & password);
+	bool rekey (nano::store::write_transaction const &, std::string const & new_password);
 	bool valid_password (nano::store::transaction const &) const;
 	bool valid_public_key (nano::public_key const &) const;
-	bool attempt_password (nano::store::transaction const &, std::string const & password);
+	bool attempt_password (nano::store::transaction const &, std::string const & candidate);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::store::transaction const &, std::string const & password) const;
 	// The same for a key already derived from the password and the wallet's salt
