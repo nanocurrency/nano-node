@@ -378,6 +378,7 @@ nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const 
 		}
 		case key_type::deterministic:
 		{
+			// A seed entry holds the index its key is derived at
 			auto seed_l = seed_decrypt (transaction, cipher);
 			auto index = static_cast<uint32_t> (value.key.number () & static_cast<uint32_t> (-1));
 			prv = nano::deterministic_key (seed_l, index);
@@ -385,11 +386,13 @@ nano::result<nano::raw_key> wallet_store::fetch (nano::store::transaction const 
 		}
 		case key_type::adhoc:
 		{
+			// An imported key is stored encrypted under the wallet key
 			prv = cipher.decrypt (value.key, pub.owords[0]);
 			break;
 		}
 		default:
 		{
+			// Key data of no known type
 			return nano::error (nano::error_common::bad_private_key);
 		}
 	}
@@ -417,7 +420,7 @@ bool wallet_store::exists (nano::store::transaction const & transaction, nano::a
 void wallet_store::serialize_json (nano::store::transaction const & transaction, std::string & json) const
 {
 	boost::property_tree::ptree tree;
-	// Iterate from account 0 to include the specials slots in the serialized output.
+	// Iterates from account 0, so that the special entries are exported too
 	for (iterator i{ backend.entries_begin (transaction, handle) }, n{ backend.entries_end (transaction, handle) }; i != n; ++i)
 	{
 		tree.put (i->first.to_string (), i->second.key.to_string ());
@@ -578,7 +581,9 @@ nano::uint256_union wallet_store::salt_get (nano::store::transaction const & tra
 
 std::optional<wallet_cipher> wallet_store::unlock (nano::store::transaction const & transaction) const
 {
+	// The live password decrypts the wallet key, a wrong one gives a wrong key
 	auto const wallet_key_l = wallet_key_decrypt (transaction);
+	// Only the right wallet key encrypts zero to the stored check value
 	nano::raw_key zero{};
 	zero.clear ();
 	nano::uint256_union check_l{};
@@ -714,6 +719,7 @@ bool wallet_store::attempt_password (nano::store::transaction const & transactio
 	}
 	if (!result)
 	{
+		// Only the current wallet format is supported
 		switch (version (transaction))
 		{
 			case version_4:
@@ -758,8 +764,10 @@ bool wallet_store::rekey (nano::store::write_transaction const & transaction, st
 	{
 		return true;
 	}
+	// The entries stay encrypted under the same wallet key, only its sealed copy changes
 	auto new_password_key = derive_key (transaction, new_password);
 	auto encrypted = cipher.value ().reseal (new_password_key, salt_get (transaction).owords[0]);
+	// The wallet stays unlocked, now with the new password
 	password.value_set (new_password_key);
 	wallet_key_mem.value_set (encrypted);
 	entry_put_raw (transaction, wallet_store::wallet_key_special, nano::wallet::wallet_value (encrypted, 0));
@@ -1163,11 +1171,13 @@ std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & se
 					auto info = wallets.ledger.any.account_get (ledger_txn, account);
 					if (info)
 					{
+						// The receive goes on the account's frontier and keeps its representative
 						block = std::make_shared<nano::state_block> (account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), send_hash, prv_result.value (), account, work);
 						details.epoch = std::max (info->epoch (), pending_info->epoch);
 					}
 					else
 					{
+						// The receive opens the account, with the representative given for new accounts
 						block = std::make_shared<nano::state_block> (account, 0, representative, pending_info->amount, reinterpret_cast<nano::link const &> (send_hash), prv_result.value (), account, work);
 						details.epoch = pending_info->epoch;
 					}
@@ -1187,7 +1197,7 @@ std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & se
 		}
 		else
 		{
-			// Ledger doesn't have this block anymore.
+			// Ledger doesn't have this block anymore
 			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block no longer exists or pruned", send_hash);
 		}
 	}
@@ -1235,6 +1245,7 @@ std::shared_ptr<nano::block> wallet::change_action (nano::account const & source
 				{
 					work = store.work_get (transaction, source).value_or (0);
 				}
+				// The change keeps the balance and only replaces the representative
 				block = std::make_shared<nano::state_block> (source, info->head, representative, info->balance, 0, prv_result.value (), source, work);
 				details.epoch = info->epoch ();
 			}
@@ -1273,6 +1284,7 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 		std::shared_ptr<nano::block> block;
 		nano::block_details details;
 		details.is_send = true;
+		// The send already made under the id is returned instead of a new one, unless the ledger has lost its block
 		if (id)
 		{
 			auto existing_value = wallets.backend.send_action_id_get (transaction, *id);
@@ -1326,8 +1338,8 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 						details.epoch = info->epoch ();
 						if (id && block != nullptr)
 						{
-							// `id` being set implies the caller passed a write transaction (see below).
-							// `if constexpr` keeps the put out of the read-txn instantiation of this lambda.
+							// `id` being set implies the caller passed a write transaction (see below)
+							// `if constexpr` keeps the put out of the read-txn instantiation of this lambda
 							if constexpr (std::is_same_v<std::decay_t<decltype (transaction)>, nano::store::write_transaction>)
 							{
 								if (!wallets.backend.send_action_id_put (transaction, *id, block->hash ()))
@@ -1552,6 +1564,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 		return;
 	}
 
+	// A later call for the account replaces the root it waits to generate for
 	wallets.delayed_work->operator[] (account) = root;
 
 	wallets.workers.post_delayed (wallets.config.wallets->work_precache_delay, [this_l = shared_from_this (), account, root] {
@@ -1561,6 +1574,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 		}
 		auto delayed_work = this_l->wallets.delayed_work.lock ();
 		auto existing (delayed_work->find (account));
+		// Generates only if the account still waits for this root
 		if (existing != delayed_work->end () && existing->second == root)
 		{
 			delayed_work->erase (existing);
@@ -2045,6 +2059,7 @@ void wallet::work_cache_blocking (nano::account const & account, nano::root cons
 		{
 			auto transaction_l (wallets.tx_begin_write ());
 
+			// The wallet may have been destroyed while the work was generated
 			if (closed)
 			{
 				return;
@@ -2400,6 +2415,7 @@ void wallets::queue_wallet_action (nano::uint128_t const & priority, std::shared
 			return;
 		}
 	}
+	// A stopped node or a destroyed wallet cancels the action instead, outside the lock
 	if (cancel)
 	{
 		cancel ();
