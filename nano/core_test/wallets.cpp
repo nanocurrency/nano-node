@@ -525,7 +525,7 @@ TEST (wallets, rep_keys_cache_lock_clears)
 	}
 
 	// Lock the wallet
-	system.wallet (0)->rekey ("pass");
+	ASSERT_TRUE (system.wallet (0)->rekey ("pass"));
 	system.wallet (0)->lock ();
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
 
@@ -550,7 +550,7 @@ TEST (wallets, rep_keys_cache_unlock_repopulates)
 	node.wallets.refresh_reps ();
 
 	// Lock the wallet
-	system.wallet (0)->rekey ("pass");
+	ASSERT_TRUE (system.wallet (0)->rekey ("pass"));
 	system.wallet (0)->lock ();
 
 	// Pre-condition: cache is empty
@@ -564,7 +564,7 @@ TEST (wallets, rep_keys_cache_unlock_repopulates)
 	}
 
 	// Unlock the wallet
-	ASSERT_FALSE (system.wallet (0)->enter_password ("pass"));
+	ASSERT_TRUE (system.wallet (0)->enter_password ("pass"));
 	ASSERT_FALSE (system.wallet (0)->is_locked ());
 
 	// Cache should be repopulated
@@ -601,7 +601,7 @@ TEST (wallets, rep_keys_cache_rekey_preserves)
 	ASSERT_EQ (nano::dev::genesis_key.pub, pub_before);
 
 	// Rekey
-	ASSERT_FALSE (system.wallet (0)->rekey ("newpass"));
+	ASSERT_TRUE (system.wallet (0)->rekey ("newpass"));
 	ASSERT_FALSE (system.wallet (0)->is_locked ());
 
 	// Capture key pair after rekey — should be identical
@@ -837,7 +837,7 @@ TEST (wallets, rep_keys_cache_multiple_wallets_partial_lock)
 	}
 
 	// Lock wallet2 only
-	wallet2->rekey ("pass");
+	ASSERT_TRUE (wallet2->rekey ("pass"));
 	wallet2->lock ();
 
 	// Only wallet1's rep should remain
@@ -1023,7 +1023,7 @@ TEST (wallets, rep_keys_cache_watch_only_representative)
 
 	// Genesis holds the entire supply, so it qualifies as a representative by weight. Add it as a
 	// watch-only account (no private key), exactly as wallet_add_watch does.
-	ASSERT_FALSE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
+	ASSERT_TRUE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 
 	// Must not abort even though a representative-weight account has no fetchable private key.
 	node.wallets.refresh_reps ();
@@ -1060,7 +1060,7 @@ TEST (wallets, rep_keys_cache_failed_password_attempt)
 	}
 
 	// A wrong password locks the wallet as a side effect
-	ASSERT_TRUE (system.wallet (0)->enter_password ("wrong"));
+	ASSERT_EQ (nano::error_wallet::invalid_password, system.wallet (0)->enter_password ("wrong").error ());
 	ASSERT_TRUE (system.wallet (0)->is_locked ());
 
 	// The locked wallet must no longer serve its rep key from the cache
@@ -1173,7 +1173,7 @@ TEST (configured_wallet, locked_wallet)
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	auto wallet = system.wallet (0);
-	wallet->rekey ("password");
+	ASSERT_TRUE (wallet->rekey ("password"));
 	wallet->lock ();
 	ASSERT_TRUE (wallet->is_locked ());
 	auto path = nano::unique_path ();
@@ -1182,7 +1182,7 @@ TEST (configured_wallet, locked_wallet)
 	nano::wallet_config config;
 	auto opened = open_wallet_from_config_file (node, path, config);
 	ASSERT_FALSE (opened);
-	ASSERT_EQ (opened.error (), nano::error_common::wallet_locked);
+	ASSERT_EQ (opened.error (), nano::error_wallet::wallet_locked);
 	ASSERT_FALSE (std::filesystem::exists (nano::get_qtwallet_toml_config_path (path)));
 }
 
@@ -1499,7 +1499,7 @@ TEST (wallets, representative_in_multiple_wallets)
 	};
 
 	// A watched copy in the primary wallet leaves the key of the secondary wallet usable
-	ASSERT_FALSE (primary->insert_watch (rep.pub));
+	ASSERT_TRUE (primary->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (0, signer_count ());
 	ASSERT_TRUE (secondary->insert_adhoc (rep.prv, false));
@@ -1512,13 +1512,13 @@ TEST (wallets, representative_in_multiple_wallets)
 	EXPECT_EQ (1, signer_count ());
 
 	// Signing continues while either wallet is unlocked
-	ASSERT_FALSE (primary->rekey ("primary"));
-	ASSERT_FALSE (secondary->rekey ("secondary"));
+	ASSERT_TRUE (primary->rekey ("primary"));
+	ASSERT_TRUE (secondary->rekey ("secondary"));
 	primary->lock ();
 	EXPECT_EQ (1, signer_count ());
 	secondary->lock ();
 	EXPECT_EQ (0, signer_count ());
-	ASSERT_FALSE (primary->enter_password ("primary"));
+	ASSERT_TRUE (primary->enter_password ("primary"));
 	EXPECT_EQ (1, signer_count ());
 }
 
@@ -1548,7 +1548,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	};
 
 	// The first wallet watches the representative and the second holds its key
-	ASSERT_FALSE (first->insert_watch (rep.pub));
+	ASSERT_TRUE (first->insert_watch (rep.pub));
 	ASSERT_TRUE (second->insert_adhoc (rep.prv, false));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
@@ -1558,7 +1558,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	ASSERT_TRUE (first->remove_account (rep.pub));
 	ASSERT_TRUE (second->remove_account (rep.pub));
 	ASSERT_TRUE (first->insert_adhoc (rep.prv, false));
-	ASSERT_FALSE (second->insert_watch (rep.pub));
+	ASSERT_TRUE (second->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
 	EXPECT_EQ (1, signer_count ());
@@ -1599,9 +1599,9 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_TRUE (wallet->search_receivable ());
 
 	// Reads that return an error code name the reason
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->get_seed ().error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->fetch_prv (key.pub).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->get_work (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_seed ().error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->fetch_prv (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
 
 	// Exports produce nothing
 	std::string json;
@@ -1643,28 +1643,28 @@ TEST (wallets, destroyed_wallet_writes)
 
 	// Adding accounts reports the wallet as gone
 	nano::keypair added;
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }));
-	EXPECT_TRUE (wallet->insert_watch (added.pub));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch (added.pub).error ());
 	nano::raw_key seed;
 	seed = 1;
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->change_seed (seed).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_seed (seed).error ());
 
 	// Password changes and an import fail
-	EXPECT_TRUE (wallet->enter_password (""));
-	EXPECT_TRUE (wallet->rekey ("password"));
-	EXPECT_TRUE (wallet->import (json, ""));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->enter_password ("").error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->rekey ("password").error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->import (json, "").error ());
 
 	// A move fails whichever side is gone and leaves the other wallet's account in place
-	EXPECT_EQ (nano::error_common::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }));
-	EXPECT_EQ (nano::error_common::wallet_not_found, other->move_accounts (*wallet, { key.pub }));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->move_accounts (*other, { other_key.pub }).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, other->move_accounts (*wallet, { key.pub }).error ());
 	EXPECT_TRUE (other->exists (other_key.pub));
 
 	// Removing the account it held and caching work for it report the wallet as gone
-	EXPECT_EQ (nano::wallet::wallet_error::wallet_not_found, wallet->remove_account (key.pub).error ());
-	EXPECT_EQ (nano::wallet::wallet_error::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->remove_account (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
 
 	// Calls without a result return, the initial password one after a lock so that it has a password to attempt
 	wallet->set_representative (added.pub);
@@ -1757,7 +1757,7 @@ TEST (wallets, destroyed_wallet_running_send)
 		// The send found the wallet gone and made no block
 		ASSERT_TIMELY (5s, sent.is_set ());
 		auto const [result] = sent.get ();
-		EXPECT_EQ (nano::error_common::wallet_not_found, result.error);
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, result.error);
 		EXPECT_TRUE (result.hash.is_zero ());
 		EXPECT_EQ (nullptr, result.block);
 		wallets.stop ();
@@ -1931,7 +1931,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	ASSERT_EQ (nullptr, wallets2.open (id));
 	EXPECT_TRUE (held->is_locked ());
 	EXPECT_TRUE (held->accounts ().empty ());
-	EXPECT_EQ (nano::error_common::wallet_not_found, held->deterministic_insert (/* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->deterministic_insert (/* generate work */ false).error ());
 }
 
 /*
@@ -1996,7 +1996,7 @@ TEST (wallets, destroy_concurrent_operations)
 				}
 				else
 				{
-					EXPECT_EQ (nano::error_common::wallet_not_found, inserted.error ());
+					EXPECT_EQ (nano::error_wallet::wallet_not_found, inserted.error ());
 					++writes_gone;
 				}
 			}

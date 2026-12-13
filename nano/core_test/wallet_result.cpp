@@ -6,20 +6,24 @@
 #include <system_error>
 
 /*
- * A successful result reports no error and a failed one the reason it was given, so that the reason can be read
- * without first asking whether there is one
+ * A successful result reports no error and a failed one the reason it was given, both as an error code, so that
+ * the error can be passed on without first asking whether there is one
  */
 TEST (wallet_result, error)
 {
 	// A successful operation without a value
 	nano::wallet::wallet_result<void> const succeeded{};
 	ASSERT_TRUE (succeeded);
-	ASSERT_EQ (nano::wallet::wallet_error::none, succeeded.error ());
+	std::error_code const no_error = succeeded.error ();
+	ASSERT_FALSE (no_error);
+	ASSERT_EQ (std::error_code{}, no_error);
 
 	// A failed one keeps its reason
-	nano::wallet::wallet_result<void> const failed{ nano::wallet::wallet_error::account_watch_only };
+	nano::wallet::wallet_result<void> const failed{ nano::error_wallet::account_watch_only };
 	ASSERT_FALSE (failed);
-	ASSERT_EQ (nano::wallet::wallet_error::account_watch_only, failed.error ());
+	ASSERT_EQ (nano::error_wallet::account_watch_only, failed.error ());
+	std::error_code const reason = failed.error ();
+	ASSERT_EQ (nano::error_wallet::account_watch_only, reason);
 }
 
 /*
@@ -35,7 +39,7 @@ TEST (wallet_result, value)
 	ASSERT_NO_THROW (succeeded.value ());
 
 	// A failed one throws its reason as an error code
-	nano::wallet::wallet_result<int> const failed{ nano::wallet::wallet_error::account_not_found };
+	nano::wallet::wallet_result<int> const failed{ nano::error_wallet::account_not_found };
 	try
 	{
 		failed.value ();
@@ -43,17 +47,23 @@ TEST (wallet_result, value)
 	}
 	catch (std::system_error const & error)
 	{
-		ASSERT_EQ (nano::error_common::account_not_found_wallet, error.code ());
+		ASSERT_EQ (nano::error_wallet::account_not_found, error.code ());
 	}
 }
 
 /*
- * Each reason a wallet operation fails for maps to the error code that reports it, and no error maps to none
+ * Each wallet error reads as the text that RPC and the CLI report it with
  */
-TEST (wallet_result, to_error_code)
+TEST (wallet_result, error_message)
 {
-	ASSERT_FALSE (nano::wallet::to_error_code (nano::wallet::wallet_error::none));
-	ASSERT_EQ (nano::error_common::wallet_not_found, nano::wallet::to_error_code (nano::wallet::wallet_error::wallet_not_found));
-	ASSERT_EQ (nano::error_common::account_not_found_wallet, nano::wallet::to_error_code (nano::wallet::wallet_error::account_not_found));
-	ASSERT_EQ (nano::error_common::account_watch_only, nano::wallet::to_error_code (nano::wallet::wallet_error::account_watch_only));
+	ASSERT_EQ ("Account not found in wallet", make_error_code (nano::error_wallet::account_not_found).message ());
+	ASSERT_EQ ("Account is watch-only", make_error_code (nano::error_wallet::account_watch_only).message ());
+	ASSERT_EQ ("Bad private key", make_error_code (nano::error_wallet::bad_private_key).message ());
+	ASSERT_EQ ("Bad public key", make_error_code (nano::error_wallet::bad_public_key).message ());
+	ASSERT_EQ ("Invalid password", make_error_code (nano::error_wallet::invalid_password).message ());
+	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
+	ASSERT_EQ ("Failed to import wallet", make_error_code (nano::error_wallet::wallet_import_failed).message ());
+	ASSERT_EQ ("Failed to create wallet. Increase lmdb_max_dbs in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
+	ASSERT_EQ ("Wallet is locked", make_error_code (nano::error_wallet::wallet_locked).message ());
+	ASSERT_EQ ("Wallet not found", make_error_code (nano::error_wallet::wallet_not_found).message ());
 }
