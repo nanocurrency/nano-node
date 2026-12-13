@@ -434,6 +434,8 @@ auto nano::active_elections::block_cemented (std::shared_ptr<nano::block> const 
 	{
 		status = source_election->get_status ();
 		debug_assert (status.winner->hash () == block->hash ());
+		// The election's own copy of the winner may lack the sideband, report the cemented one from the ledger
+		status.winner = block;
 		votes = source_election->votes_with_weight ();
 		type = nano::confirmation_type::active_confirmed_quorum;
 	}

@@ -6,6 +6,8 @@
 #include <nano/lib/work_version.hpp>
 #include <nano/messages/messages.hpp>
 #include <nano/node/active_elections.hpp>
+#include <nano/node/election.hpp>
+#include <nano/node/fork_cache.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
@@ -14,10 +16,13 @@
 #include <nano/node/scheduler/priority.hpp>
 #include <nano/node/telemetry.hpp>
 #include <nano/node/transport/fake.hpp>
+#include <nano/node/transport/inproc.hpp>
+#include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_router.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/node/websocket.hpp>
 #include <nano/secure/election_status.hpp>
+#include <nano/test_common/common.hpp>
 #include <nano/test_common/network.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/telemetry.hpp>
@@ -1602,4 +1607,138 @@ TEST (websocket, close_without_timeout)
 
 	// Well past the idle timeout, the session still waits for the client
 	ASSERT_NEVER (3s, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation) == 0);
+}
+
+/*
+ * An election can confirm with a copy of its block taken from the fork cache as its winner, and that copy has no sideband
+ * A subscriber still gets the send subtype, the linked account and the sideband of the block as the ledger holds it
+ */
+TEST (websocket, confirmation_fork_cache_send)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	auto & node = *system.add_node (config);
+
+	// The client asks for the block with its linked account, and for the sideband
+	// Its wait for the confirmation covers the election setup below, so it stretches with the test deadlines
+	auto const deadline = std::chrono::duration_cast<std::chrono::seconds> (20s * nano::test::deadline_scaling_factor ());
+	std::atomic<bool> subscribed{ false };
+	auto task = ([&subscribed, &node, deadline] () {
+		fake_websocket_client client (node.websocket.server->listening_port ());
+		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true", "include_sideband_info": "true"}})json");
+		client.await_ack ();
+		subscribed = true;
+		return client.get_response (deadline);
+	});
+	auto future = std::async (std::launch::async, task);
+	ASSERT_TIMELY (5s, subscribed);
+
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send = builder.state ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.balance (nano::dev::constants.genesis_amount - 1)
+				.link (key.pub)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (nano::dev::genesis->hash ()))
+				.build ();
+
+	// A copy without sideband waits in the fork cache, as a block first seen as a fork would
+	node.fork_cache.put (send->clone ());
+
+	// The block enters the ledger, and its election swaps the ledger copy for the cached one
+	node.process_active (send);
+	std::shared_ptr<nano::election> election;
+	ASSERT_TIMELY (5s, (election = node.active.election (send->qualified_root ())) != nullptr);
+	ASSERT_TIMELY (5s, !election->winner ()->has_sideband ());
+
+	// A final vote from genesis confirms the election with the cached copy as its winner
+	node.vote_processor.vote (nano::test::make_final_vote (nano::dev::genesis_key, { send }), std::make_shared<nano::transport::inproc::channel> (node, node));
+	ASSERT_TIMELY_EQ (10s, future.wait_for (0s), std::future_status::ready);
+
+	// The message describes the block as the ledger holds it
+	auto response = future.get ();
+	ASSERT_TRUE (response);
+	boost::property_tree::ptree event;
+	std::stringstream stream;
+	stream << response.value ();
+	boost::property_tree::read_json (stream, event);
+	ASSERT_EQ ("confirmation", event.get<std::string> ("topic"));
+	auto & message = event.get_child ("message");
+	ASSERT_EQ (send->hash ().to_string (), message.get<std::string> ("hash"));
+	ASSERT_EQ ("send", message.get<std::string> ("block.subtype"));
+	ASSERT_EQ (key.pub.to_account (), message.get<std::string> ("block.linked_account"));
+	ASSERT_EQ ("2", message.get<std::string> ("sideband.height"));
+	ASSERT_NE ("0", message.get<std::string> ("sideband.local_timestamp"));
+}
+
+/*
+ * The same route for a block that is not a send, whose subtype is read from the winner rather than given with the confirmation
+ * A change confirmed with the cached copy as its winner still reaches the subscriber with its subtype, linked account and sideband
+ */
+TEST (websocket, confirmation_fork_cache_change)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	auto & node = *system.add_node (config);
+
+	// The client asks for the block with its linked account, and for the sideband
+	// Its wait for the confirmation covers the election setup below, so it stretches with the test deadlines
+	auto const deadline = std::chrono::duration_cast<std::chrono::seconds> (20s * nano::test::deadline_scaling_factor ());
+	std::atomic<bool> subscribed{ false };
+	auto task = ([&subscribed, &node, deadline] () {
+		fake_websocket_client client (node.websocket.server->listening_port ());
+		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true", "include_sideband_info": "true"}})json");
+		client.await_ack ();
+		subscribed = true;
+		return client.get_response (deadline);
+	});
+	auto future = std::async (std::launch::async, task);
+	ASSERT_TIMELY (5s, subscribed);
+
+	// Genesis stays its own representative, so the change leaves the weight of its vote intact
+	nano::block_builder builder;
+	auto change = builder.state ()
+				  .account (nano::dev::genesis_key.pub)
+				  .previous (nano::dev::genesis->hash ())
+				  .representative (nano::dev::genesis_key.pub)
+				  .balance (nano::dev::constants.genesis_amount)
+				  .link (0)
+				  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				  .work (*system.work.generate (nano::dev::genesis->hash ()))
+				  .build ();
+
+	// A copy without sideband waits in the fork cache, as a block first seen as a fork would
+	node.fork_cache.put (change->clone ());
+
+	// The block enters the ledger, and its election swaps the ledger copy for the cached one
+	node.process_active (change);
+	std::shared_ptr<nano::election> election;
+	ASSERT_TIMELY (5s, (election = node.active.election (change->qualified_root ())) != nullptr);
+	ASSERT_TIMELY (5s, !election->winner ()->has_sideband ());
+
+	// A final vote from genesis confirms the election with the cached copy as its winner
+	node.vote_processor.vote (nano::test::make_final_vote (nano::dev::genesis_key, { change }), std::make_shared<nano::transport::inproc::channel> (node, node));
+	ASSERT_TIMELY_EQ (10s, future.wait_for (0s), std::future_status::ready);
+
+	// The message describes the block as the ledger holds it, a change has no linked account
+	auto response = future.get ();
+	ASSERT_TRUE (response);
+	boost::property_tree::ptree event;
+	std::stringstream stream;
+	stream << response.value ();
+	boost::property_tree::read_json (stream, event);
+	ASSERT_EQ ("confirmation", event.get<std::string> ("topic"));
+	auto & message = event.get_child ("message");
+	ASSERT_EQ (change->hash ().to_string (), message.get<std::string> ("hash"));
+	ASSERT_EQ ("change", message.get<std::string> ("block.subtype"));
+	ASSERT_EQ ("0", message.get<std::string> ("block.linked_account"));
+	ASSERT_EQ ("2", message.get<std::string> ("sideband.height"));
+	ASSERT_NE ("0", message.get<std::string> ("sideband.local_timestamp"));
 }

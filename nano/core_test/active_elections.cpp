@@ -10,6 +10,7 @@
 #include <nano/node/election.hpp>
 #include <nano/node/fork_cache.hpp>
 #include <nano/node/network.hpp>
+#include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
 #include <nano/node/repcrawler.hpp>
@@ -2160,4 +2161,56 @@ TEST (active_elections, forced_block_joins_existing_election)
 	ASSERT_EQ (election, node.active.election (send->qualified_root ()));
 	ASSERT_EQ (1, node.active.size ());
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::active_elections, nano::stat::detail::fork));
+}
+
+/*
+ * An election can confirm with a copy of its block taken from the fork cache as its winner, and that copy has no sideband
+ * The block_confirmed observers get the election's status with the ledger copy as its winner, so they can read the sideband
+ */
+TEST (active_elections, block_confirmed_ledger_winner)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// Keeps every confirmation the observers are given
+	nano::test::shared_locked<std::deque<nano::block_confirmation_info>> confirmations;
+	node.observers.block_confirmed.add ([confirmations] (nano::block_confirmation_info const & confirmation) {
+		confirmations->push_back (confirmation);
+	});
+
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send = builder.state ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.balance (nano::dev::constants.genesis_amount - 1)
+				.link (key.pub)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (nano::dev::genesis->hash ()))
+				.build ();
+
+	// A copy without sideband waits in the fork cache, as a block first seen as a fork would
+	node.fork_cache.put (send->clone ());
+
+	// The block enters the ledger, and its election swaps the ledger copy for the cached one
+	node.process_active (send);
+	std::shared_ptr<nano::election> election;
+	ASSERT_TIMELY (5s, (election = node.active.election (send->qualified_root ())) != nullptr);
+	ASSERT_TIMELY (5s, !election->winner ()->has_sideband ());
+
+	// A final vote from genesis confirms the election with the cached copy as its winner
+	node.vote_processor.vote (nano::test::make_final_vote (nano::dev::genesis_key, { send }), std::make_shared<nano::transport::inproc::channel> (node, node));
+	ASSERT_TIMELY_EQ (5s, 1, confirmations->size ());
+
+	// The confirmation by quorum keeps the election's tally of the one voter
+	auto const confirmation = confirmations->front ();
+	ASSERT_EQ (nano::confirmation_type::active_confirmed_quorum, confirmation.type);
+	ASSERT_EQ (1, confirmation.status.voter_count);
+	ASSERT_EQ (1, confirmation.votes.size ());
+
+	// Its winner is the ledger copy, with the sideband the ledger gave the block
+	ASSERT_EQ (send->hash (), confirmation.status.winner->hash ());
+	ASSERT_TRUE (confirmation.status.winner->has_sideband ());
+	ASSERT_EQ (2, confirmation.status.winner->sideband ().height);
 }

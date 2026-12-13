@@ -1,9 +1,17 @@
+#include <nano/lib/blockbuilders.hpp>
+#include <nano/lib/blocks.hpp>
 #include <nano/lib/ipc_client.hpp>
 #include <nano/lib/tomlconfig.hpp>
+#include <nano/node/active_elections.hpp>
+#include <nano/node/election.hpp>
+#include <nano/node/fork_cache.hpp>
 #include <nano/node/ipc/ipc_access_config.hpp>
+#include <nano/node/ipc/ipc_broker.hpp>
 #include <nano/node/ipc/ipc_config.hpp>
 #include <nano/node/ipc/ipc_server.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/transport/inproc.hpp>
+#include <nano/node/vote_processor.hpp>
 #include <nano/rpc/rpc_server.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -18,6 +26,41 @@
 #include <vector>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+// Stands in for an IPC session subscribed to confirmations, keeping the events the broker sends it in the binary encoding
+class confirmation_subscriber final : public nano::ipc::subscriber
+{
+public:
+	void async_send_message (uint8_t const * data, std::size_t /* length */, std::function<void (nano::error const &)> completion) override
+	{
+		events.lock ()->push_back (nanoapi::UnPackEnvelope (data));
+		completion (nano::error{});
+	}
+
+	uint64_t get_id () const override
+	{
+		return 1;
+	}
+
+	std::string get_service_name () const override
+	{
+		return {};
+	}
+
+	void set_service_name (std::string const &) override
+	{
+	}
+
+	nano::ipc::payload_encoding get_active_encoding () const override
+	{
+		return nano::ipc::payload_encoding::flatbuffers;
+	}
+
+	nano::locked<std::deque<std::unique_ptr<nanoapi::EnvelopeT>>> events;
+};
+}
 
 TEST (ipc, asynchronous)
 {
@@ -206,4 +249,60 @@ TEST (ipc, invalid_endpoint)
 		call_completed = true;
 	});
 	ASSERT_TIMELY (5s, call_completed);
+}
+
+/*
+ * An election can confirm with a copy of its block taken from the fork cache as its winner, and that copy has no sideband
+ * A confirmation subscriber of the broker still gets the event, with the account and the subtype the broker reads from the winner
+ */
+TEST (ipc, confirmation_fork_cache_change)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// The broker serves a subscriber that takes every confirmation, with the block included
+	auto broker = std::make_shared<nano::ipc::broker> (node);
+	broker->start ();
+	auto subscriber = std::make_shared<confirmation_subscriber> ();
+	broker->subscribe (subscriber, std::make_shared<nanoapi::TopicConfirmationT> ());
+	ASSERT_EQ (1, broker->confirmation_subscriber_count ());
+
+	// Genesis stays its own representative, so the change leaves the weight of its vote intact
+	nano::block_builder builder;
+	auto change = builder.state ()
+				  .account (nano::dev::genesis_key.pub)
+				  .previous (nano::dev::genesis->hash ())
+				  .representative (nano::dev::genesis_key.pub)
+				  .balance (nano::dev::constants.genesis_amount)
+				  .link (0)
+				  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				  .work (*system.work.generate (nano::dev::genesis->hash ()))
+				  .build ();
+
+	// A copy without sideband waits in the fork cache, as a block first seen as a fork would
+	node.fork_cache.put (change->clone ());
+
+	// The block enters the ledger, and its election swaps the ledger copy for the cached one
+	node.process_active (change);
+	std::shared_ptr<nano::election> election;
+	ASSERT_TIMELY (5s, (election = node.active.election (change->qualified_root ())) != nullptr);
+	ASSERT_TIMELY (5s, !election->winner ()->has_sideband ());
+
+	// A final vote from genesis confirms the election with the cached copy as its winner
+	node.vote_processor.vote (nano::test::make_final_vote (nano::dev::genesis_key, { change }), std::make_shared<nano::transport::inproc::channel> (node, node));
+	ASSERT_TIMELY_EQ (5s, 1, subscriber->events.lock ()->size ());
+
+	// The event is a confirmation by quorum of the genesis account
+	auto events = subscriber->events.lock ();
+	auto const * event = events->front ()->message.AsEventConfirmation ();
+	ASSERT_NE (nullptr, event);
+	ASSERT_EQ (nanoapi::TopicConfirmationType::TopicConfirmationType_active_quorum, event->confirmation_type);
+	ASSERT_EQ (nano::dev::genesis_key.pub.to_account (), event->account);
+
+	// Its block is the change, with the account and the subtype of the block as the ledger holds it
+	auto const * block = event->block.AsBlockState ();
+	ASSERT_NE (nullptr, block);
+	ASSERT_EQ (change->hash ().to_string (), block->hash);
+	ASSERT_EQ (nano::dev::genesis_key.pub.to_account (), block->account);
+	ASSERT_EQ (nanoapi::BlockSubType::BlockSubType_change, block->subtype);
 }
