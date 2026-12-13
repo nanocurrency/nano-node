@@ -1531,13 +1531,12 @@ auto wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::
 	return {};
 }
 
-bool wallet::change_sync (nano::account const & source, nano::account const & representative)
+auto wallet::change_sync (nano::account const & source, nano::account const & representative) -> result<std::shared_ptr<nano::block>>
 {
-	std::promise<bool> result;
-	std::future<bool> future = result.get_future ();
-	change_async (
-	source, representative, [&result] (auto const & changed) {
-		result.set_value (!changed);
+	std::promise<result<std::shared_ptr<nano::block>>> promise;
+	auto future = promise.get_future ();
+	change_async (source, representative, [&promise] (auto const & changed) {
+		promise.set_value (changed);
 	});
 	return future.get ();
 }
@@ -1552,13 +1551,12 @@ void wallet::change_async (nano::account const & source, nano::account const & r
 	});
 }
 
-bool wallet::receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount)
+auto wallet::receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount) -> result<std::shared_ptr<nano::block>>
 {
-	std::promise<bool> result;
-	std::future<bool> future = result.get_future ();
-	receive_async (
-	block->hash (), representative, amount, block->destination (), [&result] (auto const & received) {
-		result.set_value (!received);
+	std::promise<result<std::shared_ptr<nano::block>>> promise;
+	auto future = promise.get_future ();
+	receive_async (block->hash (), representative, amount, block->destination (), [&promise] (auto const & received) {
+		promise.set_value (received);
 	});
 	return future.get ();
 }
@@ -1573,12 +1571,20 @@ void wallet::receive_async (nano::block_hash const & hash, nano::account const &
 	});
 }
 
-nano::block_hash wallet::send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount)
+auto wallet::send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount) -> result<std::shared_ptr<nano::block>>
 {
-	std::promise<nano::block_hash> result;
-	std::future<nano::block_hash> future = result.get_future ();
-	send_async (source, destination, amount, [&result] (auto const & sent) {
-		result.set_value (sent ? sent.value ().hash : nano::block_hash{ 0 });
+	std::promise<result<std::shared_ptr<nano::block>>> promise;
+	auto future = promise.get_future ();
+	send_async (source, destination, amount, [&promise] (auto const & sent) {
+		// A send without an id always comes with its block
+		if (sent)
+		{
+			promise.set_value (sent.value ().block);
+		}
+		else
+		{
+			promise.set_value (sent.error ());
+		}
 	});
 	return future.get ();
 }

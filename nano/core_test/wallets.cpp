@@ -2224,3 +2224,36 @@ TEST (wallets, summary_voting_disabled)
 	ASSERT_EQ (1, summary.accounts);
 	ASSERT_FALSE (summary.representatives.has_value ());
 }
+
+/*
+ * A synchronous send, change or receive that never runs returns the cancellation instead of waiting
+ * The wallets are stopped here, so each request completes inside its own call and none of them changes the account
+ */
+TEST (wallets, cancel_sync_actions_after_stop)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop ();
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & source = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+
+	// A send to itself leaves a receivable for the receive
+	auto amount = node.config.receive_minimum.number ();
+	auto send = wallet->send_action (source.pub, source.pub, amount, 0, false).value ();
+	ASSERT_NE (nullptr, send);
+	wallets.stop ();
+
+	// Each call returns the cancellation
+	auto const sent = wallet->send_sync (source.pub, source.pub, 1);
+	ASSERT_FALSE (sent);
+	EXPECT_EQ (nano::error_wallet::action_cancelled, sent.error ());
+	auto const changed = wallet->change_sync (source.pub, source.pub);
+	ASSERT_FALSE (changed);
+	EXPECT_EQ (nano::error_wallet::action_cancelled, changed.error ());
+	auto const received = wallet->receive_sync (send, source.pub, amount);
+	ASSERT_FALSE (received);
+	EXPECT_EQ (nano::error_wallet::action_cancelled, received.error ());
+	EXPECT_EQ (send->hash (), node.latest (source.pub));
+}

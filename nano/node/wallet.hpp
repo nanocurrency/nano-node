@@ -350,13 +350,16 @@ public:
 	[[nodiscard]] result<void> action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
 
 	// Sync/async block operations
-	bool change_sync (nano::account const & source, nano::account const & representative);
+	// Queues change_action and waits for what it returns, or for action_cancelled when it never ran
+	auto change_sync (nano::account const & source, nano::account const & representative) -> result<std::shared_ptr<nano::block>>;
 	// Queues change_action and calls action with what it returned, or with action_cancelled when it never ran
 	void change_async (nano::account const & source, nano::account const & representative, block_callback const & action, uint64_t work = 0, bool generate_work = true);
-	bool receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount);
+	// Queues receive_action for a send block and its destination, and waits for what it returns, or for action_cancelled when it never ran
+	auto receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount) -> result<std::shared_ptr<nano::block>>;
 	// Queues receive_action and calls action with what it returned, or with action_cancelled when it never ran
 	void receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, block_callback const & action, uint64_t work = 0, bool generate_work = true);
-	nano::block_hash send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount);
+	// Queues send_action and waits for what it returns, or for action_cancelled when it never ran
+	auto send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount) -> result<std::shared_ptr<nano::block>>;
 	// Queues a send and calls action with what it made, or with action_cancelled when it never ran. A send already made under the id is returned instead of a new one
 	void send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, send_callback const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
 

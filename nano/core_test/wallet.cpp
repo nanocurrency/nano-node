@@ -1480,7 +1480,7 @@ TEST (wallet, receive_weight_change)
 
 /*
  * A watch-only account has no key to sign with
- * Sends and representative changes from it report a failure and leave the account unchanged
+ * Sends and representative changes from it report the account as watch-only and leave it unchanged
  */
 TEST (wallet, watch_only_cannot_sign)
 {
@@ -1492,9 +1492,13 @@ TEST (wallet, watch_only_cannot_sign)
 	ASSERT_TRUE (wallet->insert_watch (source));
 	EXPECT_EQ (nano::wallet::key_type::watch, wallet->key_type (source));
 
-	// Both actions fail and the account keeps its head
-	EXPECT_TRUE (wallet->send_sync (source, nano::account{}, 1).is_zero ());
-	EXPECT_TRUE (wallet->change_sync (source, nano::account{}));
+	// Both actions are refused and the account keeps its head
+	auto const sent = wallet->send_sync (source, nano::account{}, 1);
+	ASSERT_FALSE (sent);
+	EXPECT_EQ (nano::error_wallet::account_watch_only, sent.error ());
+	auto const changed = wallet->change_sync (source, nano::account{});
+	ASSERT_FALSE (changed);
+	EXPECT_EQ (nano::error_wallet::account_watch_only, changed.error ());
 	EXPECT_EQ (nano::dev::genesis->hash (), system.nodes[0]->latest (source));
 }
 
@@ -1522,7 +1526,7 @@ TEST (wallet, synchronous_actions_use_cached_work)
 	// The receive carries the work cached for it
 	auto receive_work = system.work.generate (send->hash ()).value ();
 	ASSERT_TRUE (wallet->set_work (genesis.pub, receive_work));
-	EXPECT_FALSE (wallet->receive_sync (send, genesis.pub, 1));
+	EXPECT_TRUE (wallet->receive_sync (send, genesis.pub, 1));
 	EXPECT_EQ (receive_work, node.block (node.latest (genesis.pub))->block_work ());
 	EXPECT_EQ (nano::dev::constants.genesis_amount, node.balance (genesis.pub));
 
@@ -1530,7 +1534,7 @@ TEST (wallet, synchronous_actions_use_cached_work)
 	nano::keypair representative;
 	auto change_work = system.work.generate (node.latest (genesis.pub)).value ();
 	ASSERT_TRUE (wallet->set_work (genesis.pub, change_work));
-	EXPECT_FALSE (wallet->change_sync (genesis.pub, representative.pub));
+	EXPECT_TRUE (wallet->change_sync (genesis.pub, representative.pub));
 	auto change = node.block (node.latest (genesis.pub));
 	EXPECT_EQ (change_work, change->block_work ());
 	EXPECT_EQ (representative.pub, change->representative_field ());
@@ -2877,4 +2881,41 @@ TEST (wallet, send_async_id_retry)
 	ASSERT_TRUE (repeated);
 	ASSERT_EQ (retried.value ().hash, repeated.value ().hash);
 	ASSERT_EQ (retried.value ().hash, node.latest (genesis.pub));
+}
+
+/*
+ * The synchronous block actions return the block the wallet made, which is the account's head after each of them
+ */
+TEST (wallet, sync_actions_return_block)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.enable_voting = false; // Leaves the send unconfirmed, so that only the test receives it
+	auto & node = *system.add_node (config);
+	auto wallet = system.wallet (0);
+	auto const & genesis = nano::dev::genesis_key;
+	auto const amount = node.config.receive_minimum.number ();
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv));
+
+	// A send to itself
+	auto const sent = wallet->send_sync (genesis.pub, genesis.pub, amount);
+	ASSERT_TRUE (sent);
+	ASSERT_NE (nullptr, sent.value ());
+	EXPECT_EQ (nano::dev::constants.genesis_amount - amount, node.balance (genesis.pub));
+	EXPECT_EQ (sent.value ()->hash (), node.latest (genesis.pub));
+
+	// The receive of that send
+	auto const received = wallet->receive_sync (sent.value (), genesis.pub, amount);
+	ASSERT_TRUE (received);
+	ASSERT_NE (nullptr, received.value ());
+	EXPECT_EQ (nano::dev::constants.genesis_amount, node.balance (genesis.pub));
+	EXPECT_EQ (received.value ()->hash (), node.latest (genesis.pub));
+
+	// A change to another representative
+	nano::keypair representative;
+	auto const changed = wallet->change_sync (genesis.pub, representative.pub);
+	ASSERT_TRUE (changed);
+	ASSERT_NE (nullptr, changed.value ());
+	EXPECT_EQ (representative.pub, changed.value ()->representative_field ());
+	EXPECT_EQ (changed.value ()->hash (), node.latest (genesis.pub));
 }
