@@ -39,11 +39,13 @@ public:
 		}
 	}
 
+	// Sends a text message to the server
 	void send_message (std::string const & message_a)
 	{
 		socket->write (boost::asio::buffer (message_a));
 	}
 
+	// Reads the next message, which the caller expects to be an ack
 	void await_ack ()
 	{
 		debug_assert (socket->is_open ());
@@ -51,21 +53,36 @@ public:
 		socket->read (buffer);
 	}
 
+	// Reads the next message, or nothing if none arrives within the deadline, in which case the connection is closed
 	std::optional<std::string> get_response (std::chrono::seconds const deadline = 5s)
 	{
 		debug_assert (deadline > 0s);
-		std::optional<std::string> result;
+		auto result (std::make_shared<std::optional<std::string>> ());
+		auto done (std::make_shared<bool> (false));
 		auto buffer (std::make_shared<boost::beast::flat_buffer> ());
-		socket->async_read (*buffer, [&result, &buffer, socket = this->socket] (boost::beast::error_code const & ec, std::size_t const /*n*/) {
+		socket->async_read (*buffer, [result, done, buffer, socket = this->socket] (boost::beast::error_code const & ec, std::size_t const /*n*/) {
+			*done = true;
 			if (!ec)
 			{
 				std::ostringstream res;
 				res << beast_buffers (buffer->data ());
-				result = res.str ();
+				*result = res.str ();
 			}
 		});
-		ioc.run_one_for (deadline);
-		return result;
+
+		// Reading a message can take several handlers, and the read is the only work, so the context runs until it completes or the deadline passes
+		ioc.restart ();
+		ioc.run_for (deadline);
+
+		// A read still pending at the deadline closes the connection, so finishing it cannot wait for more data and no later read overlaps it
+		if (!*done)
+		{
+			boost::system::error_code ec_ignore;
+			socket->next_layer ().close (ec_ignore);
+			ioc.restart ();
+			ioc.run ();
+		}
+		return *result;
 	}
 
 	// Number of received bytes not read yet
