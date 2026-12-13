@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <future>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -47,6 +48,45 @@
 #include <vector>
 
 using namespace std::chrono_literals;
+
+namespace
+{
+/*
+ * A session on a connection the test accepts itself, outside the node's listener, so that the test can hold the session and reach its socket
+ * The members are declared so that the acceptor closes before the runner joins and the io_context outlives the listener, the order the node tears them down in
+ */
+struct standalone_session
+{
+	explicit standalone_session (nano::node & node) :
+		io_ctx{ std::make_shared<boost::asio::io_context> () },
+		listener{ std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 }) },
+		socket{ *io_ctx },
+		runner{ io_ctx, node.logger, /* num_threads */ 1 },
+		acceptor{ *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 } },
+		port{ acceptor.local_endpoint ().port () }
+	{
+		acceptor.async_accept (socket, [this, &node] (boost::system::error_code const & ec) {
+			if (!ec)
+			{
+				native_socket = socket.native_handle ();
+				auto accepted = std::make_shared<nano::websocket::session> (listener, std::move (socket), node.logger);
+				session = accepted;
+				accepted->handshake ();
+			}
+		});
+	}
+
+	std::shared_ptr<boost::asio::io_context> io_ctx;
+	std::shared_ptr<nano::websocket::listener> listener;
+	socket_type socket;
+	// Set when the connection is accepted, so it can be read once the session has handled a message
+	std::optional<socket_type::native_handle_type> native_socket;
+	std::weak_ptr<nano::websocket::session> session;
+	nano::thread_runner runner;
+	boost::asio::ip::tcp::acceptor acceptor;
+	std::uint16_t const port;
+};
+}
 
 // Tests clients subscribing multiple times or unsubscribing without a subscription
 TEST (websocket, subscription_edge)
@@ -1871,4 +1911,74 @@ TEST (websocket, stop_during_accept_retry)
 	listener.reset ();
 	ASSERT_EQ (1, io_ctx.poll_one ());
 	ASSERT_TRUE (weak_listener.expired ());
+}
+
+/*
+ * A failed write ends the session, since nothing queued for it can be delivered any more
+ * Its subscriptions go at once, even while broadcasts in flight still hold the session, and the session goes once released
+ */
+TEST (websocket, failed_write_ends_session)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	standalone_session server{ node };
+
+	// The client subscribes and stays connected, so its session waits on a read
+	fake_websocket_client client (server.port);
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The test holds the session, as a broadcast in flight does
+	auto session = server.session.lock ();
+	ASSERT_NE (nullptr, session);
+
+	// The server's side stops sending, so writing the answer to the ping fails
+	ASSERT_EQ (0, ::shutdown (server.native_socket.value (), boost::asio::socket_base::shutdown_send));
+	client.send_message (R"json({"action": "ping"})json");
+
+	// The subscription goes while the session is still held
+	ASSERT_TIMELY_EQ (5s, 0, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+
+	// Once released, the session goes
+	std::weak_ptr<nano::websocket::session> released{ session };
+	session.reset ();
+	ASSERT_TIMELY (5s, released.expired ());
+}
+
+/*
+ * Messages queued behind a write in flight are all sent once it completes, in the order they were queued
+ */
+TEST (websocket, queued_messages_sent_in_order)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	standalone_session server{ node };
+
+	// The client subscribes
+	fake_websocket_client client (server.port);
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+	auto session = server.session.lock ();
+	ASSERT_NE (nullptr, session);
+
+	// Written from the fixture's only io thread, every message is queued before the first write starts, so all but the first wait behind a write in flight
+	boost::asio::post (*server.io_ctx, [session] () {
+		for (int sequence = 0; sequence < 5; ++sequence)
+		{
+			boost::property_tree::ptree contents;
+			contents.put ("sequence", sequence);
+			session->write (nano::websocket::message{ nano::websocket::topic::confirmation, contents });
+		}
+	});
+
+	// Every message arrives, in order
+	for (int sequence = 0; sequence < 5; ++sequence)
+	{
+		auto response = client.get_response ();
+		ASSERT_TRUE (response);
+		boost::property_tree::ptree event;
+		std::stringstream stream{ response.value () };
+		boost::property_tree::read_json (stream, event);
+		ASSERT_EQ (sequence, event.get<int> ("sequence"));
+	}
 }

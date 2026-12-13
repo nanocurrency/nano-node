@@ -304,7 +304,7 @@ namespace websocket
 		std::deque<message> send_queue;
 		/** Size of the send queue, readable outside the strand */
 		std::atomic<std::size_t> send_queue_size{ 0 };
-		/** Set on the strand when the close begins, after which nothing more is written */
+		/** Set on the strand once the session closes or is dropped, after which nothing more is written */
 		bool closing{ false };
 
 		/** Cache remote & local endpoints to make them available after the socket is closed */
@@ -332,6 +332,11 @@ namespace websocket
 		void write_locked (nano::websocket::message const & message_a);
 		/** Send all queued messages. This must be called from the write strand. */
 		void write_queued_messages ();
+
+		/** End the session at once, without a closing handshake, once its connection is of no further use. This must be called from the strand */
+		void drop ();
+		/** Remove every subscription, so that broadcasts stop reaching the session */
+		void unsubscribe_all ();
 	};
 
 	/** Creates a new session for each incoming connection */

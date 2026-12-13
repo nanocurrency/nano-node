@@ -275,13 +275,7 @@ nano::websocket::session::session (std::shared_ptr<nano::websocket::listener> li
 
 nano::websocket::session::~session ()
 {
-	{
-		nano::unique_lock<nano::mutex> lk (subscriptions_mutex);
-		for (auto & subscription : subscriptions)
-		{
-			ws_listener->decrease_subscriber_count (subscription.first);
-		}
-	}
+	unsubscribe_all ();
 }
 
 void nano::websocket::session::handshake ()
@@ -369,16 +363,27 @@ void nano::websocket::session::write_queued_messages ()
 	ws.async_write (nano::shared_const_buffer (msg),
 	[this_l] (boost::system::error_code ec, std::size_t bytes_transferred) {
 		this_l->send_queue.pop_front ();
-		this_l->send_queue_size = this_l->send_queue.size ();
 
-		// A close that began during this write is not followed by another write
-		if (!ec && !this_l->closing)
+		if (ec)
 		{
-			if (!this_l->send_queue.empty ())
+			// A write failing once the session is closing comes from that close
+			if (!this_l->closing)
 			{
-				this_l->write_queued_messages ();
+				this_l->logger.error (nano::log::type::websocket, "Write failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
 			}
+			this_l->drop ();
 		}
+
+		if (this_l->closing)
+		{
+			// Nothing more is written once the session is closing, so whatever is still queued goes
+			this_l->send_queue.clear ();
+		}
+		else if (!this_l->send_queue.empty ())
+		{
+			this_l->write_queued_messages ();
+		}
+		this_l->send_queue_size = this_l->send_queue.size ();
 	});
 }
 
@@ -402,7 +407,12 @@ void nano::websocket::session::read ()
 				try
 				{
 					boost::property_tree::read_json (os, tree_msg);
-					this_l->handle_message (tree_msg);
+
+					// A message read once the session is closing is not acted on, while reading goes on until the connection ends
+					if (!this_l->closing)
+					{
+						this_l->handle_message (tree_msg);
+					}
 					this_l->read ();
 				}
 				catch (boost::property_tree::json_parser::json_parser_error const & ex)
@@ -594,6 +604,28 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 	{
 		send_ack (action, id_l);
 	}
+}
+
+void nano::websocket::session::drop ()
+{
+	debug_assert (ws.get_strand ().running_in_this_thread ());
+
+	// Broadcasts stop reaching the session now, rather than once every handler still holding it has run
+	unsubscribe_all ();
+
+	closing = true;
+	boost::system::error_code ec_ignore;
+	ws.get_socket ().close (ec_ignore);
+}
+
+void nano::websocket::session::unsubscribe_all ()
+{
+	nano::lock_guard<nano::mutex> lk (subscriptions_mutex);
+	for (auto const & subscription : subscriptions)
+	{
+		ws_listener->decrease_subscriber_count (subscription.first);
+	}
+	subscriptions.clear ();
 }
 
 void nano::websocket::listener::stop ()
