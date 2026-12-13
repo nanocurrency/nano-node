@@ -65,7 +65,7 @@ void nano::transport::tcp_server::async_close (std::function<void (boost::system
 // Starting the server must be separate from the constructor to allow the socket to access shared_from_this
 void nano::transport::tcp_server::start ()
 {
-	task = nano::async::task (strand, start_impl ());
+	task = nano::async::task (strand, serve ());
 }
 
 void nano::transport::tcp_server::stop ()
@@ -77,7 +77,7 @@ void nano::transport::tcp_server::stop ()
 	}
 }
 
-auto nano::transport::tcp_server::start_impl () -> asio::awaitable<void>
+auto nano::transport::tcp_server::serve () -> asio::awaitable<void>
 {
 	debug_assert (strand.running_in_this_thread ());
 
@@ -134,7 +134,7 @@ auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::
 	// Initiate handshake if we are the ones initiating the connection
 	if (socket->get_endpoint_type () == nano::transport::socket_endpoint::client)
 	{
-		auto const sent = co_await send_handshake_request ();
+		auto const sent = co_await send_handshake_query ();
 		if (!sent)
 		{
 			co_return sent.error ();
@@ -298,7 +298,7 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 
 auto nano::transport::tcp_server::receive_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_message_result>>
 {
-	auto result = co_await receive_message_impl (expected_type);
+	auto result = co_await read_message (expected_type);
 	if (!result)
 	{
 		co_return result.error ();
@@ -317,14 +317,14 @@ auto nano::transport::tcp_server::receive_message (std::optional<nano::messages:
 	co_return result;
 }
 
-auto nano::transport::tcp_server::receive_message_impl (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_message_result>>
+auto nano::transport::tcp_server::read_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_message_result>>
 {
 	debug_assert (strand.running_in_this_thread ());
 
 	node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::read_header, nano::stat::dir::in);
 	node.stats.inc (nano::stat::type::tcp_server_read, nano::stat::detail::header, nano::stat::dir::in);
 
-	auto const header_payload = co_await read_socket (nano::messages::message_header::size);
+	auto const header_payload = co_await read_bytes (nano::messages::message_header::size);
 	if (!header_payload)
 	{
 		co_return header_payload.error ();
@@ -356,7 +356,7 @@ auto nano::transport::tcp_server::receive_message_impl (std::optional<nano::mess
 	nano::buffer_view payload_buffer{ buffer->data (), 0 };
 	if (payload_size > 0)
 	{
-		auto const payload = co_await read_socket (payload_size);
+		auto const payload = co_await read_bytes (payload_size);
 		if (!payload)
 		{
 			co_return payload.error ();
@@ -385,7 +385,7 @@ auto nano::transport::tcp_server::receive_message_impl (std::optional<nano::mess
 	co_return result;
 }
 
-auto nano::transport::tcp_server::read_socket (size_t size) const -> asio::awaitable<nano::io_result<nano::buffer_view>>
+auto nano::transport::tcp_server::read_bytes (size_t size) const -> asio::awaitable<nano::io_result<nano::buffer_view>>
 {
 	debug_assert (strand.running_in_this_thread ());
 
@@ -463,7 +463,7 @@ auto nano::transport::tcp_server::process_handshake (nano::messages::node_id_han
 				.protocol_version = message.header.version_using,
 				.capabilities = message.response->flags (),
 			};
-			bool success = to_realtime_connection (peer);
+			bool success = switch_to_realtime (peer);
 			if (success)
 			{
 				co_return handshake_status::realtime; // Switched to realtime
@@ -488,7 +488,7 @@ auto nano::transport::tcp_server::process_handshake (nano::messages::node_id_han
 	co_return handshake_status::handshake; // Handshake is in progress
 }
 
-auto nano::transport::tcp_server::send_handshake_request () -> asio::awaitable<nano::io_result<void>>
+auto nano::transport::tcp_server::send_handshake_query () -> asio::awaitable<nano::io_result<void>>
 {
 	debug_assert (!handshake_cookie);
 
@@ -625,7 +625,7 @@ void nano::transport::tcp_server::realtime_message_visitor::vote_publish (const 
  *
  */
 
-bool nano::transport::tcp_server::to_realtime_connection (nano::transport::peer_info const & peer)
+bool nano::transport::tcp_server::switch_to_realtime (nano::transport::peer_info const & peer)
 {
 	if (node.flags.disable_tcp_realtime)
 	{
