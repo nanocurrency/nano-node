@@ -303,6 +303,8 @@ namespace websocket
 		std::deque<message> send_queue;
 		/** Size of the send queue, readable outside the strand */
 		std::atomic<std::size_t> send_queue_size{ 0 };
+		/** Set on the strand when the close begins, after which nothing more is written */
+		bool closing{ false };
 
 		/** Cache remote & local endpoints to make them available after the socket is closed */
 		socket_type::endpoint_type remote;
@@ -351,10 +353,8 @@ namespace websocket
 		/** Broadcast \p message to all session subscribing to the message topic. */
 		void broadcast (nano::websocket::message message_a);
 
-		std::uint16_t listening_port ()
-		{
-			return acceptor.local_endpoint ().port ();
-		}
+		/** Port the listener accepts connections on */
+		std::uint16_t listening_port ();
 
 		nano::wallet::wallets & get_wallets () const
 		{

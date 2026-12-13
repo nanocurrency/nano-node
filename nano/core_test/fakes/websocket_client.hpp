@@ -68,6 +68,31 @@ public:
 		return result;
 	}
 
+	// Number of received bytes not read yet
+	std::size_t available ()
+	{
+		return socket->next_layer ().available ();
+	}
+
+	// Waits for the server to close the websocket and returns the reason it sent, if the closing handshake completed
+	std::optional<boost::beast::websocket::close_reason> await_close (std::chrono::seconds const deadline = 5s)
+	{
+		debug_assert (deadline > 0s);
+		auto result (std::make_shared<std::optional<boost::beast::websocket::close_reason>> ());
+		auto buffer (std::make_shared<boost::beast::flat_buffer> ());
+		socket->async_read (*buffer, [result, buffer, socket = this->socket] (boost::beast::error_code const & ec, std::size_t const /*n*/) {
+			if (ec == boost::beast::websocket::error::closed)
+			{
+				*result = socket->reason ();
+			}
+		});
+
+		// Answering the close and tearing the connection down take several handlers, the read is the only work left after them
+		ioc.restart ();
+		ioc.run_for (deadline);
+		return *result;
+	}
+
 private:
 	boost::asio::io_context ioc;
 	std::shared_ptr<boost::beast::websocket::stream<boost::asio::ip::tcp::socket>> socket;

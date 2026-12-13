@@ -285,16 +285,18 @@ nano::websocket::session::~session ()
 void nano::websocket::session::handshake ()
 {
 	auto this_l (shared_from_this ());
-	ws.handshake ([this_l] (boost::system::error_code const & ec) {
-		if (!ec)
-		{
-			// Start reading incoming messages
-			this_l->read ();
-		}
-		else
-		{
-			this_l->logger.error (nano::log::type::websocket, "Handshake failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
-		}
+	boost::asio::dispatch (ws.get_strand (), [this_l] () {
+		this_l->ws.handshake ([this_l] (boost::system::error_code const & ec) {
+			if (!ec)
+			{
+				// Start reading incoming messages
+				this_l->read ();
+			}
+			else
+			{
+				this_l->logger.error (nano::log::type::websocket, "Handshake failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
+			}
+		});
 	});
 }
 
@@ -305,11 +307,23 @@ void nano::websocket::session::close ()
 	auto this_l (shared_from_this ());
 	boost::asio::dispatch (ws.get_strand (),
 	[this_l] () {
-		boost::beast::websocket::close_reason reason;
-		reason.code = boost::beast::websocket::close_code::normal;
-		reason.reason = "Shutting down";
-		boost::system::error_code ec_ignore;
-		this_l->ws.close (reason, ec_ignore);
+		this_l->closing = true;
+
+		if (this_l->ws.is_open ())
+		{
+			boost::beast::websocket::close_reason reason;
+			reason.code = boost::beast::websocket::close_code::normal;
+			reason.reason = "Shutting down";
+
+			// The handler holds the session until the close completes
+			this_l->ws.async_close (reason, [this_l] (boost::system::error_code const &) {});
+		}
+		else
+		{
+			// Without an open stream there is no closing handshake to begin, so the connection is dropped
+			boost::system::error_code ec_ignore;
+			this_l->ws.get_socket ().close (ec_ignore);
+		}
 	});
 }
 
@@ -328,6 +342,12 @@ void nano::websocket::session::write_locked (nano::websocket::message const & me
 		auto this_l (shared_from_this ());
 		boost::asio::post (ws.get_strand (),
 		[message_a, this_l] () {
+			// Nothing more is written once the session is closing
+			if (this_l->closing)
+			{
+				return;
+			}
+
 			bool write_in_progress = !this_l->send_queue.empty ();
 			this_l->send_queue.emplace_back (message_a);
 			this_l->send_queue_size = this_l->send_queue.size ();
@@ -348,7 +368,9 @@ void nano::websocket::session::write_queued_messages ()
 	[this_l] (boost::system::error_code ec, std::size_t bytes_transferred) {
 		this_l->send_queue.pop_front ();
 		this_l->send_queue_size = this_l->send_queue.size ();
-		if (!ec)
+
+		// A close that began during this write is not followed by another write
+		if (!ec && !this_l->closing)
 		{
 			if (!this_l->send_queue.empty ())
 			{
@@ -574,10 +596,10 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 
 void nano::websocket::listener::stop ()
 {
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	stopped = true;
 	acceptor.close ();
 
-	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	for (auto & weak_session : sessions)
 	{
 		auto session_ptr (weak_session.lock ());
@@ -615,6 +637,7 @@ nano::websocket::listener::listener (nano::logger & logger_a, nano::node & node_
 
 void nano::websocket::listener::run ()
 {
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	if (acceptor.is_open ())
 	{
 		accept ();
@@ -632,6 +655,16 @@ void nano::websocket::listener::accept ()
 
 void nano::websocket::listener::on_accept (boost::system::error_code ec)
 {
+	// Holding the mutex keeps stop from closing the acceptor while the next accept starts
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	if (stopped)
+	{
+		// A connection accepted as the listener stopped is dropped rather than served
+		boost::system::error_code ec_ignore;
+		socket.close (ec_ignore);
+		return;
+	}
+
 	if (ec)
 	{
 		logger.error (nano::log::type::websocket, "Accept failed: {}", ec.message ());
@@ -642,20 +675,20 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 		std::shared_ptr<nano::websocket::session> session;
 		session = std::make_shared<nano::websocket::session> (shared_from_this (), std::move (socket), logger);
 
-		// TODO: Why is this locking and unlocking mutex manually??
-		sessions_mutex.lock ();
 		sessions.push_back (session);
 		// Clean up expired sessions
 		sessions.erase (std::remove_if (sessions.begin (), sessions.end (), [] (auto & elem) { return elem.expired (); }), sessions.end ());
-		sessions_mutex.unlock ();
 
 		session->handshake ();
 	}
 
-	if (!stopped)
-	{
-		accept ();
-	}
+	accept ();
+}
+
+std::uint16_t nano::websocket::listener::listening_port ()
+{
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	return acceptor.local_endpoint ().port ();
 }
 
 void nano::websocket::listener::broadcast_confirmation (nano::block_confirmation_info const & confirmation, std::string const & subtype)

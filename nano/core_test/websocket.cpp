@@ -28,11 +28,14 @@
 #include <boost/format.hpp>
 #include <boost/property_tree/json_parser.hpp>
 
+#include <array>
 #include <chrono>
 #include <cstdlib>
+#include <future>
 #include <memory>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -1381,4 +1384,97 @@ TEST (websocket, session_outlives_listener)
 	// Without the test's reference the listener is left to the session, which the io_context destroys at the end of the test
 	listener.reset ();
 	ASSERT_FALSE (weak_listener.expired ());
+}
+
+/*
+ * Stopping the node closes its sessions without waiting for the clients to answer
+ * A connected client that never reads, and so never answers the close, must not hold up node shutdown
+ */
+TEST (websocket, stop_with_unresponsive_client)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	auto node = system.add_node (config);
+
+	// Declared before the client, so an early exit disconnects the client before waiting for the stop to finish
+	std::future<void> stop;
+
+	// The client subscribes and then reads nothing more
+	fake_websocket_client client (node->websocket.server->listening_port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The server starts closing the session, and the close frame reaches the client, which never answers it
+	node->websocket.server->stop ();
+	ASSERT_TIMELY (5s, client.available () > 0);
+
+	// The node stops all the same
+	stop = std::async (std::launch::async, [&node] () { node->stop (); });
+	ASSERT_TIMELY_EQ (5s, stop.wait_for (0s), std::future_status::ready);
+	stop.get ();
+}
+
+/*
+ * Stopping the server drops a connection whose websocket upgrade has not completed
+ * There is no websocket to close on such a connection yet, so the server must not begin a closing handshake there
+ */
+TEST (websocket, stop_during_upgrade)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	auto node = system.add_node (config);
+
+	// A client connects but never sends the upgrade request
+	boost::asio::io_context client_ctx;
+	boost::asio::ip::tcp::socket client{ client_ctx };
+	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), node->websocket.server->listening_port () });
+
+	// Connections are accepted in order, so once a later client has upgraded, the first connection is waiting for its own upgrade
+	fake_websocket_client later_client (node->websocket.server->listening_port ());
+
+	// The server stops while the first connection waits for the upgrade
+	node->websocket.server->stop ();
+
+	// The connection ends without the server sending anything
+	std::optional<boost::system::error_code> result;
+	std::array<char, 1> buffer{};
+	client.async_read_some (boost::asio::buffer (buffer), [&result] (boost::system::error_code const & ec, std::size_t) {
+		result = ec;
+	});
+	client_ctx.run_for (5s);
+	ASSERT_TRUE (result.has_value ());
+	ASSERT_TRUE (result->failed ());
+}
+
+/*
+ * Stopping the server closes each open session with a closing handshake that the client can complete
+ */
+TEST (websocket, stop_closes_sessions)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	auto node = system.add_node (config);
+
+	// The client subscribes, so its session is open
+	fake_websocket_client client (node->websocket.server->listening_port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The client waits for the close while the server stops
+	auto closed = std::async (std::launch::async, [&client] () { return client.await_close (); });
+	node->websocket.server->stop ();
+	ASSERT_TIMELY_EQ (5s, closed.wait_for (0s), std::future_status::ready);
+
+	// The close carries the server's reason, and the session ends with it
+	auto reason = closed.get ();
+	ASSERT_TRUE (reason.has_value ());
+	ASSERT_EQ (boost::beast::websocket::close_code::normal, reason->code);
+	ASSERT_EQ ("Shutting down", std::string_view (reason->reason.data (), reason->reason.size ()));
+	ASSERT_TIMELY_EQ (5s, 0, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 }
