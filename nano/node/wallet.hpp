@@ -253,11 +253,11 @@ public:
 	template <typename T>
 	using result = nano::wallet::wallet_result<T>;
 
+	// What a send made
 	struct send_result
 	{
-		nano::block_hash hash{}; // Zero on failure
-		std::shared_ptr<nano::block> block; // Empty when a previous send has been pruned
-		std::error_code error{};
+		nano::block_hash hash; // Hash of the send
+		std::shared_ptr<nano::block> block; // The send, empty when it was made earlier under the same id and has been pruned since
 	};
 
 	// What changing the seed restored
@@ -269,6 +269,8 @@ public:
 
 	// Called with the block a queued action made, or the reason it made none
 	using block_callback = std::function<void (result<std::shared_ptr<nano::block>> const &)>;
+	// Called with the send a queued send made, or the reason it made none
+	using send_callback = std::function<void (result<send_result> const &)>;
 
 public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path);
@@ -342,7 +344,8 @@ public:
 	auto change_action (nano::account const & source, nano::account const & representative, uint64_t work = 0, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
 	// Receives a send into the account in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
 	auto receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work = 0, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
-	std::shared_ptr<nano::block> send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
+	// Sends the amount from source to destination in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work = 0, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
 	// Gives the block valid work, has the node process it and schedules work for the account's next block
 	[[nodiscard]] result<void> action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
 
@@ -354,8 +357,8 @@ public:
 	// Queues receive_action and calls action with what it returned, or with action_cancelled when it never ran
 	void receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, block_callback const & action, uint64_t work = 0, bool generate_work = true);
 	nano::block_hash send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount);
-	void send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
-	void send_async_with_result (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (send_result const &)> const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
+	// Queues a send and calls action with what it made, or with action_cancelled when it never ran. A send already made under the id is returned instead of a new one
+	void send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, send_callback const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
 
 	// Work cache
 	// Generates work for root and caches it for the account, if root is still its frontier and the wallet holds its key by then
@@ -386,7 +389,8 @@ public:
 	nano::logger & logger;
 
 private: // Internal implementation methods (accept transactions for batching scenarios)
-	send_result send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id);
+	// Sends as send_action does, but only once per id: a send already made under the id is returned instead of a new one
+	auto send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id) -> result<send_result>;
 	// Attempts to unlock with the password and queues a receivable search on success
 	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it

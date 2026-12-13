@@ -1446,10 +1446,10 @@ void nano_qt::wallet::start ()
 							this_l->node.workers.post ([this_w, wallet_l = this_l->wallet_m, source = this_l->account, account_l, actual] () {
 								if (auto this_l = this_w.lock ())
 								{
-									wallet_l->send_async (source, account_l, actual, [this_w] (std::shared_ptr<nano::block> const & block_a) {
+									wallet_l->send_async (source, account_l, actual, [this_w] (auto const & sent) {
 										if (auto this_l = this_w.lock ())
 										{
-											auto succeeded (block_a != nullptr);
+											auto succeeded = sent.has_value ();
 											this_l->application.postEvent (&this_l->processor, new eventloop_event ([this_w, succeeded] () {
 												if (auto this_l = this_w.lock ())
 												{

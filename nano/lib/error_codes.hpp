@@ -212,7 +212,9 @@ enum class error_wallet
 	block_not_receivable, // The block has nothing for the account to receive, or it was received already
 	block_outcome_unknown, // The node gave no outcome for the block, which may have reached the ledger all the same
 	block_rejected, // The node did not accept the block the wallet made
+	insufficient_balance, // The account holds less than the amount to send
 	invalid_password, // The password does not unlock the wallet
+	send_id_rejected, // The id the send was to be recorded under could not be stored
 	wallet_create_failed, // The wallet could not be created
 	wallet_import_failed, // The export could not be read as a wallet
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet

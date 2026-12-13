@@ -325,8 +325,12 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Node did not report the outcome of the block";
 		case nano::error_wallet::block_rejected:
 			return "Block was rejected by the node";
+		case nano::error_wallet::insufficient_balance:
+			return "Insufficient balance";
 		case nano::error_wallet::invalid_password:
 			return "Invalid password";
+		case nano::error_wallet::send_id_rejected:
+			return "Send id could not be stored";
 		case nano::error_wallet::wallet_create_failed:
 			return "Failed to create wallet";
 		case nano::error_wallet::wallet_import_failed:

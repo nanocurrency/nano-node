@@ -1328,20 +1328,49 @@ auto wallet::change_action (nano::account const & source, nano::account const & 
 	return block;
 }
 
-std::shared_ptr<nano::block> wallet::send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> id)
+auto wallet::send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work) -> result<std::shared_ptr<nano::block>>
 {
-	return send_action_impl (source, destination, amount, work, generate_work, id).block;
+	auto const sent = send_action_impl (source, destination, amount, work, generate_work, /* id */ std::nullopt);
+	if (!sent)
+	{
+		return sent.error ();
+	}
+	return sent.value ().block;
 }
 
-wallet::send_result wallet::send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id)
+auto wallet::send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id) -> result<send_result>
 {
-	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &source, &amount, &work, &destination, &id] (auto const & transaction) {
+	// What there is to complete: a new block, or nothing when the send was made earlier under the same id
+	struct prepared_send
+	{
+		std::shared_ptr<nano::block> block; // The new block, or the earlier one unless it has been pruned
+		nano::block_hash earlier{ 0 }; // Hash of the send made earlier, zero for a new block
+		nano::block_details details;
+	};
+
+	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &source, &amount, &work, &destination, &id] (auto const & transaction) -> result<prepared_send> {
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
-		std::error_code error;
-		nano::block_hash cached_hash{};
-		std::shared_ptr<nano::block> block;
 		nano::block_details details;
 		details.is_send = true;
+
+		// The key the block is signed with, which a locked wallet does not give out
+		auto prv_result = store.fetch (transaction, source);
+		if (!prv_result)
+		{
+			logger.warn (nano::log::type::wallet, "Unable to send from account: {} ({})", source, make_error_code (prv_result.error ()).message ());
+			return prv_result.error ();
+		}
+
+		// The block goes on the account's frontier, which an account without blocks does not have
+		auto balance (wallets.ledger.any.account_balance (ledger_txn, source));
+		if (!balance)
+		{
+			logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: unknown",
+			source,
+			nano::log::as_raw_nano (amount));
+			return nano::error_wallet::account_not_opened;
+		}
+
 		// The send already made under the id is returned instead of a new one, unless the ledger has lost its block
 		if (id)
 		{
@@ -1349,19 +1378,19 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 			if (existing_value)
 			{
 				auto existing_hash = static_cast<nano::block_hash> (*existing_value);
-				block = wallets.ledger.any.block_get (ledger_txn, existing_hash);
-				if (block != nullptr)
+				auto existing = wallets.ledger.any.block_get (ledger_txn, existing_hash);
+				if (existing != nullptr)
 				{
 					logger.warn (nano::log::type::wallet, "Block already exists for send action with id: {}, existing hash: {}",
 					id.value (),
 					existing_hash);
 
-					cached_hash = existing_hash;
-					wallets.network.flood_block (block, nano::transport::traffic_type::block_broadcast_initial);
+					wallets.network.flood_block (existing, nano::transport::traffic_type::block_broadcast_initial);
+					return prepared_send{ existing, existing_hash, details };
 				}
 				else if (wallets.ledger.any.block_pruned (ledger_txn, existing_hash))
 				{
-					cached_hash = existing_hash;
+					return prepared_send{ nullptr, existing_hash, details };
 				}
 				else
 				{
@@ -1371,78 +1400,51 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 				}
 			}
 		}
-		if (cached_hash.is_zero ())
-		{
-			if (store.valid_password (transaction))
-			{
-				auto prv_result = store.fetch (transaction, source);
-				if (prv_result)
-				{
-					auto balance (wallets.ledger.any.account_balance (ledger_txn, source));
-					if (balance && balance.value ().number () >= amount)
-					{
-						logger.info (nano::log::type::wallet, "Sending from account: {} to: {}, amount: {} raw",
-						source,
-						destination,
-						nano::log::as_raw_nano (amount));
 
-						auto info = wallets.ledger.any.account_get (ledger_txn, source);
-						release_assert (info, "could not find account info for account in wallet send_action", source.to_account ());
-						if (work == 0)
-						{
-							auto const cached = store.work_get (transaction, source);
-							work = cached ? cached.value () : 0;
-						}
-						block = std::make_shared<nano::state_block> (source, info->head, info->representative, balance.value ().number () - amount, destination, prv_result.value (), source, work);
-						details.epoch = info->epoch ();
-						if (id && block != nullptr)
-						{
-							// `id` being set implies the caller passed a write transaction (see below)
-							// `if constexpr` keeps the put out of the read-txn instantiation of this lambda
-							if constexpr (std::is_same_v<std::decay_t<decltype (transaction)>, nano::store::write_transaction>)
-							{
-								if (!wallets.backend.send_action_id_put (transaction, *id, block->hash ()))
-								{
-									block = nullptr;
-								}
-							}
-							else
-							{
-								release_assert (false, "send_action with id requires a write transaction");
-							}
-						}
-					}
-					else
-					{
-						if (balance)
-						{
-							logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: {} raw",
-							source,
-							nano::log::as_raw_nano (amount),
-							nano::log::as_raw_nano (balance.value ()));
-						}
-						else
-						{
-							logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: unknown",
-							source,
-							nano::log::as_raw_nano (amount));
-						}
-					}
-				}
-				else
+		// Checked after the id, a send made earlier stands whatever the account holds now
+		if (balance.value ().number () < amount)
+		{
+			logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: {} raw",
+			source,
+			nano::log::as_raw_nano (amount),
+			nano::log::as_raw_nano (balance.value ()));
+			return nano::error_wallet::insufficient_balance;
+		}
+
+		logger.info (nano::log::type::wallet, "Sending from account: {} to: {}, amount: {} raw",
+		source,
+		destination,
+		nano::log::as_raw_nano (amount));
+
+		auto info = wallets.ledger.any.account_get (ledger_txn, source);
+		release_assert (info, "could not find account info for account in wallet send_action", source.to_account ());
+		if (work == 0)
+		{
+			auto const cached = store.work_get (transaction, source);
+			work = cached ? cached.value () : 0;
+		}
+		std::shared_ptr<nano::block> block = std::make_shared<nano::state_block> (source, info->head, info->representative, balance.value ().number () - amount, destination, prv_result.value (), source, work);
+		details.epoch = info->epoch ();
+		if (id)
+		{
+			// `id` being set implies the caller passed a write transaction (see below)
+			// `if constexpr` keeps the put out of the read-txn instantiation of this lambda
+			if constexpr (std::is_same_v<std::decay_t<decltype (transaction)>, nano::store::write_transaction>)
+			{
+				if (!wallets.backend.send_action_id_put (transaction, *id, block->hash ()))
 				{
-					error = prv_result.error ();
+					return nano::error_wallet::send_id_rejected;
 				}
 			}
 			else
 			{
-				error = nano::error_wallet::wallet_locked;
+				release_assert (false, "send_action with id requires a write transaction");
 			}
 		}
-		return std::make_tuple (block, error, cached_hash, details);
+		return prepared_send{ block, nano::block_hash{ 0 }, details };
 	};
 
-	std::tuple<std::shared_ptr<nano::block>, std::error_code, nano::block_hash, nano::block_details> result;
+	result<prepared_send> prepared;
 	{
 		if (id)
 		{
@@ -1451,10 +1453,10 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 
 			if (closed)
 			{
-				return { .error = nano::error_wallet::wallet_not_found };
+				return nano::error_wallet::wallet_not_found;
 			}
 
-			result = prepare_send (transaction);
+			prepared = prepare_send (transaction);
 		}
 		else
 		{
@@ -1462,28 +1464,30 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 
 			if (closed)
 			{
-				return { .error = nano::error_wallet::wallet_not_found };
+				return nano::error_wallet::wallet_not_found;
 			}
 
-			result = prepare_send (wallets.tx_begin_read ());
+			prepared = prepare_send (wallets.tx_begin_read ());
 		}
 	}
-
-	std::shared_ptr<nano::block> block;
-	std::error_code error;
-	nano::block_hash cached_hash;
-	nano::block_details details;
-	std::tie (block, error, cached_hash, details) = result;
-
-	if (!error && block != nullptr && cached_hash.is_zero ())
+	if (!prepared)
 	{
-		if (!action_complete (block, source, generate_work, details))
-		{
-			// Return null block after work generation or ledger process error
-			block = nullptr;
-		}
+		return prepared.error ();
 	}
-	return { block ? block->hash () : cached_hash, std::move (block), error };
+	auto const & [block, earlier, details] = prepared.value ();
+
+	// The send made earlier under the id needs nothing more
+	if (!earlier.is_zero ())
+	{
+		return send_result{ earlier, block };
+	}
+
+	auto const completed = action_complete (block, source, generate_work, details);
+	if (!completed)
+	{
+		return completed.error ();
+	}
+	return send_result{ block->hash (), block };
 }
 
 auto wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<void>
@@ -1573,28 +1577,19 @@ nano::block_hash wallet::send_sync (nano::account const & source, nano::account 
 {
 	std::promise<nano::block_hash> result;
 	std::future<nano::block_hash> future = result.get_future ();
-	send_async_with_result (source, destination, amount, [&result] (send_result const & sent) {
-		result.set_value (sent.hash);
+	send_async (source, destination, amount, [&result] (auto const & sent) {
+		result.set_value (sent ? sent.value ().hash : nano::block_hash{ 0 });
 	});
 	return future.get ();
 }
 
-void wallet::send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work, bool generate_work, std::optional<std::string> id)
-{
-	send_async_with_result (
-	source, destination, amount, [action] (send_result const & result) {
-		action (result.block);
-	},
-	work, generate_work, std::move (id));
-}
-
-void wallet::send_async_with_result (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (send_result const &)> const & action, uint64_t work, bool generate_work, std::optional<std::string> id)
+void wallet::send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, send_callback const & action, uint64_t work, bool generate_work, std::optional<std::string> id)
 {
 	auto run = [source, destination, amount, action, work, generate_work, id] (wallet & wallet) {
 		action (wallet.send_action_impl (source, destination, amount, work, generate_work, id));
 	};
 	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [action] {
-		action ({ .error = std::make_error_code (std::errc::operation_canceled) });
+		action (nano::error_wallet::action_cancelled);
 	});
 }
 

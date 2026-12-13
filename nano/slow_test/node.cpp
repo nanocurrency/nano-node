@@ -225,9 +225,9 @@ TEST (wallet, multithreaded_send_async)
 			threads.push_back (boost::thread ([wallet_l, &key, num_of_threads, num_of_sends] () {
 				for (auto i (0); i < num_of_sends; ++i)
 				{
-					wallet_l->send_async (nano::dev::genesis_key.pub, key.pub, 1000, [] (std::shared_ptr<nano::block> const & block_a) {
-						ASSERT_FALSE (block_a == nullptr);
-						ASSERT_FALSE (block_a->hash ().is_zero ());
+					wallet_l->send_async (nano::dev::genesis_key.pub, key.pub, 1000, [] (auto const & sent) {
+						ASSERT_TRUE (sent);
+						ASSERT_FALSE (sent.value ().hash.is_zero ());
 					});
 				}
 			}));
@@ -1927,7 +1927,7 @@ TEST (node, aggressive_flooding)
 		nano::keypair keypair;
 		ASSERT_TRUE (node_wallet.second->set_representative (keypair.pub));
 		node_wallet.second->insert_adhoc (keypair.prv);
-		auto block (wallet1.send_action (nano::dev::genesis_key.pub, keypair.pub, large_amount));
+		auto block (wallet1.send_action (nano::dev::genesis_key.pub, keypair.pub, large_amount).value ());
 		ASSERT_NE (nullptr, block);
 		genesis_blocks.push_back (block);
 	}
@@ -2003,7 +2003,7 @@ TEST (node, send_single_many_peers)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (1)->insert_adhoc (key2.prv);
-	ASSERT_NE (nullptr, system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()));
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - system.nodes[0]->config.receive_minimum.number (), system.nodes[0]->balance (nano::dev::genesis_key.pub));
 	ASSERT_TRUE (system.nodes[0]->balance (key2.pub).is_zero ());
 	ASSERT_TIMELY (3.5min, std::all_of (system.nodes.begin (), system.nodes.end (), [&] (std::shared_ptr<nano::node> const & node_a) { return !node_a->balance (key2.pub).is_zero (); }));
@@ -2139,7 +2139,7 @@ TEST (system, block_sequence)
 		{
 			std::cerr << "Block: " << std::to_string (i) << " ms: " << std::to_string (std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::system_clock::now () - start).count ()) << "\n";
 		}
-		auto block = wallet->send_action (nano::dev::genesis_key.pub, key.pub, 1);
+		auto block = wallet->send_action (nano::dev::genesis_key.pub, key.pub, 1).value ();
 		debug_assert (block != nullptr);
 		blocks.push_back (block);
 	}

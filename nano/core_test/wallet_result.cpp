@@ -67,7 +67,9 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Unreceivable", make_error_code (nano::error_wallet::block_not_receivable).message ());
 	ASSERT_EQ ("Node did not report the outcome of the block", make_error_code (nano::error_wallet::block_outcome_unknown).message ());
 	ASSERT_EQ ("Block was rejected by the node", make_error_code (nano::error_wallet::block_rejected).message ());
+	ASSERT_EQ ("Insufficient balance", make_error_code (nano::error_wallet::insufficient_balance).message ());
 	ASSERT_EQ ("Invalid password", make_error_code (nano::error_wallet::invalid_password).message ());
+	ASSERT_EQ ("Send id could not be stored", make_error_code (nano::error_wallet::send_id_rejected).message ());
 	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
 	ASSERT_EQ ("Failed to import wallet", make_error_code (nano::error_wallet::wallet_import_failed).message ());
 	ASSERT_EQ ("Failed to create wallet. Increase lmdb_max_dbs in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());

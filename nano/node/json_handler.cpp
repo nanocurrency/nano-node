@@ -4085,21 +4085,17 @@ void nano::json_handler::send ()
 	if (!ec)
 	{
 		auto work (work_optional_impl ());
-		nano::uint128_t balance (0);
 		if (!ec && work == 0 && !node.work_generation_enabled ())
 		{
 			ec = nano::error_common::disabled_work_generation;
 		}
 		if (!ec)
 		{
+			// Checked when the request is made: left to the queued action alone, the request would run once the wallet is unlocked, holds the account or the account is opened
 			wallet_locked_impl (wallet);
 			wallet_account_impl (wallet, source);
 			auto block_transaction = node.ledger.tx_begin_read ();
 			auto info (account_info_impl (block_transaction, source));
-			if (!ec)
-			{
-				balance = (info.balance).number ();
-			}
 			if (!ec && work)
 			{
 				nano::block_details details (info.epoch (), true, false, false);
@@ -4116,30 +4112,18 @@ void nano::json_handler::send ()
 			std::optional<std::string> send_id = send_id_boost ? std::make_optional (*send_id_boost) : std::nullopt;
 			auto response_a (response);
 			auto response_data (std::make_shared<boost::property_tree::ptree> (response_l));
-			wallet->send_async_with_result (
-			source, destination, amount.number (), [balance, amount, response_a, response_data] (nano::wallet::wallet::send_result const & result) {
-				if (!result.hash.is_zero ())
+			wallet->send_async (
+			source, destination, amount.number (), [response_a, response_data] (auto const & sent) {
+				if (sent)
 				{
-					response_data->put ("block", result.hash.to_string ());
+					response_data->put ("block", sent.value ().hash.to_string ());
 					std::stringstream ostream;
 					boost::property_tree::write_json (ostream, *response_data);
 					response_a (ostream.str ());
 				}
-				else if (result.error)
-				{
-					json_error_response (response_a, result.error.message ());
-				}
 				else
 				{
-					if (balance >= amount.number ())
-					{
-						json_error_response (response_a, "Error generating block");
-					}
-					else
-					{
-						std::error_code ec (nano::error_common::insufficient_balance);
-						json_error_response (response_a, ec.message ());
-					}
+					json_error_response (response_a, make_error_code (sent.error ()).message ());
 				}
 			},
 			work, generate_work, send_id);
