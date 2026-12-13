@@ -1,5 +1,6 @@
 #include <nano/crypto_lib/random_pool.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/network_formatting.hpp>
 #include <nano/lib/thread_pool.hpp>
@@ -314,16 +315,19 @@ bool nano::network::merge_peer (nano::endpoint const & peer)
 	{
 		node.stats.inc (nano::stat::type::network, nano::stat::detail::merge_peer);
 		node.logger.debug (nano::log::type::network, "Initiating peer merge: {}", peer);
-		bool started = tcp_channels.start_tcp (peer);
-		if (!started)
-		{
-			node.stats.inc (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed);
-			node.logger.debug (nano::log::type::network, "Peer merge failed: {}", peer);
 
-			// Refused by this node, which says nothing about the peer, so the endpoint is free again at once
-			tcp_channels.release_reachout (peer);
-		}
-		return started;
+		tcp_channels.start_tcp (peer, [this, peer] (nano::tcp_endpoint const &, std::error_code ec) {
+			if (ec.category () == nano::error_network_category ())
+			{
+				// Refused by this node, which says nothing about the peer, so the endpoint is free again at once
+				tcp_channels.release_reachout (peer);
+
+				node.stats.inc (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed);
+				node.logger.debug (nano::log::type::network, "Peer merge failed: {} ({})", peer, ec.message ());
+			}
+		});
+
+		return true; // Initiated
 	}
 	return false; // Not initiated
 }

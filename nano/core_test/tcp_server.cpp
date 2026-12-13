@@ -404,7 +404,7 @@ TEST (tcp_server, send_node_id_handshake_tcp)
 	ASSERT_EQ (0, node1.network.size ());
 
 	// The accepting side handles the query and then the response, the connecting side only the answer to its query
-	ASSERT_TRUE (node0.network.tcp_channels.start_tcp (node1.network.endpoint ()));
+	node0.network.tcp_channels.start_tcp (node1.network.endpoint ());
 	ASSERT_TIMELY (5s, handshakes (node1) >= 2);
 	ASSERT_TIMELY (5s, handshakes (node0) >= 1);
 
@@ -681,7 +681,7 @@ TEST (tcp_server, handshake_query_after_reconnect)
 	nano::test::peer_listener listener{ node };
 
 	// The node connects to the listening peer and opens the handshake with a query
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (listener.endpoint ()));
+	node.network.tcp_channels.start_tcp (listener.endpoint ());
 	auto const peer1 = listener.accept ();
 	ASSERT_NE (nullptr, peer1);
 	ASSERT_TIMELY_EQ (5s, 1, peer1->received<nano::messages::node_id_handshake> ().size ());
@@ -694,7 +694,7 @@ TEST (tcp_server, handshake_query_after_reconnect)
 	ASSERT_TIMELY_EQ (5s, 0, node.tcp_listener.attempt_count ());
 
 	// A second connection to the same endpoint right away asks again, with a cookie of its own
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (listener.endpoint ()));
+	node.network.tcp_channels.start_tcp (listener.endpoint ());
 	auto const peer2 = listener.accept ();
 	ASSERT_NE (nullptr, peer2);
 	ASSERT_TIMELY_EQ (5s, 1, peer2->received<nano::messages::node_id_handshake> ().size ());
@@ -908,7 +908,7 @@ TEST (tcp_server, handshake_messages_counted_once)
 
 	// The node connects to a listening peer and completes that handshake too
 	nano::test::peer_listener listener{ node };
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (listener.endpoint ()));
+	node.network.tcp_channels.start_tcp (listener.endpoint ());
 	auto const outbound = listener.accept ();
 	ASSERT_NE (nullptr, outbound);
 	ASSERT_TRUE (outbound->handshake ());
@@ -995,7 +995,7 @@ TEST (tcp_server, handshake_v1_response_rejected)
 	nano::test::peer_listener listener{ node };
 
 	// The node connects to the listening peer and opens the handshake with a query
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (listener.endpoint ()));
+	node.network.tcp_channels.start_tcp (listener.endpoint ());
 	auto const peer = listener.accept ();
 	ASSERT_NE (nullptr, peer);
 	ASSERT_TIMELY_EQ (5s, 1, peer->received<nano::messages::node_id_handshake> ().size ());
@@ -1030,7 +1030,7 @@ TEST (tcp_server, handshake_v1_reply_rejected)
 	nano::test::peer_listener listener{ node };
 
 	// The node connects to the listening peer and opens the handshake with a query
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (listener.endpoint ()));
+	node.network.tcp_channels.start_tcp (listener.endpoint ());
 	auto const peer = listener.accept ();
 	ASSERT_NE (nullptr, peer);
 	ASSERT_TIMELY_EQ (5s, 1, peer->received<nano::messages::node_id_handshake> ().size ());
@@ -1208,4 +1208,34 @@ TEST (tcp_server, to_handshake_status)
 	ASSERT_EQ (handshake_status::channel_rejected, nano::transport::to_handshake_status (admission_result::rejected));
 	ASSERT_EQ (handshake_status::channel_duplicate, nano::transport::to_handshake_status (admission_result::duplicate));
 	ASSERT_EQ (handshake_status::channel_occupied, nano::transport::to_handshake_status (admission_result::occupied));
+}
+
+/*
+ * A handshake that switched to realtime reports no error, one that never completed reports it as incomplete, and every other end reports the handshake error of the same name.
+ * A handshake an error cut short reports that error as it is
+ */
+TEST (tcp_server, to_error_code)
+{
+	using handshake_status = nano::transport::handshake_status;
+	ASSERT_FALSE (nano::transport::to_error_code (handshake_status::realtime));
+	ASSERT_EQ (nano::error_handshake::incomplete, nano::transport::to_error_code (handshake_status::handshake));
+	ASSERT_EQ (nano::error_handshake::incomplete, nano::transport::to_error_code (handshake_status::incomplete));
+	ASSERT_EQ (nano::error_handshake::realtime_disabled, nano::transport::to_error_code (handshake_status::realtime_disabled));
+	ASSERT_EQ (nano::error_handshake::invalid_message, nano::transport::to_error_code (handshake_status::invalid_message));
+	ASSERT_EQ (nano::error_handshake::wrong_network, nano::transport::to_error_code (handshake_status::wrong_network));
+	ASSERT_EQ (nano::error_handshake::outdated_version, nano::transport::to_error_code (handshake_status::outdated_version));
+	ASSERT_EQ (nano::error_handshake::unsupported_version, nano::transport::to_error_code (handshake_status::unsupported_version));
+	ASSERT_EQ (nano::error_handshake::own_node_id, nano::transport::to_error_code (handshake_status::own_node_id));
+	ASSERT_EQ (nano::error_handshake::genesis_mismatch, nano::transport::to_error_code (handshake_status::genesis_mismatch));
+	ASSERT_EQ (nano::error_handshake::missing_cookie, nano::transport::to_error_code (handshake_status::missing_cookie));
+	ASSERT_EQ (nano::error_handshake::invalid_signature, nano::transport::to_error_code (handshake_status::invalid_signature));
+	ASSERT_EQ (nano::error_handshake::channel_rejected, nano::transport::to_error_code (handshake_status::channel_rejected));
+	ASSERT_EQ (nano::error_handshake::channel_duplicate, nano::transport::to_error_code (handshake_status::channel_duplicate));
+	ASSERT_EQ (nano::error_handshake::channel_occupied, nano::transport::to_error_code (handshake_status::channel_occupied));
+
+	// How a handshake ended maps through its status, or passes the error that cut it short on
+	boost::system::error_code const reset{ boost::asio::error::connection_reset };
+	ASSERT_FALSE (nano::transport::to_error_code (nano::io_result<handshake_status>{ handshake_status::realtime }));
+	ASSERT_EQ (nano::error_handshake::own_node_id, nano::transport::to_error_code (nano::io_result<handshake_status>{ handshake_status::own_node_id }));
+	ASSERT_EQ (std::error_code{ reset }, nano::transport::to_error_code (nano::io_result<handshake_status>{ reset }));
 }

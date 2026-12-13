@@ -30,7 +30,7 @@ TEST (tcp_channels, no_self_incoming)
 	ASSERT_FALSE (node.network.merge_peer (node.network.endpoint ()));
 
 	// A connection forced to its own endpoint is dropped once the handshake shows its own node id, leaving no channel
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (node.network.endpoint ()));
+	node.network.tcp_channels.start_tcp (node.network.endpoint ());
 	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_node_id) >= 1);
 	ASSERT_TIMELY (5s, node.tcp_listener.all_sockets ().empty ());
 	ASSERT_TRUE (node.network.empty ());

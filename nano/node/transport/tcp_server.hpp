@@ -18,7 +18,8 @@ public:
 	tcp_server (nano::node &, std::shared_ptr<nano::transport::tcp_socket>);
 	~tcp_server ();
 
-	void start ();
+	// Runs the handshake, then the connection; `connect_callback` gets the handshake's outcome
+	void start (nano::transport::connect_callback connect_callback = nullptr);
 
 	void close ();
 	// Closes the connection without waiting, the callback runs once its socket is closed; safe to call from io context
@@ -43,10 +44,11 @@ public:
 private:
 	void stop ();
 
-	// Runs the connection to its end and closes it, whatever ended it
-	asio::awaitable<void> serve ();
-	// Serves the connection: the handshake, then realtime messages until one is invalid
-	asio::awaitable<nano::io_result<void>> run ();
+	// Serves the connection: the handshake, then realtime messages once it made a channel, closing the socket however it ends
+	asio::awaitable<void> serve (nano::transport::connect_callback connect_callback);
+	// Runs one phase of the connection to its end, logging an error or exception that ended it, and hands back what it returned
+	template <typename Value>
+	asio::awaitable<nano::io_result<Value>> guarded (asio::awaitable<nano::io_result<Value>> phase);
 	// Exchanges handshake messages until the connection switches to realtime mode or the handshake is aborted
 	asio::awaitable<nano::io_result<nano::transport::handshake_status>> perform_handshake ();
 	// Receives realtime messages until one is invalid
@@ -113,4 +115,6 @@ private: // Visitors
 
 // Maps the status of reading a handshake message to how the handshake goes, still going when it was read
 nano::transport::handshake_status to_handshake_status (nano::deserialize_message_status);
+// Maps how a handshake ended to what the connect callback hears: nothing for a channel, the reason it ended for, or the error that cut it short
+std::error_code to_error_code (nano::io_result<nano::transport::handshake_status> const &);
 }

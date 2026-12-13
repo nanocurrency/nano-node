@@ -1207,16 +1207,17 @@ TEST (network, merge_peer_refused_locally)
 	ASSERT_EQ (0, node.network.size ());
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::erase_dead));
 
-	// A merge inside the cooldown is recorded, then refused by the listener as one too many for the IP
-	ASSERT_FALSE (node.network.merge_peer (peer_endpoint));
+	// A merge inside the cooldown is initiated, then refused by the listener as one too many for the IP, which its callback hears
+	ASSERT_TRUE (node.network.merge_peer (peer_endpoint));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed));
 
-	// The refusal released the reachout, so the next merge is recorded again and refused again
-	ASSERT_FALSE (node.network.merge_peer (peer_endpoint));
+	// The refusal released the reachout, so the next merge is initiated again and refused again
+	ASSERT_TRUE (node.network.merge_peer (peer_endpoint));
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
-	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed));
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::max_per_ip, nano::stat::dir::out));
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::tcp, nano::stat::detail::merge_peer_failed));
 }
 
 /*

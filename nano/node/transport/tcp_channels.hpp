@@ -85,10 +85,10 @@ public:
 	// Takes the last keepalive received on a randomly picked channel, or nothing when the picks find none
 	std::optional<nano::messages::keepalive> sample_keepalive ();
 
-	// Connection start
-	bool start_tcp (
+	// Starts an outbound connection to the endpoint, the callback receives its outcome
+	void start_tcp (
 	nano::endpoint const & endpoint,
-	nano::transport::connect_callback callback = noop<nano::transport::connect_callback> ());
+	nano::transport::connect_callback callback = nullptr);
 
 	std::deque<std::shared_ptr<tcp_socket>> all_sockets () const;
 	std::deque<std::shared_ptr<tcp_server>> all_servers () const;

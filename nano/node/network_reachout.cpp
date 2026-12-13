@@ -1,3 +1,4 @@
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/network_formatting.hpp>
 #include <nano/lib/thread_roles.hpp>
@@ -226,7 +227,11 @@ void nano::network_reachout::reachout_preconfigured ()
 	for (auto const & peer : node.config.preconfigured_peers)
 	{
 		reachout (peer, node.network_params.network.default_node_port, [node_l = node.shared_from_this (), peer] (nano::tcp_endpoint const & endpoint, std::error_code ec) {
-			if (ec)
+			if (ec == nano::error_handshake::channel_duplicate)
+			{
+				node_l->logger.debug (nano::log::type::network, "Already connected to preconfigured peer '{}' ({})", peer, endpoint);
+			}
+			else if (ec)
 			{
 				// Log connection failures to explicitly configured peers, so misconfiguration is visible
 				node_l->logger.paced (1h, peer).warn (nano::log::type::network, "Failed to connect to preconfigured peer '{}' ({}): {}", peer, endpoint, nano::log::as_error (ec));
