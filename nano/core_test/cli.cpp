@@ -471,6 +471,54 @@ TEST (cli, wallet_password)
 	ASSERT_NE (std::string::npos, changed.output.find ("Pub: " + adhoc.pub.to_account () + " Prv: " + adhoc.prv.to_string () + "\n"));
 }
 
+/*
+ * wallet_decrypt_unsafe prints the key of every account the wallet holds one for. An account the wallet only
+ * watches has none: it is listed as watch-only and is no failure. Key data that yields no key is one
+ */
+TEST (cli, wallet_decrypt_unsafe_keyless_accounts)
+{
+	// A wallet that holds the key of one account and watches another, which no command line option adds
+	auto const path = nano::unique_path ().string ();
+	auto const id = nano::random_wallet_id ();
+	nano::keypair const adhoc;
+	nano::keypair const watched;
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		nano::inactive_node node (path, flags);
+		auto wallet = node.node->wallets.create (id);
+		ASSERT_NE (nullptr, wallet);
+		ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, /* generate work */ false));
+		ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	}
+
+	// The command succeeds and lists both accounts, the watched one without a key
+	auto const decrypted = run_cli_command (cli_options ({ { "wallet_decrypt_unsafe", "" }, { "wallet", id.to_string () }, { "data_path", path } }));
+	ASSERT_FALSE (decrypted.error);
+	ASSERT_NE (std::string::npos, decrypted.output.find ("Pub: " + adhoc.pub.to_account () + " Prv: " + adhoc.prv.to_string () + "\n"));
+	ASSERT_NE (std::string::npos, decrypted.output.find ("Pub: " + watched.pub.to_account () + " (watch-only)\n"));
+	ASSERT_EQ (std::string::npos, decrypted.output.find (watched.prv.to_string ()));
+
+	// A third account gets key data that yields no key
+	nano::keypair const unusable;
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		nano::inactive_node node (path, flags);
+		auto wallet = node.node->wallets.open (id);
+		ASSERT_NE (nullptr, wallet);
+		auto transaction = node.node->wallets_backend.tx_begin_write ();
+		wallet->store.entry_put_raw (transaction, unusable.pub, nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 0));
+	}
+
+	// The command fails for that account and prints no key for it, the other two are listed as before
+	auto const failed = run_cli_command (cli_options ({ { "wallet_decrypt_unsafe", "" }, { "wallet", id.to_string () }, { "data_path", path } }));
+	ASSERT_EQ (std::error_code (nano::error_wallet::bad_private_key), failed.error);
+	ASSERT_EQ (std::string::npos, failed.output.find (unusable.pub.to_account ()));
+	ASSERT_NE (std::string::npos, failed.output.find ("Pub: " + adhoc.pub.to_account () + " Prv: " + adhoc.prv.to_string () + "\n"));
+	ASSERT_NE (std::string::npos, failed.output.find ("Pub: " + watched.pub.to_account () + " (watch-only)\n"));
+}
+
 namespace
 {
 std::string call_cli_command (boost::program_options::variables_map const & vm)
