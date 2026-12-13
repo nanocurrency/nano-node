@@ -353,10 +353,8 @@ namespace websocket
 		/** Broadcast \p message to all session subscribing to the message topic. */
 		void broadcast (nano::websocket::message message_a);
 
-		std::uint16_t listening_port ()
-		{
-			return acceptor.local_endpoint ().port ();
-		}
+		/** Port the listener accepts connections on */
+		std::uint16_t listening_port ();
 
 		nano::wallet::wallets & get_wallets () const
 		{

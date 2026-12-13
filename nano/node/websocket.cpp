@@ -596,10 +596,10 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 
 void nano::websocket::listener::stop ()
 {
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	stopped = true;
 	acceptor.close ();
 
-	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	for (auto & weak_session : sessions)
 	{
 		auto session_ptr (weak_session.lock ());
@@ -637,6 +637,7 @@ nano::websocket::listener::listener (nano::logger & logger_a, nano::node & node_
 
 void nano::websocket::listener::run ()
 {
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	if (acceptor.is_open ())
 	{
 		accept ();
@@ -654,6 +655,16 @@ void nano::websocket::listener::accept ()
 
 void nano::websocket::listener::on_accept (boost::system::error_code ec)
 {
+	// Holding the mutex keeps stop from closing the acceptor while the next accept starts
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	if (stopped)
+	{
+		// A connection accepted as the listener stopped is dropped rather than served
+		boost::system::error_code ec_ignore;
+		socket.close (ec_ignore);
+		return;
+	}
+
 	if (ec)
 	{
 		logger.error (nano::log::type::websocket, "Accept failed: {}", ec.message ());
@@ -664,20 +675,20 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 		std::shared_ptr<nano::websocket::session> session;
 		session = std::make_shared<nano::websocket::session> (shared_from_this (), std::move (socket), logger);
 
-		// TODO: Why is this locking and unlocking mutex manually??
-		sessions_mutex.lock ();
 		sessions.push_back (session);
 		// Clean up expired sessions
 		sessions.erase (std::remove_if (sessions.begin (), sessions.end (), [] (auto & elem) { return elem.expired (); }), sessions.end ());
-		sessions_mutex.unlock ();
 
 		session->handshake ();
 	}
 
-	if (!stopped)
-	{
-		accept ();
-	}
+	accept ();
+}
+
+std::uint16_t nano::websocket::listener::listening_port ()
+{
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	return acceptor.local_endpoint ().port ();
 }
 
 void nano::websocket::listener::broadcast_confirmation (nano::block_confirmation_info const & confirmation, std::string const & subtype)
