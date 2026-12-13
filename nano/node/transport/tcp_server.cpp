@@ -10,6 +10,8 @@
 #include <nano/node/transport/tcp_listener.hpp>
 #include <nano/node/transport/tcp_server.hpp>
 
+#include <boost/scope/defer.hpp>
+
 #include <limits>
 #include <memory>
 #include <utility>
@@ -63,9 +65,9 @@ void nano::transport::tcp_server::async_close (std::function<void (boost::system
 }
 
 // Starting the server must be separate from the constructor to allow the socket to access shared_from_this
-void nano::transport::tcp_server::start ()
+void nano::transport::tcp_server::start (nano::transport::connect_callback connect_callback)
 {
-	task = nano::async::task (strand, serve ());
+	task = nano::async::task (strand, serve (std::move (connect_callback)));
 }
 
 void nano::transport::tcp_server::stop ()
@@ -77,11 +79,12 @@ void nano::transport::tcp_server::stop ()
 	}
 }
 
-auto nano::transport::tcp_server::serve () -> asio::awaitable<void>
+template <typename Value>
+auto nano::transport::tcp_server::guarded (asio::awaitable<nano::io_result<Value>> phase) -> asio::awaitable<nano::io_result<Value>>
 {
 	debug_assert (strand.running_in_this_thread ());
 
-	auto const ended = co_await nano::async::settle (run ());
+	auto ended = co_await nano::async::settle (std::move (phase));
 	debug_assert (strand.running_in_this_thread ());
 
 	if (!ended.result)
@@ -97,29 +100,43 @@ auto nano::transport::tcp_server::serve () -> asio::awaitable<void>
 		debug_assert (false, "unexpected exception");
 	}
 
-	// Ensure socket gets closed if task is stopped
-	async_close ();
+	co_return std::move (ended.result);
 }
 
-auto nano::transport::tcp_server::run () -> asio::awaitable<nano::io_result<void>>
+auto nano::transport::tcp_server::serve (nano::transport::connect_callback connect_callback) -> asio::awaitable<void>
 {
-	auto const handshake = co_await perform_handshake ();
+	debug_assert (strand.running_in_this_thread ());
+
+	// However the connection ends, its socket closes
+	boost::scope::defer_guard const close_on_exit{ [this] () {
+		async_close ();
+	} };
+
+	// The handshake comes first, and whoever started the connection hears how it ended before anything else happens on it
+	auto const handshake = co_await guarded (perform_handshake ());
+	if (connect_callback)
+	{
+		connect_callback (get_remote_endpoint (), to_error_code (handshake));
+		connect_callback = nullptr; // Lets go of what it captured, the connection may run for long
+	}
+
+	// An error cut the handshake short, guarded has logged it
 	if (!handshake)
 	{
-		co_return handshake.error ();
+		co_return;
 	}
 
-	// Only realtime mode is supported now
-	auto const status = handshake.value ();
-	if (status != handshake_status::realtime)
+	// It ended for a reason, without a channel
+	if (handshake.value () != handshake_status::realtime)
 	{
 		node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_abort);
-		node.logger.debug (nano::log::type::tcp_server, "Handshake aborted: {} ({})", to_string (status), get_remote_endpoint ());
+		node.logger.debug (nano::log::type::tcp_server, "Handshake aborted: {} ({})", to_string (handshake.value ()), get_remote_endpoint ());
 
-		co_return nano::io_success ();
+		co_return;
 	}
 
-	co_return co_await run_realtime ();
+	// It made a channel, which carries realtime messages until the connection ends
+	co_await guarded (run_realtime ());
 }
 
 bool nano::transport::tcp_server::alive () const
@@ -664,4 +681,18 @@ auto nano::transport::to_handshake_status (nano::deserialize_message_status stat
 	}
 
 	return handshake_status::invalid_message;
+}
+
+std::error_code nano::transport::to_error_code (nano::io_result<nano::transport::handshake_status> const & handshake)
+{
+	if (handshake.has_value ())
+	{
+		// It ended with a status, which names the outcome
+		return to_error_code (handshake.value ());
+	}
+	else
+	{
+		// An error cut it short
+		return handshake.error ();
+	}
 }
