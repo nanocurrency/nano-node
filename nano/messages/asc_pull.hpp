@@ -12,9 +12,7 @@
 
 namespace nano::messages
 {
-/**
- * Type of requested asc pull data
- */
+// Type of requested asc pull data
 enum class asc_pull_type : uint8_t
 {
 	invalid = 0x0,
@@ -62,9 +60,7 @@ public:
 	void deserialize_payload (nano::stream &);
 
 private: // Debug
-	/**
-	 * Asserts that payload type is consistent with actual payload
-	 */
+	// Asserts that payload type is consistent with actual payload
 	bool verify_consistency () const;
 
 public: // Payload definitions
@@ -152,11 +148,11 @@ public: // Payload
 	asc_pull_type type{ asc_pull_type::invalid };
 	id_t id{ 0 };
 
-	/** Payload depends on `asc_pull_type` */
+	// Payload depends on `asc_pull_type`
 	payload_variant payload;
 
 public:
-	/** Size of message without payload */
+	// Size of message without payload
 	constexpr static std::size_t partial_size = sizeof (type) + sizeof (id);
 
 public: // Logging
@@ -170,7 +166,7 @@ public: // Logging
  * [1]       type of the request; an unknown type is refused
  * [8]       id of the request, big endian
  * [...]     body of the type:
- *           blocks, blocks_random  [N x ...] blocks, each [1] block type then the block, then [1] not_a_block; at most 128 are kept
+ *           blocks, blocks_random  [N x ...] blocks, each [1] block type then the block, then [1] not_a_block; an unknown block type or a block cut short is refused, at most 128 are kept
  *           account_info           [32] account, [32] open block hash, [32] head block hash, [8] block count, big endian, [32] confirmed frontier hash, [8] confirmed height, big endian
  *           frontiers              [N x 64] accounts, each followed by its head block hash, then 64 zero bytes; a zero account or hash ends the list, at most 1000 are kept
  *           topo_index             [N x 40] entries, each [8] height, big endian, then [32] block hash, then 40 zero bytes; at most 1637 are kept
@@ -199,15 +195,16 @@ public:
 	void deserialize_payload (nano::stream &);
 
 private: // Debug
-	/**
-	 * Asserts that payload type is consistent with actual payload
-	 */
+	// Asserts that payload type is consistent with actual payload
 	bool verify_consistency () const;
 
 public: // Payload definitions
 	struct blocks_payload
 	{
-		/* Header allows for 16 bit extensions; 65536 bytes / 500 bytes (block size with some future margin) ~ 131 */
+		/*
+		 * Header allows for 16 bit extensions;
+		 * 65536 bytes / 500 bytes (block size with some future margin) ~ 131
+		 */
 		constexpr static std::size_t max_blocks = 128;
 
 		void serialize (nano::stream &) const;
@@ -241,7 +238,11 @@ public: // Payload definitions
 
 	struct frontiers_payload
 	{
-		/* Header allows for 16 bit extensions; 65536 bytes / 64 bytes (account + frontier) ~ 1024, but we need some space for null frontier terminator */
+		/*
+		 * Header allows for 16 bit extensions;
+		 * 65536 bytes / 64 bytes (account + frontier) ~ 1024,
+		 * but we need some space for null frontier terminator
+		 */
 		constexpr static std::size_t max_frontiers = 1000;
 
 		using frontier = std::pair<nano::account, nano::block_hash>;
@@ -262,7 +263,10 @@ public: // Payload definitions
 
 	struct topo_index_payload
 	{
-		/* Payload length is a 16-bit header field (<= 65535 bytes). At 40 bytes/entry (topo_height + hash) plus a 40-byte terminator: (65535 - 40) / 40 = 1637 max */
+		/*
+		 * Payload length is a 16-bit header field (<= 65535 bytes).
+		 * At 40 bytes/entry (topo_height + hash) plus a 40-byte terminator: (65535 - 40) / 40 = 1637 max
+		 */
 		constexpr static std::size_t max_entries = 1637;
 
 		void serialize (nano::stream &) const;
@@ -284,11 +288,11 @@ public: // Payload
 	asc_pull_type type{ asc_pull_type::invalid };
 	id_t id{ 0 };
 
-	/** Payload depends on `asc_pull_type` */
+	// Payload depends on `asc_pull_type`
 	payload_variant payload;
 
 public:
-	/** Size of message without payload */
+	// Size of message without payload
 	constexpr static std::size_t partial_size = sizeof (type) + sizeof (id);
 
 public: // Logging
