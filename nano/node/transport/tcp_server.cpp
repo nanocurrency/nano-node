@@ -84,10 +84,10 @@ auto nano::transport::tcp_server::serve () -> asio::awaitable<void>
 	auto const ended = co_await nano::async::settle (run ());
 	debug_assert (strand.running_in_this_thread ());
 
-	if (ended.ec)
+	if (!ended.result)
 	{
-		node.stats.inc (nano::stat::type::tcp_server_error, nano::to_stat_detail (ended.ec), nano::stat::dir::in);
-		node.logger.debug (nano::log::type::tcp_server, "Server stopped due to error: {} ({})", ended.ec, get_remote_endpoint ());
+		node.stats.inc (nano::stat::type::tcp_server_error, nano::to_stat_detail (ended.result.error ()), nano::stat::dir::in);
+		node.logger.debug (nano::log::type::tcp_server, "Server stopped due to error: {} ({})", ended.result.error (), get_remote_endpoint ());
 	}
 
 	// A bug in one connection must not take the node down, so it only closes that connection

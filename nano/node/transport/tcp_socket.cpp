@@ -296,7 +296,7 @@ void nano::transport::tcp_socket::spawn_for_callback (asio::awaitable<nano::io_r
 {
 	debug_assert (callback);
 	// The callback runs on the strand, and settle lets no exception reach it
-	asio::co_spawn (strand, nano::async::settle (std::move (operation)), [callback, /* lifetime guard */ this_s = shared_from_this ()] (std::exception_ptr const &, nano::async::settled const & ended) {
+	asio::co_spawn (strand, nano::async::settle (std::move (operation)), [callback, /* lifetime guard */ this_s = shared_from_this ()] (std::exception_ptr const &, nano::async::settled<void> const & ended) {
 		// A bug in one connection must not take the node down, so it only closes that connection
 		if (ended.unexpected)
 		{
@@ -304,7 +304,7 @@ void nano::transport::tcp_socket::spawn_for_callback (asio::awaitable<nano::io_r
 			debug_assert (false, "unexpected exception");
 			this_s->close_impl ();
 		}
-		callback (ended.ec); // Empty on success
+		callback (ended.result.error ()); // Empty on success
 	});
 }
 
