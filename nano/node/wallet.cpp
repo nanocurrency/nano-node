@@ -1267,7 +1267,7 @@ std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & se
 	}
 	if (block != nullptr)
 	{
-		if (action_complete (block, account, generate_work, details))
+		if (!action_complete (block, account, generate_work, details))
 		{
 			// Return null block after work generation or ledger process error
 			block = nullptr;
@@ -1321,7 +1321,7 @@ std::shared_ptr<nano::block> wallet::change_action (nano::account const & source
 	}
 	if (block != nullptr)
 	{
-		if (action_complete (block, source, generate_work, details))
+		if (!action_complete (block, source, generate_work, details))
 		{
 			// Return null block after work generation or ledger process error
 			block = nullptr;
@@ -1479,7 +1479,7 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 
 	if (!error && block != nullptr && cached_hash.is_zero ())
 	{
-		if (action_complete (block, source, generate_work, details))
+		if (!action_complete (block, source, generate_work, details))
 		{
 			// Return null block after work generation or ledger process error
 			block = nullptr;
@@ -1488,36 +1488,45 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 	return { block ? block->hash () : cached_hash, std::move (block), error };
 }
 
-bool wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details)
+auto wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<void>
 {
-	bool error{ false };
+	debug_assert (block != nullptr);
+
 	// Unschedule any work caching for this account
 	wallets.delayed_work->erase (account);
-	if (block != nullptr)
-	{
-		auto required_difficulty{ wallets.network_params.work.threshold (block->work_version (), details) };
-		if (wallets.network_params.work.difficulty (*block) < required_difficulty)
-		{
-			logger.info (nano::log::type::wallet, "Cached or provided work for block: {}, account {}: is invalid, regenerating...",
-			block->hash (),
-			account);
 
-			debug_assert (required_difficulty <= wallets.node.max_work_generate_difficulty (block->work_version ()));
-			error = !wallets.node.work_generate_blocking (*block, required_difficulty).has_value ();
-		}
-		if (!error)
+	auto required_difficulty{ wallets.network_params.work.threshold (block->work_version (), details) };
+	if (wallets.network_params.work.difficulty (*block) < required_difficulty)
+	{
+		logger.info (nano::log::type::wallet, "Cached or provided work for block: {}, account {}: is invalid, regenerating...",
+		block->hash (),
+		account);
+
+		debug_assert (required_difficulty <= wallets.node.max_work_generate_difficulty (block->work_version ()));
+		if (!wallets.node.work_generate_blocking (*block, required_difficulty).has_value ())
 		{
-			auto result = wallets.node.process_local (block);
-			error = !result || result.value () != nano::block_status::progress;
-			debug_assert (error || block->sideband ().details == details);
-		}
-		if (!error && generate_work)
-		{
-			// Pregenerate work for next block based on the block just created
-			work_ensure (account, block->hash ());
+			return nano::error_wallet::work_generation_failed;
 		}
 	}
-	return error;
+
+	auto const processed = wallets.node.process_local (block);
+	if (!processed)
+	{
+		// A stopping or busy node drops the block, or only its result once the block is committed
+		return nano::error_wallet::block_outcome_unknown;
+	}
+	if (processed.value () != nano::block_status::progress)
+	{
+		return nano::error_wallet::block_rejected;
+	}
+	debug_assert (block->sideband ().details == details);
+
+	if (generate_work)
+	{
+		// Pregenerate work for next block based on the block just created
+		work_ensure (account, block->hash ());
+	}
+	return {};
 }
 
 bool wallet::change_sync (nano::account const & source, nano::account const & representative)

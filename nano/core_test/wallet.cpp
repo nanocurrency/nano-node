@@ -5,6 +5,7 @@
 #include <nano/lib/work_version.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
+#include <nano/node/block_processor.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/wallet.hpp>
@@ -2565,4 +2566,63 @@ TEST (wallet_store, account_count)
 	ASSERT_TRUE (backend.entry_del (transaction, wallet.handle, nano::wallet::wallet_store::seed_special));
 	ASSERT_TRUE (backend.entry_del (transaction, wallet.handle, nano::wallet::wallet_store::deterministic_index_special));
 	ASSERT_EQ (2, wallet.account_count (transaction));
+}
+
+/*
+ * Completing a block gives it valid work and has the node process it. It names the reason when either fails: no
+ * work could be generated, the node did not accept the block, or the node did not report what became of it
+ */
+TEST (wallet, action_complete)
+{
+	// A node that generates no work itself
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.work_threads = 0;
+	config.enable_voting = false;
+	auto & node = *system.add_node (config);
+	ASSERT_FALSE (node.work_generation_enabled ());
+	auto wallet = system.wallet (0);
+	auto const & genesis = nano::dev::genesis_key;
+	auto const root = nano::dev::genesis->hash ();
+	nano::block_details const details{ nano::epoch::epoch_0, /* is send */ true, /* is receive */ false, /* is epoch */ false };
+
+	// A send off the genesis frontier, the amount tells one from another
+	nano::block_builder builder;
+	auto const make_send = [&] (nano::uint128_t const & amount, uint64_t work) {
+		return builder.state ()
+		.account (genesis.pub)
+		.previous (root)
+		.representative (genesis.pub)
+		.balance (nano::dev::constants.genesis_amount - amount)
+		.link (genesis.pub)
+		.sign (genesis.prv, genesis.pub)
+		.work (work)
+		.build ();
+	};
+
+	// Work that is not valid for the send, and work that is
+	uint64_t invalid_work = 0;
+	while (nano::dev::network_params.work.difficulty (nano::work_version::work_1, root, invalid_work) >= nano::dev::network_params.work.threshold (nano::work_version::work_1, details))
+	{
+		++invalid_work;
+	}
+	auto const valid_work = system.work.generate (root).value ();
+
+	// A block without valid work stays out of the ledger when none can be generated
+	ASSERT_EQ (nano::error_wallet::work_generation_failed, wallet->action_complete (make_send (1, invalid_work), genesis.pub, /* generate work */ false, details).error ());
+	ASSERT_EQ (root, node.latest (genesis.pub));
+
+	// With valid work the node takes the block
+	auto const send = make_send (1, valid_work);
+	ASSERT_TRUE (wallet->action_complete (send, genesis.pub, /* generate work */ false, details));
+	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
+
+	// Another send off the same frontier is a fork, which the node does not accept
+	ASSERT_EQ (nano::error_wallet::block_rejected, wallet->action_complete (make_send (2, valid_work), genesis.pub, /* generate work */ false, details).error ());
+	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
+
+	// With the block processor stopped the node reports no outcome, not even for a block it would reject
+	node.block_processor.stop ();
+	ASSERT_EQ (nano::error_wallet::block_outcome_unknown, wallet->action_complete (make_send (3, valid_work), genesis.pub, /* generate work */ false, details).error ());
+	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 }

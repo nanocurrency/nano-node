@@ -311,6 +311,10 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Bad private key";
 		case nano::error_wallet::bad_public_key:
 			return "Bad public key";
+		case nano::error_wallet::block_outcome_unknown:
+			return "Node did not report the outcome of the block";
+		case nano::error_wallet::block_rejected:
+			return "Block was rejected by the node";
 		case nano::error_wallet::invalid_password:
 			return "Invalid password";
 		case nano::error_wallet::wallet_create_failed:
@@ -323,6 +327,8 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Wallet is locked";
 		case nano::error_wallet::wallet_not_found:
 			return "Wallet not found";
+		case nano::error_wallet::work_generation_failed:
+			return "Work generation cancellation or failure";
 	}
 
 	return "Invalid error code";

@@ -60,10 +60,13 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Account is watch-only", make_error_code (nano::error_wallet::account_watch_only).message ());
 	ASSERT_EQ ("Bad private key", make_error_code (nano::error_wallet::bad_private_key).message ());
 	ASSERT_EQ ("Bad public key", make_error_code (nano::error_wallet::bad_public_key).message ());
+	ASSERT_EQ ("Node did not report the outcome of the block", make_error_code (nano::error_wallet::block_outcome_unknown).message ());
+	ASSERT_EQ ("Block was rejected by the node", make_error_code (nano::error_wallet::block_rejected).message ());
 	ASSERT_EQ ("Invalid password", make_error_code (nano::error_wallet::invalid_password).message ());
 	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
 	ASSERT_EQ ("Failed to import wallet", make_error_code (nano::error_wallet::wallet_import_failed).message ());
 	ASSERT_EQ ("Failed to create wallet. Increase lmdb_max_dbs in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
 	ASSERT_EQ ("Wallet is locked", make_error_code (nano::error_wallet::wallet_locked).message ());
 	ASSERT_EQ ("Wallet not found", make_error_code (nano::error_wallet::wallet_not_found).message ());
+	ASSERT_EQ ("Work generation cancellation or failure", make_error_code (nano::error_wallet::work_generation_failed).message ());
 }

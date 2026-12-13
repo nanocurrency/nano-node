@@ -205,12 +205,15 @@ enum class error_wallet
 	account_watch_only, // The wallet holds the account without a key
 	bad_private_key, // The key data stored for the account does not yield its key
 	bad_public_key, // The key is one of the wallet's own entries, not an account
+	block_outcome_unknown, // The node gave no outcome for the block, which may have reached the ledger all the same
+	block_rejected, // The node did not accept the block the wallet made
 	invalid_password, // The password does not unlock the wallet
 	wallet_create_failed, // The wallet could not be created
 	wallet_import_failed, // The export could not be read as a wallet
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet
 	wallet_locked, // The wallet has to be unlocked first
-	wallet_not_found // No wallet has the id, or the wallet was destroyed while it was still held
+	wallet_not_found, // No wallet has the id, or the wallet was destroyed while it was still held
+	work_generation_failed // No work was generated for the block the wallet made
 };
 } // nano errors
 
