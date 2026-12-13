@@ -2483,3 +2483,51 @@ TEST (wallet, deterministic_restore_locked)
 	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->deterministic_restore ().error ());
 	ASSERT_EQ (index, wallet->get_deterministic_index ());
 }
+
+/*
+ * The entries of a wallet are everything its store holds: the wallet's own entries first, then every account it
+ * lists, whatever kind of account it is, each with the key data and work the store keeps for it
+ */
+TEST (wallet, entries)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	auto wallet = system.wallet (0);
+
+	// An account of each kind: one with a key of its own and work cached for it, one from the seed and one that is only watched
+	nano::keypair adhoc;
+	ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->set_work (adhoc.pub, /* work */ 42));
+	ASSERT_TRUE (wallet->deterministic_insert (/* generate work */ false));
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	auto const entries = wallet->entries ();
+	ASSERT_TRUE (entries);
+
+	// The wallet's own entries come first, then the accounts the wallet lists, in the same order
+	uint64_t const special_count = nano::wallet::wallet_store::special_count;
+	ASSERT_EQ (special_count + 3, entries.value ().size ());
+	std::vector<nano::account> listed;
+	for (uint64_t i = 0; i < entries.value ().size (); ++i)
+	{
+		auto const & account = entries.value ()[i].first;
+		if (i < special_count)
+		{
+			EXPECT_EQ (nano::account{ i }, account);
+		}
+		else
+		{
+			listed.push_back (account);
+		}
+	}
+	EXPECT_EQ (wallet->accounts (), listed);
+
+	// Every entry holds what the store keeps for its account
+	auto transaction = node.wallets_backend.tx_begin_read ();
+	for (auto const & [account, stored] : entries.value ())
+	{
+		auto const kept = wallet->store.entry_get_raw (transaction, account);
+		EXPECT_EQ (kept.key, stored.key);
+		EXPECT_EQ (kept.work, stored.work);
+	}
+}

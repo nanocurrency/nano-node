@@ -1,5 +1,67 @@
 #include <nano/test_common/hooked_wallets_backend.hpp>
 
+#include <optional>
+
+namespace
+{
+// Read transaction of the wrapped backend that tells the hooked one when it is over
+class hooked_read_transaction_impl final : public nano::store::read_transaction_impl
+{
+public:
+	hooked_read_transaction_impl (nano::test::hooked_wallets_backend const &, nano::store::read_transaction inner);
+	~hooked_read_transaction_impl () override;
+
+	void * get_handle () const override;
+	void reset () override;
+	void renew () override;
+
+private:
+	nano::test::hooked_wallets_backend const & backend;
+	std::optional<nano::store::read_transaction> inner;
+};
+}
+
+/*
+ * hooked_read_transaction_impl
+ */
+
+hooked_read_transaction_impl::hooked_read_transaction_impl (nano::test::hooked_wallets_backend const & backend_a, nano::store::read_transaction inner_a) :
+	nano::store::read_transaction_impl{ inner_a.store_id () },
+	backend{ backend_a },
+	inner{ std::move (inner_a) }
+{
+}
+
+hooked_read_transaction_impl::~hooked_read_transaction_impl ()
+{
+	// The hook runs once the wrapped transaction is gone
+	inner.reset ();
+
+	if (backend.after_read_transaction)
+	{
+		backend.after_read_transaction ();
+	}
+}
+
+void * hooked_read_transaction_impl::get_handle () const
+{
+	return inner->get_handle ();
+}
+
+void hooked_read_transaction_impl::reset ()
+{
+	inner->reset ();
+}
+
+void hooked_read_transaction_impl::renew ()
+{
+	inner->renew ();
+}
+
+/*
+ * hooked_wallets_backend
+ */
+
 nano::test::hooked_wallets_backend::hooked_wallets_backend (nano::wallet::wallets_backend & inner_a) :
 	inner{ inner_a }
 {
@@ -15,7 +77,7 @@ void nano::test::hooked_wallets_backend::notify () const
 
 nano::store::read_transaction nano::test::hooked_wallets_backend::tx_begin_read () const
 {
-	return inner.tx_begin_read ();
+	return nano::store::read_transaction{ std::make_unique<hooked_read_transaction_impl> (*this, inner.tx_begin_read ()) };
 }
 
 nano::store::write_transaction nano::test::hooked_wallets_backend::tx_begin_write ()
