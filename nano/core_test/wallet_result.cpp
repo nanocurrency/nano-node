@@ -57,7 +57,9 @@ TEST (wallet_result, value)
 TEST (wallet_result, error_message)
 {
 	ASSERT_EQ ("Account not found in wallet", make_error_code (nano::error_wallet::account_not_found).message ());
+	ASSERT_EQ ("Account not found", make_error_code (nano::error_wallet::account_not_opened).message ());
 	ASSERT_EQ ("Account is watch-only", make_error_code (nano::error_wallet::account_watch_only).message ());
+	ASSERT_EQ ("Wallet action was cancelled", make_error_code (nano::error_wallet::action_cancelled).message ());
 	ASSERT_EQ ("Bad private key", make_error_code (nano::error_wallet::bad_private_key).message ());
 	ASSERT_EQ ("Bad public key", make_error_code (nano::error_wallet::bad_public_key).message ());
 	ASSERT_EQ ("Node did not report the outcome of the block", make_error_code (nano::error_wallet::block_outcome_unknown).message ());

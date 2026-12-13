@@ -202,7 +202,9 @@ enum class error_wallet
 {
 	generic = 1, // A wallet failure without a code of its own
 	account_not_found, // The wallet holds no entry for the account
+	account_not_opened, // The account has no block in the ledger yet
 	account_watch_only, // The wallet holds the account without a key
+	action_cancelled, // The action was dropped before it ran, because the wallets are stopping or the wallet was destroyed
 	bad_private_key, // The key data stored for the account does not yield its key
 	bad_public_key, // The key is one of the wallet's own entries, not an account
 	block_outcome_unknown, // The node gave no outcome for the block, which may have reached the ledger all the same

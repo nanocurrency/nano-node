@@ -1177,7 +1177,7 @@ TEST (wallet, epoch_2_validation)
 	ASSERT_LT (tries, max_tries);
 
 	// Test a change block
-	ASSERT_NE (nullptr, wallet.change_action (nano::dev::genesis_key.pub, nano::keypair ().pub, 1));
+	ASSERT_TRUE (wallet.change_action (nano::dev::genesis_key.pub, nano::keypair ().pub, 1));
 }
 
 // Receiving from an upgraded account uses the lower threshold and upgrades the receiving account
@@ -2625,4 +2625,60 @@ TEST (wallet, action_complete)
 	node.block_processor.stop ();
 	ASSERT_EQ (nano::error_wallet::block_outcome_unknown, wallet->action_complete (make_send (3, valid_work), genesis.pub, /* generate work */ false, details).error ());
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
+}
+
+/*
+ * Changing an account's representative returns the block it made, or the reason it made none: a locked wallet, an
+ * account the wallet does not hold or only watches, an account without a block to build on, or work that could
+ * not be generated
+ */
+TEST (wallet, change_action_reasons)
+{
+	// A node that generates no work itself
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.work_threads = 0;
+	config.enable_voting = false;
+	auto & node = *system.add_node (config);
+	ASSERT_FALSE (node.work_generation_enabled ());
+	auto wallet = system.wallet (0);
+	auto const & genesis = nano::dev::genesis_key;
+	auto const root = nano::dev::genesis->hash ();
+	nano::keypair representative;
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+
+	// An account the wallet does not hold
+	nano::keypair absent;
+	ASSERT_EQ (nano::error_wallet::account_not_found, wallet->change_action (absent.pub, representative.pub).error ());
+
+	// An account it only watches
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	ASSERT_EQ (nano::error_wallet::account_watch_only, wallet->change_action (watched.pub, representative.pub).error ());
+
+	// An account it holds the key of, which has no block yet
+	nano::keypair unopened;
+	ASSERT_TRUE (wallet->insert_adhoc (unopened.prv, /* generate work */ false));
+	ASSERT_EQ (nano::error_wallet::account_not_opened, wallet->change_action (unopened.pub, representative.pub).error ());
+
+	// Work that is not valid for a block on the genesis frontier, where none can be generated in its place
+	uint64_t invalid_work = 1;
+	while (nano::dev::network_params.work.difficulty (nano::work_version::work_1, root, invalid_work) >= nano::dev::network_params.work.threshold (nano::work_version::work_1, nano::block_details{}))
+	{
+		++invalid_work;
+	}
+	ASSERT_EQ (nano::error_wallet::work_generation_failed, wallet->change_action (genesis.pub, representative.pub, invalid_work).error ());
+	ASSERT_EQ (root, node.latest (genesis.pub));
+
+	// A locked wallet refuses whatever the account
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->change_action (genesis.pub, representative.pub).error ());
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->change_action (absent.pub, representative.pub).error ());
+
+	// Unlocked and with valid work, the change is made and returned
+	ASSERT_TRUE (wallet->enter_password (""));
+	auto const changed = wallet->change_action (genesis.pub, representative.pub, system.work.generate (root).value (), /* generate work */ false);
+	ASSERT_TRUE (changed);
+	ASSERT_EQ (changed.value ()->hash (), node.latest (genesis.pub));
+	ASSERT_EQ (representative.pub, changed.value ()->representative_field ().value ());
 }

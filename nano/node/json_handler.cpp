@@ -863,21 +863,20 @@ void nano::json_handler::account_representative_set ()
 		if (!rpc_l->ec)
 		{
 			auto work (rpc_l->work_optional_impl ());
+			// Checked when the request is made: left to the queued action alone, the request would run once the wallet is unlocked or holds the account
+			rpc_l->wallet_locked_impl (wallet);
+			rpc_l->wallet_account_impl (wallet, account);
 			if (!rpc_l->ec && work)
 			{
-				rpc_l->wallet_locked_impl (wallet);
-				rpc_l->wallet_account_impl (wallet, account);
+				// Work given with the request has to be valid for the block the wallet is going to make
+				auto block_transaction = rpc_l->node.ledger.tx_begin_read ();
+				auto info (rpc_l->account_info_impl (block_transaction, account));
 				if (!rpc_l->ec)
 				{
-					auto block_transaction = rpc_l->node.ledger.tx_begin_read ();
-					auto info (rpc_l->account_info_impl (block_transaction, account));
-					if (!rpc_l->ec)
+					nano::block_details details (info.epoch (), false, false, false);
+					if (rpc_l->node.network_params.work.difficulty (nano::work_version::work_1, info.head, work) < rpc_l->node.network_params.work.threshold (nano::work_version::work_1, details))
 					{
-						nano::block_details details (info.epoch (), false, false, false);
-						if (rpc_l->node.network_params.work.difficulty (nano::work_version::work_1, info.head, work) < rpc_l->node.network_params.work.threshold (nano::work_version::work_1, details))
-						{
-							rpc_l->ec = nano::error_common::invalid_work;
-						}
+						rpc_l->ec = nano::error_common::invalid_work;
 					}
 				}
 			}
@@ -894,17 +893,17 @@ void nano::json_handler::account_representative_set ()
 				auto response_a (rpc_l->response);
 				auto response_data (std::make_shared<boost::property_tree::ptree> (rpc_l->response_l));
 				wallet->change_async (
-				account, representative, [response_a, response_data] (std::shared_ptr<nano::block> const & block) {
-					if (block != nullptr)
+				account, representative, [response_a, response_data] (auto const & changed) {
+					if (changed)
 					{
-						response_data->put ("block", block->hash ().to_string ());
+						response_data->put ("block", changed.value ()->hash ().to_string ());
 						std::stringstream ostream;
 						boost::property_tree::write_json (ostream, *response_data);
 						response_a (ostream.str ());
 					}
 					else
 					{
-						json_error_response (response_a, "Error generating block");
+						json_error_response (response_a, make_error_code (changed.error ()).message ());
 					}
 				},
 				work, generate_work);
@@ -5182,7 +5181,7 @@ void nano::json_handler::wallet_representative_set ()
 				for (auto & account : accounts)
 				{
 					wallet->change_async (
-					account, representative, [] (std::shared_ptr<nano::block> const &) {}, 0, false);
+					account, representative, [] (auto const &) {}, 0, false);
 				}
 			}
 		}

@@ -267,6 +267,9 @@ public:
 		uint32_t count; // Accounts restored from the seed, as counted by the transaction that restored them
 	};
 
+	// Called with the block a queued action made, or the reason it made none
+	using block_callback = std::function<void (result<std::shared_ptr<nano::block>> const &)>;
+
 public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path);
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
@@ -335,7 +338,8 @@ public:
 	result<nano::raw_key> fetch_prv (nano::account const & pub) const;
 
 	// Block actions
-	std::shared_ptr<nano::block> change_action (nano::account const & source, nano::account const & representative, uint64_t work = 0, bool generate_work = true);
+	// Changes the account's representative in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto change_action (nano::account const & source, nano::account const & representative, uint64_t work = 0, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
 	std::shared_ptr<nano::block> receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work = 0, bool generate_work = true);
 	std::shared_ptr<nano::block> send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
 	// Gives the block valid work, has the node process it and schedules work for the account's next block
@@ -343,7 +347,8 @@ public:
 
 	// Sync/async block operations
 	bool change_sync (nano::account const & source, nano::account const & representative);
-	void change_async (nano::account const & source, nano::account const & representative, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work = 0, bool generate_work = true);
+	// Queues change_action and calls action with what it returned, or with action_cancelled when it never ran
+	void change_async (nano::account const & source, nano::account const & representative, block_callback const & action, uint64_t work = 0, bool generate_work = true);
 	bool receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount);
 	void receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work = 0, bool generate_work = true);
 	nano::block_hash send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount);

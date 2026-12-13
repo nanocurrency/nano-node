@@ -1276,7 +1276,7 @@ std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & se
 	return block;
 }
 
-std::shared_ptr<nano::block> wallet::change_action (nano::account const & source, nano::account const & representative, uint64_t work, bool generate_work)
+auto wallet::change_action (nano::account const & source, nano::account const & representative, uint64_t work, bool generate_work) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
@@ -1285,47 +1285,46 @@ std::shared_ptr<nano::block> wallet::change_action (nano::account const & source
 
 		if (closed)
 		{
-			return nullptr;
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto transaction (wallets.tx_begin_read ());
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
-		if (store.valid_password (transaction))
-		{
-			auto info = wallets.ledger.any.account_get (ledger_txn, source);
-			auto prv_result = store.fetch (transaction, source);
-			if (info && prv_result)
-			{
-				logger.info (nano::log::type::wallet, "Changing representative for account: {} to: {}",
-				source,
-				representative);
 
-				if (work == 0)
-				{
-					auto const cached = store.work_get (transaction, source);
-					work = cached ? cached.value () : 0;
-				}
-				// The change keeps the balance and only replaces the representative
-				block = std::make_shared<nano::state_block> (source, info->head, representative, info->balance, 0, prv_result.value (), source, work);
-				details.epoch = info->epoch ();
-			}
-			else
-			{
-				logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, account or signing key unavailable", source);
-			}
-		}
-		else
+		// The key the block is signed with, which a locked wallet does not give out
+		auto prv_result = store.fetch (transaction, source);
+		if (!prv_result)
 		{
-			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, wallet locked", source);
+			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed ({})", source, make_error_code (prv_result.error ()).message ());
+			return prv_result.error ();
 		}
+
+		// The block goes on the account's frontier, which an account without blocks does not have
+		auto info = wallets.ledger.any.account_get (ledger_txn, source);
+		if (!info)
+		{
+			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, account has no blocks", source);
+			return nano::error_wallet::account_not_opened;
+		}
+
+		logger.info (nano::log::type::wallet, "Changing representative for account: {} to: {}",
+		source,
+		representative);
+
+		if (work == 0)
+		{
+			auto const cached = store.work_get (transaction, source);
+			work = cached ? cached.value () : 0;
+		}
+		// The change keeps the balance and only replaces the representative
+		block = std::make_shared<nano::state_block> (source, info->head, representative, info->balance, 0, prv_result.value (), source, work);
+		details.epoch = info->epoch ();
 	}
-	if (block != nullptr)
+
+	auto const completed = action_complete (block, source, generate_work, details);
+	if (!completed)
 	{
-		if (!action_complete (block, source, generate_work, details))
-		{
-			// Return null block after work generation or ledger process error
-			block = nullptr;
-		}
+		return completed.error ();
 	}
 	return block;
 }
@@ -1534,20 +1533,19 @@ bool wallet::change_sync (nano::account const & source, nano::account const & re
 	std::promise<bool> result;
 	std::future<bool> future = result.get_future ();
 	change_async (
-	source, representative, [&result] (std::shared_ptr<nano::block> const & block) {
-		result.set_value (block == nullptr);
+	source, representative, [&result] (auto const & changed) {
+		result.set_value (!changed);
 	});
 	return future.get ();
 }
 
-void wallet::change_async (nano::account const & source, nano::account const & representative, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work, bool generate_work)
+void wallet::change_async (nano::account const & source, nano::account const & representative, block_callback const & action, uint64_t work, bool generate_work)
 {
 	auto run = [source, representative, action, work, generate_work] (wallet & wallet) {
-		auto block = wallet.change_action (source, representative, work, generate_work);
-		action (block);
+		action (wallet.change_action (source, representative, work, generate_work));
 	};
 	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [action] {
-		action (nullptr);
+		action (nano::error_wallet::action_cancelled);
 	});
 }
 

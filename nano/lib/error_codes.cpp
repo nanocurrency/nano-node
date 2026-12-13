@@ -305,8 +305,12 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Unknown error";
 		case nano::error_wallet::account_not_found:
 			return "Account not found in wallet";
+		case nano::error_wallet::account_not_opened:
+			return "Account not found";
 		case nano::error_wallet::account_watch_only:
 			return "Account is watch-only";
+		case nano::error_wallet::action_cancelled:
+			return "Wallet action was cancelled";
 		case nano::error_wallet::bad_private_key:
 			return "Bad private key";
 		case nano::error_wallet::bad_public_key:

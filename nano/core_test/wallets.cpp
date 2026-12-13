@@ -1393,10 +1393,14 @@ TEST (wallets, cancel_actions_on_stop)
 		EXPECT_EQ (nullptr, block);
 		cancelled.inc ();
 	};
+	auto result_callback = [cancelled] (auto const & made) {
+		EXPECT_EQ (nano::error_wallet::action_cancelled, made.error ());
+		cancelled.inc ();
+	};
 
 	// Keep the action worker unstarted so all three requests are still queued when stop runs
 	wallet->send_async (source.pub, source.pub, 1, callback);
-	wallet->change_async (source.pub, source.pub, callback);
+	wallet->change_async (source.pub, source.pub, result_callback);
 	wallet->receive_async (send->hash (), source.pub, amount, source.pub, callback);
 	wallets.stop ();
 	EXPECT_EQ (3, cancelled.value ());
@@ -1466,8 +1470,12 @@ TEST (wallets, cancel_actions_queued_after_delete)
 		EXPECT_EQ (nullptr, block);
 		cancelled.inc ();
 	};
+	auto result_callback = [cancelled] (auto const & made) {
+		EXPECT_EQ (nano::error_wallet::action_cancelled, made.error ());
+		cancelled.inc ();
+	};
 	wallet->send_async (source.pub, source.pub, 1, callback);
-	wallet->change_async (source.pub, source.pub, callback);
+	wallet->change_async (source.pub, source.pub, result_callback);
 	wallet->receive_async (nano::dev::genesis->hash (), source.pub, 1, source.pub, callback);
 	EXPECT_EQ (3, cancelled.value ());
 
@@ -1721,7 +1729,7 @@ TEST (wallets, destroyed_wallet_block_actions)
 	// None of the actions makes a block, with or without a send id
 	EXPECT_EQ (nullptr, wallet->send_action (source.pub, source.pub, 1, /* work */ 0, /* generate work */ false));
 	EXPECT_EQ (nullptr, wallet->send_action (source.pub, source.pub, 1, /* work */ 0, /* generate work */ false, std::string{ "id" }));
-	EXPECT_EQ (nullptr, wallet->change_action (source.pub, source.pub, /* work */ 0, /* generate work */ false));
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_action (source.pub, source.pub, /* work */ 0, /* generate work */ false).error ());
 	EXPECT_EQ (nullptr, wallet->receive_action (send->hash (), source.pub, amount, source.pub, /* work */ 0, /* generate work */ false));
 	EXPECT_EQ (send->hash (), node.latest (source.pub));
 }
@@ -1882,7 +1890,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
 		[unknown] (nano::wallet::wallet & wallet) { wallet.send_action (unknown.pub, unknown.pub, 1, /* work */ 0, /* generate work */ false); },
-		[unknown] (nano::wallet::wallet & wallet) { wallet.change_action (unknown.pub, unknown.pub, /* work */ 0, /* generate work */ false); },
+		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.change_action (unknown.pub, unknown.pub, /* work */ 0, /* generate work */ false); },
 		[send, key, amount] (nano::wallet::wallet & wallet) { wallet.receive_action (send->hash (), key.pub, amount, key.pub, /* work */ 0, /* generate work */ false); },
 	};
 
