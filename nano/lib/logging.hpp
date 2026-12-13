@@ -204,6 +204,9 @@ private:
 	static void initialize_common (nano::log_config const &, std::optional<std::filesystem::path> data_path);
 
 public:
+	// Logs the type from this level up on this logger only, in place of the level the config gives the type; its trace events keep the configured levels
+	void set_level (nano::log::type type, nano::log::level level);
+
 	template <class... Args>
 	void log (nano::log::level level, nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 

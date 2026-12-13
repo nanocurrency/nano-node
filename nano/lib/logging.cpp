@@ -238,6 +238,11 @@ nano::logger::~logger ()
 	flush ();
 }
 
+void nano::logger::set_level (nano::log::type type, nano::log::level level)
+{
+	get_logger (type).set_level (to_spdlog_level (level));
+}
+
 spdlog::logger & nano::logger::get_logger (nano::log::type type, nano::log::detail detail)
 {
 	// A whole type's logger, which every call but tracing asks for, is read without the lock once it is made

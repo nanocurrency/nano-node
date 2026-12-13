@@ -219,21 +219,11 @@ TEST (log_site, identity)
  */
 TEST (log_site, due_holds_back)
 {
-	// Log nowhere for the length of the test, the test type at info and the generic type at debug, and go back to the test defaults after
-	auto config = nano::log_config::tests_default ();
-	config.console.enable = false;
-	config.levels[{ nano::log::type::test, nano::log::detail::all }] = nano::log::level::info;
-	config.levels[{ nano::log::type::generic, nano::log::detail::all }] = nano::log::level::debug;
-	nano::logger::initialize_for_tests (config);
-	struct restore_logging
-	{
-		~restore_logging ()
-		{
-			nano::logger::initialize_for_tests (nano::log_config::tests_default ());
-		}
-	} restore;
-
+	// A logger of its own that logs the test type from info and the generic type from debug
 	nano::logger logger;
+	logger.set_level (nano::log::type::test, nano::log::level::info);
+	logger.set_level (nano::log::type::generic, nano::log::level::debug);
+
 	auto const paced = [&logger] (int key) {
 		return logger.paced (1h, key).due (nano::log::type::test, nano::log::level::warn);
 	};
