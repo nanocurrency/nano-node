@@ -384,31 +384,17 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 		std::exit (1);
 	}
 
-	auto reps = wallets.reps ();
-	if (reps.half_principal)
-	{
-		logger.info (nano::log::type::node, "Found {} local representatives in wallets", reps.accounts.size ());
-
-		for (auto const & account : reps.accounts)
-		{
-			logger.info (nano::log::type::node, "Local representative: {}", account);
-		}
-	}
-
 	if (flags.enable_voting)
 	{
 		config.enable_voting = true;
 	}
 
+	// The wallets log their representatives once their first scan has found them
 	if (config.enable_voting)
 	{
-		logger.info (nano::log::type::node, "Voting is enabled, more system resources will be used, local representatives: {}", reps.accounts.size ());
-		if (reps.accounts.size () > 1)
-		{
-			logger.warn (nano::log::type::node, "Voting with more than one representative can limit performance");
-		}
+		logger.info (nano::log::type::node, "Voting is enabled, more system resources will be used");
 	}
-	else if (reps.half_principal)
+	else if (wallets.reps ().half_principal)
 	{
 		logger.warn (nano::log::type::node, "Found local representatives in wallets, but voting is disabled. To enable voting, set `[node] enable_voting=true` in the `config-node.toml` file or use `--enable_voting` command line argument");
 	}

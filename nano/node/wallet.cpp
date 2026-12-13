@@ -2706,6 +2706,7 @@ void wallets::run_reps_scan ()
 	};
 
 	nano::unique_lock<nano::mutex> lock{ mutex };
+	bool first_scan = true;
 	while (!stopped)
 	{
 		lock.unlock ();
@@ -2715,11 +2716,36 @@ void wallets::run_reps_scan ()
 		// Recompute local wallet representatives and refresh cached keys
 		refresh_reps ();
 
+		// Only the first scan knows the representatives the wallets held when the node started
+		if (first_scan)
+		{
+			log_reps ();
+			first_scan = false;
+		}
+
 		lock.lock ();
 
 		reps_condition.wait_for (lock, delay (), [this] () {
 			return stopped.load ();
 		});
+	}
+}
+
+void wallets::log_reps () const
+{
+	auto const local_reps = reps ();
+
+	logger.info (nano::log::type::wallet, "Found {} local representatives in wallets", local_reps.accounts.size ());
+	for (auto const & account : local_reps.accounts)
+	{
+		logger.info (nano::log::type::wallet, "Local representative: {}", account);
+	}
+
+	// Only the representatives whose keys are unlocked vote, not the watch-only ones or those in locked wallets
+	auto const counts = *rep_counts.lock ();
+	if (counts && counts->unlocked > 1)
+	{
+		logger.warn (nano::log::type::wallet, "Voting with more than one representative can limit performance");
 	}
 }
 

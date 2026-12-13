@@ -593,7 +593,11 @@ public:
 	static nano::uint128_t const high_priority;
 
 private:
+	// Rescans the local representatives periodically, logging the ones the first scan finds
 	void run_reps_scan ();
+	// Logs the local representatives found so far
+	void log_reps () const;
+
 	void run_receivable_scan ();
 	bool check_rep_impl (wallet_representatives &, nano::account const &, nano::uint128_t const & half_principal_weight);
 	// Caller holds mutex
