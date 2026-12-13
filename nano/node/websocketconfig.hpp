@@ -3,6 +3,7 @@
 #include <nano/lib/constants.hpp>
 #include <nano/lib/error.hpp>
 
+#include <chrono>
 #include <memory>
 
 namespace nano
@@ -23,6 +24,8 @@ namespace websocket
 		bool enabled{ false };
 		uint16_t port;
 		std::string address;
+		std::chrono::seconds handshake_timeout{ 30 }; // How long a connection may take to complete its upgrade, and a close the server starts, 0 disables
+		std::chrono::seconds idle_timeout{ 60 }; // How long a session may receive nothing before it is closed, with a ping sent halfway, 0 disables
 	};
 }
 }

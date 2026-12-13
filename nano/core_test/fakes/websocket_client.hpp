@@ -74,6 +74,34 @@ public:
 		return socket->next_layer ().available ();
 	}
 
+	// Reads for the given time, answering the server's pings as they come, and returns how many arrived, or nothing if the read ended sooner
+	std::optional<std::size_t> answer_pings (std::chrono::seconds const duration)
+	{
+		auto pings (std::make_shared<std::size_t> (0));
+		socket->control_callback ([pings] (boost::beast::websocket::frame_type kind, boost::beast::string_view) {
+			if (kind == boost::beast::websocket::frame_type::ping)
+			{
+				++*pings;
+			}
+		});
+		auto ended (std::make_shared<bool> (false));
+		auto buffer (std::make_shared<boost::beast::flat_buffer> ());
+		socket->async_read (*buffer, [ended, buffer] (boost::beast::error_code const &, std::size_t const /*n*/) {
+			*ended = true;
+		});
+		ioc.restart ();
+		ioc.run_for (duration);
+		if (*ended)
+		{
+			// The connection did not stay open for the whole time
+			return std::nullopt;
+		}
+		else
+		{
+			return *pings;
+		}
+	}
+
 	// Waits for the server to close the websocket and returns the reason it sent, if the closing handshake completed
 	std::optional<boost::beast::websocket::close_reason> await_close (std::chrono::seconds const deadline = 5s)
 	{

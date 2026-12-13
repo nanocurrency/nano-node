@@ -9,10 +9,28 @@ template <typename stream_type>
 class stream_wrapper : public nano::websocket::websocket_stream_concept
 {
 public:
-	stream_wrapper (socket_type socket_a) :
+	stream_wrapper (socket_type socket_a, std::chrono::seconds handshake_timeout, std::chrono::seconds idle_timeout) :
 		ws (std::move (socket_a)), strand (ws.get_executor ())
 	{
 		ws.text (true);
+
+		auto limit = [] (std::chrono::seconds timeout) -> boost::beast::websocket::stream_base::duration {
+			if (timeout.count () == 0)
+			{
+				// Zero disables the limit
+				return boost::beast::websocket::stream_base::none ();
+			}
+			else
+			{
+				return timeout;
+			}
+		};
+
+		// Once the idle limit is half over, the client is pinged, and any reply resets it
+		ws.set_option (boost::beast::websocket::stream_base::timeout{
+		.handshake_timeout = limit (handshake_timeout),
+		.idle_timeout = limit (idle_timeout),
+		.keep_alive_pings = true });
 	}
 
 	void handshake (std::function<void (boost::system::error_code const & ec)> callback_a) override
@@ -40,6 +58,17 @@ public:
 
 	void async_close (boost::beast::websocket::close_reason const & reason, std::function<void (boost::system::error_code const &)> callback) override
 	{
+		// Without a limit on the close, the idle timer armed for the next ping must not end it either
+		boost::beast::websocket::stream_base::timeout timeout;
+		ws.get_option (timeout);
+		if (timeout.handshake_timeout == boost::beast::websocket::stream_base::none ())
+		{
+			ws.set_option (boost::beast::websocket::stream_base::timeout{
+			.handshake_timeout = boost::beast::websocket::stream_base::none (),
+			.idle_timeout = boost::beast::websocket::stream_base::none (),
+			.keep_alive_pings = false });
+		}
+
 		ws.async_close (reason, boost::asio::bind_executor (strand, callback));
 	}
 
@@ -59,9 +88,9 @@ private:
 };
 }
 
-nano::websocket::stream::stream (socket_type socket_a)
+nano::websocket::stream::stream (socket_type socket_a, std::chrono::seconds handshake_timeout, std::chrono::seconds idle_timeout)
 {
-	impl = std::make_unique<stream_wrapper<ws_type>> (std::move (socket_a));
+	impl = std::make_unique<stream_wrapper<ws_type>> (std::move (socket_a), handshake_timeout, idle_timeout);
 }
 
 [[nodiscard]] boost::asio::strand<boost::asio::io_context::executor_type> & nano::websocket::stream::get_strand ()
