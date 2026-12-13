@@ -326,7 +326,7 @@ namespace websocket
 
 		/** Handle incoming message */
 		void handle_message (boost::property_tree::ptree const & message_a);
-		/** Acknowledge incoming message */
+		/** Acknowledge incoming message. The caller holds subscriptions_mutex */
 		void send_ack (std::string action_a, std::string id_a);
 		/** Enqueue \p message_a if its topic is subscribed. The caller holds subscriptions_mutex */
 		void write_locked (nano::websocket::message const & message_a);

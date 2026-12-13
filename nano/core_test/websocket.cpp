@@ -2035,3 +2035,60 @@ TEST (websocket, malformed_message_ends_session)
 	ASSERT_TIMELY_EQ (5s, 0, server.listener->subscriber_count (nano::websocket::topic::confirmation));
 	ASSERT_TRUE (client.await_disconnect ());
 }
+
+/*
+ * A subscription's ack reaches the client ahead of every confirmation the subscription lets through
+ * Confirmations are broadcast while new clients keep subscribing, so some of them race the ack of the subscription they pass
+ */
+TEST (websocket, subscribe_ack_precedes_confirmations)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	auto node = system.add_node (config);
+
+	// Each round a new client subscribes with an ack, which must come first, followed by a confirmation, and a missing message ends the rounds
+	auto task = ([&node] () -> std::optional<int> {
+		int out_of_order = 0;
+		for (int round = 0; round < 25; ++round)
+		{
+			fake_websocket_client client (node->websocket.server->listening_port ());
+			client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
+			auto acked = client.await_ack ();
+			auto next = client.get_response ();
+			if (!next)
+			{
+				return std::nullopt;
+			}
+			boost::property_tree::ptree event;
+			std::stringstream stream{ next.value () };
+			boost::property_tree::read_json (stream, event);
+			if (!acked || event.get<std::string> ("topic", "") != "confirmation")
+			{
+				++out_of_order;
+			}
+		}
+		return out_of_order;
+	});
+	auto const deadline = std::chrono::steady_clock::now () + std::chrono::duration_cast<std::chrono::milliseconds> (10s * nano::test::deadline_scaling_factor ());
+	auto future = std::async (std::launch::async, task);
+
+	// Confirmations that every subscription passes are broadcast until the last round ends, with pauses that leave the sessions room to work
+	nano::block_confirmation_info confirmation{
+		.status = { .winner = nano::dev::genesis },
+		.type = nano::confirmation_type::active_confirmed_quorum,
+		.account = nano::dev::genesis_key.pub,
+	};
+	while (future.wait_for (0s) != std::future_status::ready)
+	{
+		ASSERT_LT (std::chrono::steady_clock::now (), deadline);
+		node->websocket.server->broadcast_confirmation (confirmation, "");
+		std::this_thread::sleep_for (100us);
+	}
+
+	// Every client got its ack first and a confirmation after it
+	auto out_of_order = future.get ();
+	ASSERT_TRUE (out_of_order.has_value ());
+	ASSERT_EQ (0, out_of_order.value ());
+}

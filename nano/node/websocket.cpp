@@ -536,7 +536,7 @@ void nano::websocket::session::send_ack (std::string action_a, std::string id_a)
 	{
 		message_l.add ("id", id_a);
 	}
-	write (msg);
+	write_locked (msg);
 }
 
 void nano::websocket::session::handle_message (boost::property_tree::ptree const & message_a)
@@ -546,10 +546,12 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 	auto ack_l (message_a.get<bool> ("ack", false));
 	auto id_l (message_a.get<std::string> ("id", ""));
 	auto action_succeeded (false);
+
+	// Holding the lock until the ack is queued keeps it ahead of every message the change lets through
+	nano::lock_guard<nano::mutex> lk (subscriptions_mutex);
 	if (action == "subscribe" && topic_l != nano::websocket::topic::invalid)
 	{
 		auto options_text_l (message_a.get_child_optional ("options"));
-		nano::lock_guard<nano::mutex> lk (subscriptions_mutex);
 		std::unique_ptr<nano::websocket::options> options_l{ nullptr };
 		if (options_text_l && topic_l == nano::websocket::topic::confirmation)
 		{
@@ -581,7 +583,6 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 	}
 	else if (action == "update")
 	{
-		nano::lock_guard<nano::mutex> lk (subscriptions_mutex);
 		auto existing (subscriptions.find (topic_l));
 		if (existing != subscriptions.end ())
 		{
@@ -594,7 +595,6 @@ void nano::websocket::session::handle_message (boost::property_tree::ptree const
 	}
 	else if (action == "unsubscribe" && topic_l != nano::websocket::topic::invalid)
 	{
-		nano::lock_guard<nano::mutex> lk (subscriptions_mutex);
 		if (subscriptions.erase (topic_l))
 		{
 			logger.info (nano::log::type::websocket, "Removed subscription to topic: {} ({})", from_topic (topic_l), nano::util::to_str (remote));
