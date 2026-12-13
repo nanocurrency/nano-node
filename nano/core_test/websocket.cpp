@@ -62,16 +62,16 @@ TEST (websocket, subscription_edge)
 	auto task = ([config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		client.send_message (R"json({"action": "unsubscribe", "topic": "confirmation", "ack": true})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (0, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		client.send_message (R"json({"action": "unsubscribe", "topic": "confirmation", "ack": true})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (0, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 	});
 	auto future = std::async (std::launch::async, task);
@@ -93,7 +93,7 @@ TEST (websocket, confirmation)
 	auto task = ([&ack_ready, &unsubscribed, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		auto response = client.get_response ();
@@ -104,7 +104,7 @@ TEST (websocket, confirmation)
 		boost::property_tree::read_json (stream, event);
 		EXPECT_EQ (event.get<std::string> ("topic"), "confirmation");
 		client.send_message (R"json({"action": "unsubscribe", "topic": "confirmation", "ack": true})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		unsubscribed = true;
 		EXPECT_FALSE (client.get_response (1s));
 	});
@@ -168,7 +168,7 @@ TEST (websocket, started_election)
 	auto task = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "started_election", "ack": "true"})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::started_election));
 		return client.get_response ();
@@ -216,7 +216,7 @@ TEST (websocket, stopped_election)
 	auto task = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "stopped_election", "ack": "true"})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::stopped_election));
 		return client.get_response ();
@@ -266,7 +266,7 @@ TEST (websocket, confirmation_options)
 	auto task1 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "accounts": ["xrb_invalid"]}})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		auto response = client.get_response (1s);
@@ -305,7 +305,7 @@ TEST (websocket, confirmation_options)
 	auto task2 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "all_local_accounts": "true", "include_election_info": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		return client.get_response ();
@@ -367,7 +367,7 @@ TEST (websocket, confirmation_options)
 	auto task3 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "all_local_accounts": "true"}})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		auto response = client.get_response (1s);
@@ -409,7 +409,7 @@ TEST (websocket, confirmation_options_votes)
 	auto task1 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_election_info_with_votes": "true", "include_block": "false"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		return client.get_response ();
@@ -496,7 +496,7 @@ TEST (websocket, confirmation_options_linked_account)
 	auto task1 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		return client.get_response ();
@@ -554,7 +554,7 @@ TEST (websocket, confirmation_options_linked_account)
 	auto task2 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		return client.get_response ();
@@ -607,7 +607,7 @@ TEST (websocket, confirmation_options_linked_account)
 	auto task3 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		return client.get_response ();
@@ -667,7 +667,7 @@ TEST (websocket, confirmation_options_sideband)
 	auto task1 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "false", "include_sideband_info": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		return client.get_response ();
@@ -739,19 +739,19 @@ TEST (websocket, confirmation_options_update)
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		// Subscribe initially with empty options, everything will be filtered
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {}})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		// Now update filter with an account and wait for a response
 		std::string add_message = boost::str (boost::format (R"json({"action": "update", "topic": "confirmation", "ack": "true", "options": {"accounts_add": ["%1%"]}})json") % nano::dev::genesis_key.pub.to_account ());
 		client.send_message (add_message);
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		added = true;
 		EXPECT_TRUE (client.get_response ());
 		// Update the filter again, removing the account
 		std::string delete_message = boost::str (boost::format (R"json({"action": "update", "topic": "confirmation", "ack": "true", "options": {"accounts_del": ["%1%"]}})json") % nano::dev::genesis_key.pub.to_account ());
 		client.send_message (delete_message);
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 		deleted = true;
 		EXPECT_FALSE (client.get_response (1s));
@@ -812,7 +812,7 @@ TEST (websocket, vote)
 	auto task = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "vote", "ack": true})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::vote));
 		return client.get_response ();
@@ -875,7 +875,7 @@ TEST (websocket, vote_options_type)
 	auto task = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "vote", "ack": true, "options": {"include_replays": "true", "include_indeterminate": "false"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::vote));
 		return client.get_response ();
@@ -917,7 +917,7 @@ TEST (websocket, vote_options_representatives)
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		std::string message = boost::str (boost::format (R"json({"action": "subscribe", "topic": "vote", "ack": "true", "options": {"representatives": ["%1%"]}})json") % nano::dev::genesis_key.pub.to_account ());
 		client.send_message (message);
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::vote));
 		auto response = client.get_response ();
@@ -960,7 +960,7 @@ TEST (websocket, vote_options_representatives)
 	auto task2 = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "vote", "ack": "true", "options": {"representatives": ["xrb_invalid"]}})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::vote));
 		auto response = client.get_response ();
@@ -994,7 +994,7 @@ TEST (websocket, work)
 	auto task = ([&ack_ready, config, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "work", "ack": true})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::work));
 		return client.get_response ();
@@ -1060,7 +1060,7 @@ TEST (websocket, ws_keepalive)
 	auto task = ([&node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "ping"})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 	});
 	auto future = std::async (std::launch::async, task);
 
@@ -1085,7 +1085,7 @@ TEST (websocket, telemetry)
 	auto task = ([config = node1->config, &node1, &done] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "telemetry", "ack": true})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		done = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::telemetry));
 		return client.get_response ();
@@ -1139,7 +1139,7 @@ TEST (websocket, new_unconfirmed_block)
 	auto task = ([&ack_ready, config, node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "new_unconfirmed_block", "ack": "true"})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::new_unconfirmed_block));
 		return client.get_response ();
@@ -1218,7 +1218,7 @@ TEST (websocket, confirmation_options_independent)
 	auto client1_task = ([&client1_done, &client1_response, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"include_block": "true", "include_sideband_info": "false"}})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		auto response = client.get_response ();
 		client1_response = response;
 		client1_done = true;
@@ -1228,7 +1228,7 @@ TEST (websocket, confirmation_options_independent)
 	auto client2_task = ([&client2_done, &client2_response, &node1] () {
 		fake_websocket_client client (node1->websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"include_block": "true", "include_sideband_info": "true"}})json");
-		client.await_ack ();
+		ASSERT_TRUE (client.await_ack ());
 		auto response = client.get_response ();
 		client2_response = response;
 		client2_done = true;
@@ -1309,7 +1309,7 @@ TEST (websocket, confirmation_resubscribe_during_broadcast)
 
 		// The session handles messages in order, so the ack of the final subscription also marks the end of the churn
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_confirmation_height", "include_block": "false", "include_sideband_info": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		subscribed = true;
 		return client.get_response ();
 	});
@@ -1630,7 +1630,7 @@ TEST (websocket, confirmation_fork_cache_send)
 	auto task = ([&subscribed, &node, deadline] () {
 		fake_websocket_client client (node.websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true", "include_sideband_info": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		subscribed = true;
 		return client.get_response (deadline);
 	});
@@ -1697,7 +1697,7 @@ TEST (websocket, confirmation_fork_cache_change)
 	auto task = ([&subscribed, &node, deadline] () {
 		fake_websocket_client client (node.websocket.server->listening_port ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true", "include_sideband_info": "true"}})json");
-		client.await_ack ();
+		EXPECT_TRUE (client.await_ack ());
 		subscribed = true;
 		return client.get_response (deadline);
 	});

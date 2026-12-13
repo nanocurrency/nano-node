@@ -6,8 +6,12 @@
 #include <nano/boost/beast/websocket.hpp>
 #include <nano/node/websocket.hpp>
 
+#include <boost/property_tree/json_parser.hpp>
+
 #include <chrono>
 #include <optional>
+#include <sstream>
+#include <string>
 
 using namespace std::chrono_literals;
 
@@ -45,12 +49,28 @@ public:
 		socket->write (boost::asio::buffer (message_a));
 	}
 
-	// Reads the next message, which the caller expects to be an ack
-	void await_ack ()
+	// Reads the next message and tells whether it is an ack, false when something else or nothing arrives within the deadline
+	[[nodiscard]] bool await_ack (std::chrono::seconds const deadline = 5s)
 	{
-		debug_assert (socket->is_open ());
-		boost::beast::flat_buffer buffer;
-		socket->read (buffer);
+		auto response = get_response (deadline);
+		if (response.has_value ())
+		{
+			try
+			{
+				// An ack carries the action it acknowledges, other messages carry a topic
+				boost::property_tree::ptree message;
+				std::stringstream stream{ response.value () };
+				boost::property_tree::read_json (stream, message);
+				return message.count ("ack") > 0;
+			}
+			catch (boost::property_tree::json_parser_error const &)
+			{
+				// A message that is not JSON is not an ack either
+			}
+		}
+
+		// No ack arrived within the deadline
+		return false;
 	}
 
 	// Reads the next message, or nothing if none arrives within the deadline, in which case the connection is closed
