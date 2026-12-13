@@ -16,7 +16,7 @@ class hooked_wallets_backend final : public nano::wallet::wallets_backend
 public:
 	explicit hooked_wallets_backend (nano::wallet::wallets_backend & inner);
 
-	// Runs on the calling thread before entry_get, entry_exists, entries_begin and entries_end reach the wrapped backend
+	// Runs on the calling thread before entry_get, entry_exists, entries_begin, entries_end and entry_count reach the wrapped backend
 	std::function<void ()> before_read;
 	// Runs on the thread that lets go of a read transaction begun here, right after the transaction has ended
 	std::function<void ()> after_read_transaction;
@@ -33,6 +33,7 @@ public: // nano::wallet::wallets_backend
 	nano::store::iterator entries_begin (nano::store::transaction const &, nano::wallet::wallet_handle const &) const override;
 	nano::store::iterator entries_begin (nano::store::transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) const override;
 	nano::store::iterator entries_end (nano::store::transaction const &, nano::wallet::wallet_handle const &) const override;
+	uint64_t entry_count (nano::store::transaction const &, nano::wallet::wallet_handle const &) const override;
 	nano::store::iterator index_begin (nano::store::transaction const &) const override;
 	nano::store::iterator index_begin (nano::store::transaction const &, nano::store::db_val const & key) const override;
 	nano::store::iterator index_end (nano::store::transaction const &) const override;

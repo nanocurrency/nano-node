@@ -215,6 +215,20 @@ std::vector<nano::account> wallet_store::accounts (nano::store::transaction cons
 	return result;
 }
 
+uint64_t wallet_store::account_count (nano::store::transaction const & transaction) const
+{
+	// The special slots share the table with the accounts, and a wallet imported from an old export may lack some of them
+	uint64_t specials = 0;
+	for (auto key = 0; key < special_count; ++key)
+	{
+		if (backend.entry_exists (transaction, handle, nano::account (key)))
+		{
+			++specials;
+		}
+	}
+	return backend.entry_count (transaction, handle) - specials;
+}
+
 void wallet_store::destroy (nano::store::write_transaction const & transaction)
 {
 	backend.wallet_drop (transaction, handle.lock ().get ());
@@ -2214,9 +2228,12 @@ nano::logger & logger_a) :
 	}
 
 	logger.info (nano::log::type::wallet, "Found {} wallet(s)", items.size ());
-	for (auto const & item : items)
 	{
-		logger.info (nano::log::type::wallet, "Wallet: {}", item.first);
+		auto transaction (tx_begin_read ());
+		for (auto const & item : items)
+		{
+			logger.info (nano::log::type::wallet, "Wallet: {} (accounts: {})", item.first, item.second->store.account_count (transaction));
+		}
 	}
 
 	// Backup before upgrade wallets
@@ -2570,11 +2587,28 @@ bool wallets::check_rep_impl (wallet_representatives & reps, nano::account const
 
 void wallets::refresh_reps ()
 {
-	refresh_rep_index ();
-	refresh_rep_keys_cache ();
+	// A refresh that started earlier could otherwise publish its counts over those of one that started later
+	nano::lock_guard<nano::mutex> refresh_lock{ reps_refresh_mutex };
+
+	auto const indexed = refresh_rep_index ();
+	auto const cached = refresh_rep_keys_cache ();
+
+	// A representative registered between the two rebuilds can have its key cached before the index has it, it counts from the next refresh
+	auto const unlocked = std::ranges::count_if (cached, [&indexed] (nano::account const & account) {
+		return indexed.contains (account);
+	});
+
+	// Without voting no keys are cached, so there is no unlocked count worth publishing
+	if (!config.enable_voting)
+	{
+		return;
+	}
+
+	// Published once the whole refresh is done, so that a summary never pairs a rebuilt index with the key cache from before it
+	*rep_counts.lock () = representative_counts{ .total = indexed.size (), .unlocked = static_cast<std::size_t> (unlocked) };
 }
 
-void wallets::refresh_rep_index ()
+std::unordered_set<nano::account> wallets::refresh_rep_index ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
 
@@ -2600,6 +2634,7 @@ void wallets::refresh_rep_index ()
 	}
 
 	have_voting_reps_m.store (reps_locked->voting > 0, std::memory_order_relaxed);
+	return reps_locked->accounts;
 }
 
 void wallets::foreach_representative (std::function<void (nano::public_key const & pub, nano::raw_key const & prv)> const & action)
@@ -2617,11 +2652,11 @@ void wallets::foreach_representative (std::function<void (nano::public_key const
 	}
 }
 
-void wallets::refresh_rep_keys_cache ()
+std::unordered_set<nano::account> wallets::refresh_rep_keys_cache ()
 {
 	if (!config.enable_voting)
 	{
-		return;
+		return {};
 	}
 
 	std::vector<std::pair<nano::public_key, std::unique_ptr<nano::fan>>> new_cache;
@@ -2656,6 +2691,7 @@ void wallets::refresh_rep_keys_cache ()
 		}
 	}
 	rep_keys_cache.lock ()->swap (new_cache);
+	return cached_accounts;
 }
 
 void wallets::run_reps_scan ()
@@ -2771,6 +2807,26 @@ std::size_t wallets::wallet_count () const
 {
 	nano::lock_guard<nano::mutex> lock{ mutex };
 	return items.size ();
+}
+
+wallets_summary wallets::summary () const
+{
+	wallets_summary result;
+	result.representatives = *rep_counts.lock ();
+
+	nano::lock_guard<nano::mutex> lock{ mutex };
+
+	auto transaction = backend.tx_begin_read ();
+	result.wallets = items.size ();
+	for (auto const & [id, wallet] : items)
+	{
+		if (!wallet->store.valid_password (transaction))
+		{
+			++result.locked;
+		}
+		result.accounts += wallet->store.account_count (transaction);
+	}
+	return result;
 }
 
 void wallets::do_wallet_actions ()

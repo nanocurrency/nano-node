@@ -104,6 +104,14 @@ nano::store::iterator wallets_backend_lmdb::entries_end (nano::store::transactio
 	return nano::store::iterator{ wallet_txn, nano::store::lmdb::iterator::end (environment.tx (wallet_txn), handle_for (handle)) };
 }
 
+uint64_t wallets_backend_lmdb::entry_count (nano::store::transaction const & wallet_txn, wallet_handle const & handle) const
+{
+	MDB_stat stats{};
+	auto status = mdb_stat (environment.tx (wallet_txn), handle_for (handle), &stats);
+	release_assert (nano::store::lmdb::success (status), nano::store::lmdb::error_string (status));
+	return stats.ms_entries;
+}
+
 nano::store::iterator wallets_backend_lmdb::index_begin (nano::store::transaction const & wallet_txn) const
 {
 	return nano::store::iterator{ wallet_txn, nano::store::lmdb::iterator::begin (environment.tx (wallet_txn), wallet_index_dbi) };

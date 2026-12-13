@@ -98,6 +98,8 @@ public:
 
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts (nano::store::transaction const &) const;
+	// Number of those accounts, counted without reading them
+	uint64_t account_count (nano::store::transaction const &) const;
 
 	// Changes the password of an unlocked wallet, which stays unlocked with the new one
 	[[nodiscard]] result<void> rekey (nano::store::write_transaction const &, std::string const & new_password);
@@ -433,6 +435,22 @@ public:
 	}
 };
 
+// Local representatives as one completed refresh counted them
+struct representative_counts
+{
+	std::size_t total{ 0 }; // Accounts in the wallets with at least the minimum voting weight, watch-only ones included
+	std::size_t unlocked{ 0 }; // Those whose keys the node holds unlocked, so it votes for them
+};
+
+// Counts across the node's wallets, for status logging
+struct wallets_summary
+{
+	std::size_t wallets{ 0 }; // Wallets the node holds
+	std::size_t locked{ 0 }; // Wallets that cannot sign until they are unlocked
+	uint64_t accounts{ 0 }; // Accounts across the wallets, watch-only ones included
+	std::optional<representative_counts> representatives; // As the last completed refresh counted them, none before the first one or with voting disabled
+};
+
 class wallets_config final
 {
 public:
@@ -492,6 +510,9 @@ public:
 	std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> all_wallets () const;
 	std::vector<nano::wallet_id> wallet_ids () const;
 	std::size_t wallet_count () const;
+
+	// Counts across the wallets for status logging, the representatives as the last completed refresh counted them
+	wallets_summary summary () const;
 
 	// Account lookup
 	bool exists (nano::account const &);
@@ -577,8 +598,10 @@ private:
 	bool check_rep_impl (wallet_representatives &, nano::account const &, nano::uint128_t const & half_principal_weight);
 	// Caller holds mutex
 	bool exists_impl (nano::store::transaction const &, nano::account const &);
-	void refresh_rep_index ();
-	void refresh_rep_keys_cache ();
+	// Rebuilds the local representatives from the accounts in the wallets, returns the accounts it found
+	std::unordered_set<nano::account> refresh_rep_index ();
+	// Rebuilds the keys of the local representatives the node holds unlocked, returns the accounts whose keys it holds
+	std::unordered_set<nano::account> refresh_rep_keys_cache ();
 	// Whether wallets generate work ahead of an account's next block, as configured unless the node flag turns it off
 	bool work_precache_enabled () const;
 
@@ -589,6 +612,12 @@ private:
 	mutable nano::locked<wallet_representatives> representatives;
 	std::atomic<bool> have_voting_reps_m{ false }; // True if any local representative has voting weight
 	nano::locked<std::vector<std::pair<nano::public_key, std::unique_ptr<nano::fan>>>> rep_keys_cache;
+
+	// Local representatives as the last completed refresh counted them, none before the first one or with voting disabled
+	nano::locked<std::optional<representative_counts>> rep_counts;
+
+	// Lets one full refresh of the local representatives run at a time, so that the counts published last are the newest, taken before mutex
+	nano::mutex reps_refresh_mutex;
 
 	friend class wallet;
 };

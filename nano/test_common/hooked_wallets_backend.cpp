@@ -135,6 +135,12 @@ nano::store::iterator nano::test::hooked_wallets_backend::entries_end (nano::sto
 	return inner.entries_end (txn, handle);
 }
 
+uint64_t nano::test::hooked_wallets_backend::entry_count (nano::store::transaction const & txn, nano::wallet::wallet_handle const & handle) const
+{
+	notify ();
+	return inner.entry_count (txn, handle);
+}
+
 nano::store::iterator nano::test::hooked_wallets_backend::index_begin (nano::store::transaction const & txn) const
 {
 	return inner.index_begin (txn);

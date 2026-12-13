@@ -627,3 +627,38 @@ TEST (wallets_backend, entry_del_missing)
 	ASSERT_TRUE (backend->entry_del (wallet_txn, handle, nano::account{ 5 }));
 	ASSERT_FALSE (backend->entry_del (wallet_txn, handle, nano::account{ 5 }));
 }
+
+/*
+ * A wallet's entry count follows its puts and deletes, an overwrite adds nothing, each wallet counts only its own entries, and a read transaction sees the committed count
+ */
+TEST (wallets_backend, entry_count)
+{
+	auto backend = make_wallets_backend ();
+	auto wallet_txn = backend->tx_begin_write ();
+	auto handle_a = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_b = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+
+	// A new wallet holds nothing
+	ASSERT_EQ (0, backend->entry_count (wallet_txn, handle_a));
+
+	// Two puts count twice, overwriting one of them adds nothing
+	backend->entry_put (wallet_txn, handle_a, nano::account{ 1 }, make_value (1));
+	backend->entry_put (wallet_txn, handle_a, nano::account{ 2 }, make_value (2));
+	backend->entry_put (wallet_txn, handle_a, nano::account{ 2 }, make_value (3));
+	ASSERT_EQ (2, backend->entry_count (wallet_txn, handle_a));
+
+	// The other wallet counts only its own entry
+	backend->entry_put (wallet_txn, handle_b, nano::account{ 1 }, make_value (4));
+	ASSERT_EQ (1, backend->entry_count (wallet_txn, handle_b));
+	ASSERT_EQ (2, backend->entry_count (wallet_txn, handle_a));
+
+	// A delete takes its entry out of the count
+	ASSERT_TRUE (backend->entry_del (wallet_txn, handle_a, nano::account{ 1 }));
+	ASSERT_EQ (1, backend->entry_count (wallet_txn, handle_a));
+
+	// Once committed, a read transaction sees the same counts
+	wallet_txn.commit ();
+	auto read_txn = backend->tx_begin_read ();
+	ASSERT_EQ (1, backend->entry_count (read_txn, handle_a));
+	ASSERT_EQ (1, backend->entry_count (read_txn, handle_b));
+}

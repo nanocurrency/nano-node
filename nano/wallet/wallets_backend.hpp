@@ -41,6 +41,9 @@ public:
 	virtual nano::store::iterator entries_begin (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const = 0;
 	virtual nano::store::iterator entries_end (nano::store::transaction const &, wallet_handle const &) const = 0;
 
+	// Number of entries in a wallet sub-table, read without iterating them
+	virtual uint64_t entry_count (nano::store::transaction const &, wallet_handle const &) const = 0;
+
 	// Iteration over the wallet index (lists all wallet sub-tables). Keys are backend-specific and the caller decodes them
 	// The range may also contain entries for non-wallet sub-tables (e.g. `send_action_ids` on LMDB)
 	// Callers must filter keys that don't parse as wallet ids

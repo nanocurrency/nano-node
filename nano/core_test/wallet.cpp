@@ -10,6 +10,7 @@
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
+#include <nano/store/db_val_templ.hpp>
 #include <nano/test_common/chains.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -2530,4 +2531,38 @@ TEST (wallet, entries)
 		EXPECT_EQ (kept.key, stored.key);
 		EXPECT_EQ (kept.work, stored.work);
 	}
+}
+
+/*
+ * A wallet's account count covers the accounts it holds a key for and the watch-only ones, follows inserts and erases, and leaves out the special slots,
+ * also when some of them are missing, as they can be in a wallet imported from an old export
+ */
+TEST (wallet_store, account_count)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto cipher = wallet.unlock (transaction).value ();
+
+	// A new wallet holds only its special slots
+	ASSERT_EQ (0, wallet.account_count (transaction));
+
+	// A seed account, an imported key and a watched account all count, the same as the accounts listed
+	wallet.deterministic_insert (transaction, cipher);
+	nano::keypair imported;
+	nano::keypair watched;
+	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
+	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
+	ASSERT_EQ (3, wallet.account_count (transaction));
+	ASSERT_EQ (wallet.accounts (transaction).size (), wallet.account_count (transaction));
+
+	// An erased account no longer counts
+	ASSERT_TRUE (wallet.erase (transaction, watched.pub));
+	ASSERT_EQ (2, wallet.account_count (transaction));
+
+	// Without its seed and seed index slots the wallet still counts the same accounts
+	ASSERT_TRUE (backend.entry_del (transaction, wallet.handle, nano::wallet::wallet_store::seed_special));
+	ASSERT_TRUE (backend.entry_del (transaction, wallet.handle, nano::wallet::wallet_store::deterministic_index_special));
+	ASSERT_EQ (2, wallet.account_count (transaction));
 }

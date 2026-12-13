@@ -28,6 +28,8 @@ public:
 	nano::store::iterator entries_begin (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const override;
 	nano::store::iterator entries_end (nano::store::transaction const &, wallet_handle const &) const override;
 
+	uint64_t entry_count (nano::store::transaction const &, wallet_handle const &) const override;
+
 	nano::store::iterator index_begin (nano::store::transaction const &) const override;
 	nano::store::iterator index_begin (nano::store::transaction const &, nano::store::db_val const & key) const override;
 	nano::store::iterator index_end (nano::store::transaction const &) const override;
