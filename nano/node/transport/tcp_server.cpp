@@ -57,9 +57,9 @@ void nano::transport::tcp_server::close ()
 	socket->close ();
 }
 
-void nano::transport::tcp_server::close_async ()
+void nano::transport::tcp_server::async_close (std::function<void (boost::system::error_code const &)> callback)
 {
-	socket->close_async ();
+	socket->async_close (std::move (callback));
 }
 
 // Starting the server must be separate from the constructor to allow the socket to access shared_from_this
@@ -98,7 +98,7 @@ auto nano::transport::tcp_server::start_impl () -> asio::awaitable<void>
 	}
 
 	// Ensure socket gets closed if task is stopped
-	close_async ();
+	async_close ();
 }
 
 auto nano::transport::tcp_server::run () -> asio::awaitable<nano::io_result<void>>

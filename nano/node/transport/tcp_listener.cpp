@@ -263,7 +263,7 @@ void nano::transport::tcp_listener::timeout ()
 			connection.endpoint,
 			nano::log::seconds_delta (connection.socket->get_time_connected ()));
 
-			connection.socket->close_async (); // Schedule socket close, this is non-blocking, safe to call under lock
+			connection.socket->async_close (); // Schedule socket close, this is non-blocking, safe to call under lock
 		}
 	}
 }
@@ -510,7 +510,7 @@ auto nano::transport::tcp_listener::accept_guarded (asio::ip::tcp::socket raw_so
 		// A connection whose observer threw is already tracked, closing it lets the cleanup evict it
 		if (result.socket)
 		{
-			result.socket->close_async ();
+			result.socket->async_close ();
 		}
 
 		return { accept_result::error };

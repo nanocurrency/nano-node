@@ -69,23 +69,27 @@ void nano::transport::tcp_socket::close ()
 	fut.wait (); // Blocking call
 }
 
-void nano::transport::tcp_socket::close_async ()
+void nano::transport::tcp_socket::async_close (std::function<void (boost::system::error_code const &)> callback)
 {
 	// Node context must be running to gracefully stop async tasks
 	debug_assert (!node.io_ctx.stopped ());
 
-	asio::dispatch (strand, [this, /* lifetime guard */ this_s = shared_from_this ()] () {
-		close_impl ();
+	asio::dispatch (strand, [this, /* lifetime guard */ this_s = shared_from_this (), callback = std::move (callback)] () {
+		auto const result = close_impl ();
+		if (callback)
+		{
+			callback (result.error ()); // Empty once the socket is closed
+		}
 	});
 }
 
-void nano::transport::tcp_socket::close_impl ()
+auto nano::transport::tcp_socket::close_impl () -> nano::io_result<void>
 {
 	debug_assert (strand.running_in_this_thread ());
 
 	if (closed.exchange (true)) // Avoid closing the socket multiple times
 	{
-		return;
+		return nano::io_success (); // Already closed
 	}
 
 	boost::system::error_code ec;
@@ -95,11 +99,15 @@ void nano::transport::tcp_socket::close_impl ()
 	{
 		node.stats.inc (nano::stat::type::tcp_socket, nano::stat::detail::close);
 		node.logger.debug (nano::log::type::tcp_socket, "Closed socket: {}", remote_endpoint);
+
+		return nano::io_success ();
 	}
 	else
 	{
 		node.stats.inc (nano::stat::type::tcp_socket, nano::stat::detail::close_error);
 		node.logger.debug (nano::log::type::tcp_socket, "Closed socket, ungracefully: {} ({})", remote_endpoint, ec.message ());
+
+		return ec;
 	}
 }
 

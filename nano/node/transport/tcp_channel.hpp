@@ -28,7 +28,8 @@ public:
 	~tcp_channel () override;
 
 	void close () override;
-	void close_async (); // Safe to call from io context
+	// Closes the channel without waiting, the callback runs once its socket is closed; safe to call from io context
+	void async_close (std::function<void (boost::system::error_code const &)> callback = nullptr);
 
 	bool alive () const override;
 
