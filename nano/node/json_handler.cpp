@@ -4053,8 +4053,8 @@ void nano::json_handler::search_receivable ()
 	auto wallet (wallet_impl ());
 	if (!ec)
 	{
-		auto error (wallet->search_receivable ());
-		response_l.put ("started", !error);
+		auto const searched = wallet->search_receivable ();
+		response_l.put ("started", searched.has_value ());
 	}
 	response_errors ();
 }
@@ -4834,7 +4834,7 @@ void nano::json_handler::wallet_change_seed ()
 					}
 					else
 					{
-						rpc_l->ec = nano::error_wallet::wallet_locked;
+						rpc_l->ec = changed.error ();
 					}
 				}
 			}
@@ -4889,7 +4889,7 @@ void nano::json_handler::wallet_create ()
 				}
 				else
 				{
-					rpc_l->ec = nano::error_wallet::wallet_locked;
+					rpc_l->ec = changed.error ();
 				}
 			}
 		}
@@ -4904,13 +4904,13 @@ void nano::json_handler::wallet_destroy ()
 		nano::wallet_id wallet;
 		if (!wallet.decode_hex (wallet_text))
 		{
-			if (rpc_l->node.wallets.destroy (wallet))
+			if (auto const destroyed = rpc_l->node.wallets.destroy (wallet))
 			{
 				rpc_l->response_l.put ("destroyed", "1");
 			}
 			else
 			{
-				rpc_l->ec = nano::error_wallet::wallet_not_found;
+				rpc_l->ec = destroyed.error ();
 			}
 		}
 		else
@@ -5160,10 +5160,13 @@ void nano::json_handler::wallet_representative_set ()
 			{
 				rpc_l->ec = nano::error_wallet::wallet_locked;
 			}
+			else if (auto const changed = wallet->set_representative (representative))
+			{
+				rpc_l->response_l.put ("set", "1");
+			}
 			else
 			{
-				wallet->set_representative (representative);
-				rpc_l->response_l.put ("set", "1");
+				rpc_l->ec = changed.error ();
 			}
 			// Change representative for all wallet accounts
 			if (!rpc_l->ec && update_existing_accounts)

@@ -305,10 +305,10 @@ TEST (rpc, send_fail)
 	auto response (wait_response (system, rpc_ctx, request, 10s));
 	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), response.get<std::string> ("error"));
 
-	// A watched source has no key to sign with either, and the account keeps its head
+	// A watched source has no key to sign with, which is the reason given, and the account keeps its head
 	ASSERT_TRUE (system.wallet (0)->insert_watch (nano::dev::genesis_key.pub));
 	auto watched = wait_response (system, rpc_ctx, request);
-	ASSERT_EQ (std::error_code (nano::error_wallet::account_not_found).message (), watched.get<std::string> ("error"));
+	ASSERT_EQ (std::error_code (nano::error_wallet::account_watch_only).message (), watched.get<std::string> ("error"));
 	ASSERT_EQ (nano::dev::genesis->hash (), node->latest (nano::dev::genesis_key.pub));
 }
 
@@ -7416,7 +7416,7 @@ TEST (rpc, receive_unopened)
 	ASSERT_FALSE (node->store.account.exists (node->ledger.tx_begin_read (), key2.pub));
 	ASSERT_TRUE (node->ledger.any.block_exists (node->ledger.tx_begin_read (), send2->hash ()));
 	nano::public_key rep;
-	wallet->set_representative (rep);
+	ASSERT_TRUE (wallet->set_representative (rep));
 	wallet->insert_adhoc (key2.prv); // should not auto receive, amount sent was lower than minimum
 	request.put ("account", key2.pub.to_account ());
 	request.put ("block", send2->hash ().to_string ());
@@ -8558,4 +8558,179 @@ TEST (rpc, wallet_password_enter_invalid)
 	request.put ("password", "secret");
 	ASSERT_EQ ("1", wait_response (system, rpc_ctx, request).get<std::string> ("valid"));
 	ASSERT_FALSE (wallet->is_locked ());
+}
+
+/*
+ * wallet_seed and wallet_change_seed answer with an error for a locked wallet, which keeps the seed it had
+ */
+TEST (rpc, wallet_seed_locked)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const seed_before = wallet->get_seed ().value ();
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+
+	// The seed is not given out
+	boost::property_tree::ptree request_seed;
+	request_seed.put ("action", "wallet_seed");
+	request_seed.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	auto response_seed = wait_response (system, rpc_ctx, request_seed);
+	ASSERT_EQ ("Wallet is locked", response_seed.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_seed.count ("seed"));
+
+	// And it is not replaced
+	nano::raw_key seed;
+	nano::random_pool::generate_block (seed.bytes.data (), seed.bytes.size ());
+	boost::property_tree::ptree request_change;
+	request_change.put ("action", "wallet_change_seed");
+	request_change.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request_change.put ("seed", seed.to_string ());
+	auto response_change = wait_response (system, rpc_ctx, request_change);
+	ASSERT_EQ ("Wallet is locked", response_change.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_change.count ("success"));
+	ASSERT_EQ (0, response_change.count ("last_restored_account"));
+
+	// Unlocked again, the wallet still has the seed it had
+	ASSERT_TRUE (wallet->enter_password (""));
+	ASSERT_EQ (seed_before, wallet->get_seed ().value ());
+}
+
+/*
+ * work_get answers with zero work for an account the wallet only watches, which has none cached, and with an error
+ * for an account the wallet does not hold
+ */
+TEST (rpc, work_get_watch_only)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	boost::property_tree::ptree request;
+	request.put ("action", "work_get");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// A watch-only account has no work cached
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	request.put ("account", watched.pub.to_account ());
+	auto response_watched = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ (nano::to_string_hex (uint64_t{ 0 }), response_watched.get<std::string> ("work", ""));
+	ASSERT_EQ (0, response_watched.count ("error"));
+
+	// An account the wallet does not hold is refused
+	nano::keypair absent;
+	request.put ("account", absent.pub.to_account ());
+	auto response_absent = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Account not found in wallet", response_absent.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_absent.count ("work"));
+}
+
+/*
+ * sign and block_create answer that an account is watch-only when the wallet holds it without a key to sign with
+ */
+TEST (rpc, sign_watch_only)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto const wallet_id = node->wallets.wallet_ids ().front ().to_string ();
+	nano::keypair watched;
+	ASSERT_TRUE (system.wallet (0)->insert_watch (watched.pub));
+
+	// A block of the watched account is not signed
+	nano::block_builder builder;
+	auto block = builder
+				 .state ()
+				 .account (watched.pub)
+				 .previous (0)
+				 .representative (watched.pub)
+				 .balance (1)
+				 .link (0)
+				 .sign (watched.prv, watched.pub)
+				 .work (0)
+				 .build ();
+	std::string json;
+	block->serialize_json (json);
+	boost::property_tree::ptree request_sign;
+	request_sign.put ("action", "sign");
+	request_sign.put ("wallet", wallet_id);
+	request_sign.put ("account", watched.pub.to_account ());
+	request_sign.put ("block", json);
+	auto response_sign = wait_response (system, rpc_ctx, request_sign);
+	ASSERT_EQ ("Account is watch-only", response_sign.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_sign.count ("signature"));
+	ASSERT_EQ (0, response_sign.count ("block"));
+
+	// And none is created for it
+	boost::property_tree::ptree request_create;
+	request_create.put ("action", "block_create");
+	request_create.put ("type", "state");
+	request_create.put ("wallet", wallet_id);
+	request_create.put ("account", watched.pub.to_account ());
+	request_create.put ("previous", nano::block_hash{ 0 }.to_string ());
+	request_create.put ("representative", watched.pub.to_account ());
+	request_create.put ("balance", "1");
+	request_create.put ("link", nano::block_hash{ 0 }.to_string ());
+	request_create.put ("work", nano::to_string_hex (uint64_t{ 1 }));
+	auto response_create = wait_response (system, rpc_ctx, request_create);
+	ASSERT_EQ ("Account is watch-only", response_create.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_create.count ("block"));
+}
+
+/*
+ * search_receivable answers whether the search started, which it does not for a locked wallet
+ */
+TEST (rpc, search_receivable_started)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	boost::property_tree::ptree request;
+	request.put ("action", "search_receivable");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+
+	// An unlocked wallet searches
+	ASSERT_TRUE (wait_response (system, rpc_ctx, request).get<bool> ("started"));
+
+	// A locked one does not
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+	ASSERT_FALSE (wait_response (system, rpc_ctx, request).get<bool> ("started"));
+}
+
+/*
+ * wallet_representative_set gives a locked wallet a new representative, which needs no key, but refuses to update
+ * the accounts the wallet holds, which does
+ */
+TEST (rpc, wallet_representative_set_locked)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const representative_before = wallet->get_representative ();
+	wallet->lock ();
+	ASSERT_TRUE (wallet->is_locked ());
+	nano::keypair key;
+	boost::property_tree::ptree request;
+	request.put ("action", "wallet_representative_set");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("representative", key.pub.to_account ());
+
+	// A request that also updates the existing accounts is refused and changes nothing
+	request.put ("update_existing_accounts", true);
+	auto response_update = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("Wallet is locked", response_update.get<std::string> ("error", ""));
+	ASSERT_EQ (0, response_update.count ("set"));
+	ASSERT_EQ (representative_before, wallet->get_representative ());
+
+	// The representative alone is set
+	request.put ("update_existing_accounts", false);
+	auto response_set = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ ("1", response_set.get<std::string> ("set"));
+	ASSERT_EQ (key.pub, wallet->get_representative ());
 }

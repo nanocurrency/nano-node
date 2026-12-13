@@ -395,10 +395,11 @@ nano_qt::wallets_viewer::wallets_viewer (nano_qt::wallet & wallet_a) :
 			auto decode_error (id.decode_hex (model->item (selection[0].row (), 2)->text ().toStdString ()));
 			(void)decode_error;
 			debug_assert (!decode_error);
-			if (auto error = this->wallet.select_wallet (id))
+			auto const selected = this->wallet.select_wallet (id);
+			if (!selected)
 			{
 				show_button_error (*use_wallet);
-				use_wallet->setText (error.get_message ().c_str ());
+				use_wallet->setText (make_error_code (selected.error ()).message ().c_str ());
 				this->wallet.node.workers.post_delayed (std::chrono::seconds (5), [this] () {
 					this->wallet.application.postEvent (&this->wallet.processor, new eventloop_event ([this] () {
 						show_button_ok (*use_wallet);
@@ -411,15 +412,16 @@ nano_qt::wallets_viewer::wallets_viewer (nano_qt::wallet & wallet_a) :
 		}
 	});
 	QObject::connect (create_wallet, &QPushButton::released, [this] () {
-		if (auto error = add_wallet (std::nullopt))
-		{
-			show_button_error (*create_wallet);
-			create_wallet->setText (error.get_message ().c_str ());
-		}
-		else
+		auto const added = add_wallet (std::nullopt);
+		if (added)
 		{
 			show_button_success (*create_wallet);
 			create_wallet->setText ("New wallet was created");
+		}
+		else
+		{
+			show_button_error (*create_wallet);
+			create_wallet->setText (make_error_code (added.error ()).message ().c_str ());
 		}
 		this->wallet.node.workers.post_delayed (std::chrono::seconds (5), [this] () {
 			this->wallet.application.postEvent (&this->wallet.processor, new eventloop_event ([this] () {
@@ -437,10 +439,10 @@ nano_qt::wallets_viewer::wallets_viewer (nano_qt::wallet & wallet_a) :
 			show_button_error (*restore_wallet);
 			restore_wallet->setText (text.size () != 64 ? "Incorrect seed, length must be 64" : "Incorrect seed. Only HEX characters allowed");
 		}
-		else if (auto error = add_wallet (*seed_l))
+		else if (auto const added = add_wallet (*seed_l); !added)
 		{
 			show_button_error (*restore_wallet);
-			restore_wallet->setText (error.get_message ().c_str ());
+			restore_wallet->setText (make_error_code (added.error ()).message ().c_str ());
 		}
 		else
 		{
@@ -467,21 +469,22 @@ nano_qt::wallets_viewer::wallets_viewer (nano_qt::wallet & wallet_a) :
 	});
 }
 
-nano::error nano_qt::wallets_viewer::add_wallet (std::optional<nano::raw_key> const & seed)
+nano::wallet::wallet_result<void> nano_qt::wallets_viewer::add_wallet (std::optional<nano::raw_key> const & seed)
 {
 	auto const id = nano::random_wallet_id ();
 	auto created = wallet.node.wallets.create (id);
 	if (created == nullptr)
 	{
 		// create has logged the cause
-		return nano::error (nano::error_wallet::wallet_create_failed);
+		return nano::error_wallet::wallet_create_failed;
 	}
 	if (seed)
 	{
 		// Fails only on a locked wallet, and nothing else knows the new wallet's id to lock it
 		if (auto restored = created->change_seed (*seed); !restored)
 		{
-			wallet.node.wallets.destroy (id);
+			// The wallet is gone either way
+			std::ignore = wallet.node.wallets.destroy (id);
 			return restored.error ();
 		}
 		wallet.node.logger.info (nano::log::type::qt, "Restored wallet {} from a seed", id);
@@ -1687,12 +1690,12 @@ void nano_qt::wallet::select_account (nano::account const & account_a)
 	}
 }
 
-nano::error nano_qt::wallet::select_wallet (nano::wallet_id const & id)
+nano::wallet::wallet_result<void> nano_qt::wallet::select_wallet (nano::wallet_id const & id)
 {
 	auto wallet_l = node.wallets.open (id);
 	if (wallet_l == nullptr)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 	if (wallet_l == wallet_m)
 	{
@@ -1906,7 +1909,8 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 			if (!this->wallet.wallet_m->is_locked ())
 			{
 				change_rep->setEnabled (false);
-				this->wallet.wallet_m->set_representative (representative_l);
+				// Fails only for a destroyed wallet, which the change below makes no block for either
+				std::ignore = this->wallet.wallet_m->set_representative (representative_l);
 				this->wallet.wallet_m->change_sync (this->wallet.account, representative_l);
 				change_rep->setEnabled (true);
 				show_button_success (*change_rep);
@@ -2191,7 +2195,7 @@ nano_qt::advanced_actions::advanced_actions (nano_qt::wallet & wallet_a) :
 		this->wallet.pop_main_stack ();
 	});
 	QObject::connect (search_for_receivables, &QPushButton::released, [this] () {
-		std::thread ([wallet_l = this->wallet.wallet_m] { wallet_l->search_receivable (); }).detach ();
+		std::thread ([wallet_l = this->wallet.wallet_m] { std::ignore = wallet_l->search_receivable (); }).detach ();
 	});
 	QObject::connect (bootstrap, &QPushButton::released, [this] () {
 	});

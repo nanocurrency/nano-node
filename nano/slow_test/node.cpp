@@ -1924,7 +1924,7 @@ TEST (node, aggressive_flooding)
 	for (auto & node_wallet : nodes_wallets)
 	{
 		nano::keypair keypair;
-		node_wallet.second->set_representative (keypair.pub);
+		ASSERT_TRUE (node_wallet.second->set_representative (keypair.pub));
 		node_wallet.second->insert_adhoc (keypair.prv);
 		auto block (wallet1.send_action (nano::dev::genesis_key.pub, keypair.pub, large_amount));
 		ASSERT_NE (nullptr, block);

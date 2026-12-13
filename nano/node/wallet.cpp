@@ -321,6 +321,22 @@ void wallet_store::entry_put_raw (nano::store::write_transaction const & transac
 	backend.entry_put (transaction, handle, pub, entry);
 }
 
+auto wallet_store::entry_get (nano::store::transaction const & transaction, nano::account const & pub) const -> result<value>
+{
+	// Special entries hold wallet settings, not accounts
+	if (!valid_public_key (pub))
+	{
+		return nano::error_wallet::account_not_found;
+	}
+
+	auto const stored = backend.entry_get (transaction, handle, pub);
+	if (!stored)
+	{
+		return nano::error_wallet::account_not_found;
+	}
+	return value{ stored.value () };
+}
+
 auto wallet_store::entry_put_signing (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub, nano::wallet::wallet_value const & entry) -> put_outcome
 {
 	auto const existing = fetch (transaction, cipher, pub);
@@ -376,27 +392,32 @@ auto wallet_store::fetch (nano::store::transaction const & transaction, nano::ac
 auto wallet_store::fetch (nano::store::transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::account const & pub) const -> result<nano::raw_key>
 {
 	release_assert (cipher.issuer == this);
-	auto value = entry_get_raw (transaction, pub);
+	auto const held = entry_get (transaction, pub);
+	if (!held)
+	{
+		return held.error ();
+	}
+	auto const & entry = held.value ();
 
 	nano::raw_key prv;
-	switch (key_type (value))
+	switch (key_type (entry))
 	{
 		case key_type::watch:
 		{
-			return nano::error_wallet::account_not_found;
+			return nano::error_wallet::account_watch_only;
 		}
 		case key_type::deterministic:
 		{
 			// A seed entry holds the index its key is derived at
 			auto seed_l = seed_decrypt (transaction, cipher);
-			auto index = static_cast<uint32_t> (value.key.number () & static_cast<uint32_t> (-1));
+			auto index = static_cast<uint32_t> (entry.key.number () & static_cast<uint32_t> (-1));
 			prv = nano::deterministic_key (seed_l, index);
 			break;
 		}
 		case key_type::adhoc:
 		{
 			// An imported key is stored encrypted under the wallet key
-			prv = cipher.decrypt (value.key, pub.owords[0]);
+			prv = cipher.decrypt (entry.key, pub.owords[0]);
 			break;
 		}
 		default:
@@ -529,32 +550,26 @@ auto wallet_store::import (nano::store::write_transaction const & transaction, w
 	return imported;
 }
 
-std::optional<uint64_t> wallet_store::work_get (nano::store::transaction const & transaction, nano::public_key const & pub) const
+auto wallet_store::work_get (nano::store::transaction const & transaction, nano::public_key const & pub) const -> result<uint64_t>
 {
-	auto entry = entry_get_raw (transaction, pub);
-	if (key_type (entry) != key_type::watch)
+	auto const held = entry_get (transaction, pub);
+	if (!held)
 	{
-		return entry.work;
+		return held.error ();
 	}
-	return std::nullopt;
+	return held.value ().work;
 }
 
 auto wallet_store::work_put (nano::store::write_transaction const & transaction, nano::public_key const & pub, uint64_t work) -> result<void>
 {
-	// Special entries hold wallet settings, not accounts
-	if (!valid_public_key (pub))
+	auto const held = entry_get (transaction, pub);
+	if (!held)
 	{
-		return nano::error_wallet::account_not_found;
-	}
-
-	auto const stored = backend.entry_get (transaction, handle, pub);
-	if (!stored)
-	{
-		return nano::error_wallet::account_not_found;
+		return held.error ();
 	}
 
 	// Work is cached for the account's next block, which a watch-only account cannot sign
-	value entry{ stored.value () };
+	auto entry = held.value ();
 	if (key_type (entry) == key_type::watch)
 	{
 		return nano::error_wallet::account_watch_only;
@@ -897,7 +912,8 @@ auto wallet::enter_password_impl (nano::store::transaction const & transaction, 
 		auto this_l = shared_from_this ();
 		wallets.queue_wallet_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
 			// Wallets must survive node lifetime
-			this_l->search_receivable ();
+			// The search is refused if the wallet is locked again by then
+			std::ignore = this_l->search_receivable ();
 		});
 	}
 	else
@@ -961,71 +977,71 @@ bool wallet::register_representative (nano::account const & account)
 	return false; // Not a representative
 }
 
-nano::result<nano::public_key> wallet::deterministic_insert (uint32_t index, bool generate_work)
+auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 
-	auto result = deterministic_insert_impl (transaction, cipher.value (), index, generate_work);
+	auto account = deterministic_insert_impl (transaction, cipher.value (), index, generate_work);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
 
 	// Registers the account as a local representative if it has voting weight
-	register_representative (result);
+	register_representative (account);
 
-	return result;
+	return account;
 }
 
-nano::result<nano::public_key> wallet::deterministic_insert (bool generate_work)
+auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 
-	auto result = deterministic_insert_impl (transaction, cipher.value (), generate_work);
+	auto account = deterministic_insert_impl (transaction, cipher.value (), generate_work);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
 
 	// Registers the account as a local representative if it has voting weight
-	register_representative (result);
+	register_representative (account);
 
-	return result;
+	return account;
 }
 
-nano::result<nano::public_key> wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work)
+auto wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 
 	auto key = store.insert_adhoc (transaction, cipher.value (), prv);
@@ -1181,7 +1197,8 @@ std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & se
 
 					if (work == 0)
 					{
-						work = store.work_get (transaction, account).value_or (0);
+						auto const cached = store.work_get (transaction, account);
+						work = cached ? cached.value () : 0;
 					}
 					auto info = wallets.ledger.any.account_get (ledger_txn, account);
 					if (info)
@@ -1258,7 +1275,8 @@ std::shared_ptr<nano::block> wallet::change_action (nano::account const & source
 
 				if (work == 0)
 				{
-					work = store.work_get (transaction, source).value_or (0);
+					auto const cached = store.work_get (transaction, source);
+					work = cached ? cached.value () : 0;
 				}
 				// The change keeps the balance and only replaces the representative
 				block = std::make_shared<nano::state_block> (source, info->head, representative, info->balance, 0, prv_result.value (), source, work);
@@ -1347,7 +1365,8 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 						release_assert (info, "could not find account info for account in wallet send_action", source.to_account ());
 						if (work == 0)
 						{
-							work = store.work_get (transaction, source).value_or (0);
+							auto const cached = store.work_get (transaction, source);
+							work = cached ? cached.value () : 0;
 						}
 						block = std::make_shared<nano::state_block> (source, info->head, info->representative, balance.value ().number () - amount, destination, prv_result.value (), source, work);
 						details.epoch = info->epoch ();
@@ -1600,7 +1619,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 	});
 }
 
-bool wallet::search_receivable ()
+auto wallet::search_receivable () -> result<void>
 {
 	// Snapshot what to search, so that the ledger walk below holds no wallet transaction
 	nano::account representative;
@@ -1610,7 +1629,7 @@ bool wallet::search_receivable ()
 
 		if (closed)
 		{
-			return true;
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto transaction = wallets.tx_begin_read ();
@@ -1618,7 +1637,7 @@ bool wallet::search_receivable ()
 		if (!store.valid_password (transaction))
 		{
 			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet is locked. Blocks won't be auto-received until the wallet is unlocked");
-			return true;
+			return nano::error_wallet::wallet_locked;
 		}
 
 		representative = store.representative (transaction);
@@ -1676,7 +1695,7 @@ bool wallet::search_receivable ()
 
 	logger.debug (nano::log::type::wallet, "Receivable block search phase complete");
 
-	return false;
+	return {};
 }
 
 std::optional<uint32_t> wallet::deterministic_check (uint32_t index)
@@ -1730,28 +1749,28 @@ std::optional<uint32_t> wallet::deterministic_check_impl (nano::store::transacti
 	return result;
 }
 
-auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> nano::result<change_seed_result>
+auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> result<change_seed_result>
 {
-	change_seed_result result;
+	change_seed_result restored;
 	{
 		auto transaction = wallets.tx_begin_write ();
 
 		if (closed)
 		{
-			return nano::error (nano::error_wallet::wallet_not_found);
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto cipher = store.unlock (transaction);
 		if (!cipher)
 		{
-			return nano::error (nano::error_wallet::wallet_locked);
+			return nano::error_wallet::wallet_locked;
 		}
-		result.account = change_seed_impl (transaction, cipher.value (), seed, count);
-		result.count = store.deterministic_index_get (transaction);
+		restored.account = change_seed_impl (transaction, cipher.value (), seed, count);
+		restored.count = store.deterministic_index_get (transaction);
 	}
 	// The accounts were inserted inside the transaction, a full refresh registers the representatives among them now that it has committed
 	wallets.refresh_reps ();
-	return result;
+	return restored;
 }
 
 std::optional<nano::public_key> wallet::deterministic_insert_up_to_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t last)
@@ -1799,25 +1818,26 @@ nano::public_key wallet::change_seed_impl (nano::store::write_transaction const 
 	return account;
 }
 
-void wallet::deterministic_restore ()
+auto wallet::deterministic_restore () -> result<void>
 {
 	{
 		auto transaction = wallets.tx_begin_write ();
 
 		if (closed)
 		{
-			return;
+			return nano::error_wallet::wallet_not_found;
 		}
 
 		auto cipher = store.unlock (transaction);
 		if (!cipher)
 		{
-			return;
+			return nano::error_wallet::wallet_locked;
 		}
 		deterministic_restore_impl (transaction, cipher.value ());
 	}
 	// The accounts were inserted inside the transaction, a full refresh registers the representatives among them now that it has committed
 	wallets.refresh_reps ();
+	return {};
 }
 
 void wallet::deterministic_restore_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher)
@@ -1960,16 +1980,15 @@ key_type wallet::key_type (nano::account const & account) const
 	return store.key_type (value);
 }
 
-void wallet::set_representative (nano::account const & rep_a)
+auto wallet::set_representative (nano::account const & rep) -> result<void>
 {
 	auto transaction = wallets.tx_begin_write ();
-
 	if (closed)
 	{
-		return;
+		return nano::error_wallet::wallet_not_found;
 	}
-
-	store.representative_set (transaction, rep_a);
+	store.representative_set (transaction, rep);
+	return {};
 }
 
 nano::account wallet::get_representative () const
@@ -1985,20 +2004,20 @@ nano::account wallet::get_representative () const
 	return store.representative (transaction);
 }
 
-nano::result<nano::raw_key> wallet::get_seed () const
+auto wallet::get_seed () const -> result<nano::raw_key>
 {
 	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
 
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
 
 	auto transaction = wallets.tx_begin_read ();
 	auto cipher = store.unlock (transaction);
 	if (!cipher)
 	{
-		return nano::error (nano::error_wallet::wallet_locked);
+		return nano::error_wallet::wallet_locked;
 	}
 	return store.seed (transaction, cipher.value ());
 }
@@ -2016,22 +2035,15 @@ uint32_t wallet::get_deterministic_index () const
 	return store.deterministic_index_get (transaction);
 }
 
-nano::result<uint64_t> wallet::get_work (nano::public_key const & pub) const
+auto wallet::get_work (nano::public_key const & pub) const -> result<uint64_t>
 {
 	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
-
 	if (closed)
 	{
-		return nano::error (nano::error_wallet::wallet_not_found);
+		return nano::error_wallet::wallet_not_found;
 	}
-
 	auto transaction = wallets.tx_begin_read ();
-	auto result = store.work_get (transaction, pub);
-	if (result)
-	{
-		return *result;
-	}
-	return nano::error (nano::error_wallet::account_not_found);
+	return store.work_get (transaction, pub);
 }
 
 auto wallet::set_work (nano::public_key const & pub, uint64_t work) -> result<void>
@@ -2328,14 +2340,14 @@ std::shared_ptr<wallet> wallets::create_from_json (nano::wallet_id const & id, s
 	return nullptr;
 }
 
-bool wallets::search_receivable (nano::wallet_id const & wallet_a)
+auto wallets::search_receivable (nano::wallet_id const & id) -> result<void>
 {
-	auto result (false);
-	if (auto wallet = open (wallet_a); wallet != nullptr)
+	auto const wallet = open (id);
+	if (wallet == nullptr)
 	{
-		result = wallet->search_receivable ();
+		return nano::error_wallet::wallet_not_found;
 	}
-	return result;
+	return wallet->search_receivable ();
 }
 
 void wallets::search_receivable_all ()
@@ -2343,25 +2355,26 @@ void wallets::search_receivable_all ()
 	auto wallets_l = all_wallets ();
 	for (auto const & [id, wallet] : wallets_l)
 	{
-		wallet->search_receivable ();
+		// A locked wallet is left out, it searches when it is unlocked
+		std::ignore = wallet->search_receivable ();
 	}
 }
 
-bool wallets::destroy (nano::wallet_id const & id)
+auto wallets::destroy (nano::wallet_id const & id) -> result<void>
 {
 	auto transaction (tx_begin_write ());
 	nano::lock_guard<nano::mutex> lock{ mutex };
 	auto existing (items.find (id));
 	if (existing == items.end ())
 	{
-		return false;
+		return nano::error_wallet::wallet_not_found;
 	}
 	auto wallet (existing->second);
 	// Closed with the write transaction and the mutex both held, so no operation is inside the wallet when its table goes
 	wallet->closed = true;
 	items.erase (existing);
 	wallet->store.destroy (transaction);
-	return true;
+	return {};
 }
 
 void wallets::reload ()
@@ -2781,7 +2794,7 @@ nano::container_info wallets::container_info () const
 	return info;
 }
 
-nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets, nano::wallet_config & config)
+wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets, nano::wallet_config & config)
 {
 	auto wallet = wallets.open (config.wallet);
 	if (wallet == nullptr)
@@ -2801,7 +2814,7 @@ nano::result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets,
 			if (wallet == nullptr)
 			{
 				// create has logged the cause
-				return nano::error (nano::error_wallet::wallet_create_failed);
+				return nano::error_wallet::wallet_create_failed;
 			}
 			wallets.logger.info (nano::log::type::wallet, "Created wallet {}", config.wallet);
 		}

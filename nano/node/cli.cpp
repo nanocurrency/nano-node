@@ -1372,7 +1372,6 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 							for (auto const & account : existing->accounts ())
 							{
 								auto key_result = existing->fetch_prv (account);
-								debug_assert (key_result);
 								if (key_result)
 								{
 									std::cout << boost::str (boost::format ("Pub: %1% Prv: %2%\n") % account.to_account () % key_result.value ().to_string ());
@@ -1381,6 +1380,11 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 										std::cerr << boost::str (boost::format ("Invalid private key %1%\n") % key_result.value ().to_string ());
 										ec = nano::error_cli::generic;
 									}
+								}
+								else if (key_result.error () == nano::error_wallet::account_watch_only)
+								{
+									// A watched account has no key to print, which is no failure
+									std::cout << boost::str (boost::format ("Pub: %1% (watch-only)\n") % account.to_account ());
 								}
 								else
 								{
@@ -1656,7 +1660,12 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 						auto wallet (node->wallets.open (wallet_id));
 						if (wallet != nullptr)
 						{
-							wallet->set_representative (account);
+							auto const changed = wallet->set_representative (account);
+							if (!changed)
+							{
+								std::cerr << make_error_code (changed.error ()).message () << "\n";
+								ec = nano::error_cli::invalid_arguments;
+							}
 						}
 						else
 						{

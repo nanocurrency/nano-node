@@ -2,6 +2,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/config.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/result.hpp>
 #include <nano/lib/walletconfig.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
@@ -91,7 +92,7 @@ TEST (wallets, remove)
 		auto wallet (wallets.create (one));
 		ASSERT_NE (nullptr, wallet);
 		ASSERT_EQ (2, wallets.wallet_count ());
-		wallets.destroy (one);
+		ASSERT_TRUE (wallets.destroy (one));
 		ASSERT_EQ (1, wallets.wallet_count ());
 	}
 	{
@@ -117,7 +118,7 @@ TEST (wallets, create_from_json)
 		account = account_result.value ();
 		wallet->serialize_json (json);
 		ASSERT_FALSE (json.empty ());
-		wallets.destroy (id);
+		ASSERT_TRUE (wallets.destroy (id));
 		ASSERT_EQ (nullptr, wallets.open (id));
 	}
 	{
@@ -275,7 +276,7 @@ TEST (wallets, search_receivable)
 		}
 		else
 		{
-			node.wallets.search_receivable (wallet_id);
+			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
 		}
 		std::shared_ptr<nano::election> election;
 		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
@@ -299,7 +300,7 @@ TEST (wallets, search_receivable)
 		}
 		else
 		{
-			node.wallets.search_receivable (wallet_id);
+			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
 		}
 		ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
 		auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
@@ -1082,11 +1083,12 @@ nano::result<std::shared_ptr<nano::wallet::wallet>> open_wallet_from_config_file
 		return error;
 	}
 	auto opened = nano::wallet::open_configured_wallet (node.wallets, config);
-	if (opened)
+	if (!opened)
 	{
-		nano::write_wallet_config (config, data_path);
+		return nano::error (opened.error ());
 	}
-	return opened;
+	nano::write_wallet_config (config, data_path);
+	return opened.value ();
 }
 
 std::string read_file (std::filesystem::path const & path)
@@ -1103,7 +1105,7 @@ TEST (configured_wallet, fresh_data_dir)
 	auto & node = *system.nodes[0];
 	for (auto const & [id, wallet] : node.wallets.all_wallets ())
 	{
-		node.wallets.destroy (id);
+		ASSERT_TRUE (node.wallets.destroy (id));
 	}
 	ASSERT_TRUE (node.wallets.all_wallets ().empty ());
 	auto path = nano::unique_path ();
@@ -1345,7 +1347,7 @@ TEST (wallets, seed_inserts_register_representatives)
 
 	// Account 2 comes into use afterwards, restoring finds it in the ledger, inserts it and registers it the same way
 	fund (keys[2]);
-	wallet->deterministic_restore ();
+	ASSERT_TRUE (wallet->deterministic_restore ());
 	ASSERT_TRUE (wallet->exists (keys[2].pub));
 	ASSERT_EQ (1, wallet->reps ().count (keys[2].pub));
 	ASSERT_TRUE (wallets.reps ().exists (keys[2].pub));
@@ -1596,12 +1598,15 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_EQ (0, wallet->get_deterministic_index ());
 	EXPECT_TRUE (wallet->get_representative ().is_zero ());
 	EXPECT_FALSE (wallet->deterministic_check (/* index */ 0).has_value ());
-	EXPECT_TRUE (wallet->search_receivable ());
 
 	// Reads that return an error code name the reason
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_seed ().error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->fetch_prv (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
+
+	// The receivable search is refused for the same reason, asked of the wallet and asked for by its id
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->search_receivable ().error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.search_receivable (id).error ());
 
 	// Exports produce nothing
 	std::string json;
@@ -1662,14 +1667,16 @@ TEST (wallets, destroyed_wallet_writes)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, other->move_accounts (*wallet, { key.pub }).error ());
 	EXPECT_TRUE (other->exists (other_key.pub));
 
-	// Removing the account it held and caching work for it report the wallet as gone
+	// Removing the account it held, caching work for it and setting a representative report the wallet as gone
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->remove_account (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_work (key.pub, /* work */ 1).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->set_representative (added.pub).error ());
+
+	// So does restoring accounts from the seed
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_restore ().error ());
 
 	// Calls without a result return, the initial password one after a lock so that it has a password to attempt
-	wallet->set_representative (added.pub);
 	wallet->work_cache_blocking (key.pub, nano::dev::genesis->hash ());
-	wallet->deterministic_restore ();
 	wallet->lock ();
 	wallet->enter_initial_password ();
 
@@ -1862,7 +1869,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.fetch_prv (key.pub); },
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.get_work (key.pub); },
 		[] (nano::wallet::wallet & wallet) { wallet.deterministic_check (/* index */ 0); },
-		[] (nano::wallet::wallet & wallet) { wallet.search_receivable (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.search_receivable (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
 		[unknown] (nano::wallet::wallet & wallet) { wallet.send_action (unknown.pub, unknown.pub, 1, /* work */ 0, /* generate work */ false); },
@@ -2059,4 +2066,28 @@ TEST (wallets, receive_cemented_send)
 	// The receivable one queues its receive, once for the one wallet that holds the destination
 	wallets.receive_cemented_send (receivable->hash (), source.pub);
 	EXPECT_EQ (1, wallets.actions.size ());
+}
+
+/*
+ * Destroying a wallet reports an id no wallet has as not found, which the id of a destroyed wallet is too
+ */
+TEST (wallets, destroy_unknown)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	auto wallets = make_wallets (node);
+	auto const count = wallets.wallet_count ();
+
+	// An id that was never used
+	ASSERT_EQ (nano::error_wallet::wallet_not_found, wallets.destroy (nano::random_wallet_id ()).error ());
+
+	// The id of a wallet that is gone already
+	auto const id = nano::random_wallet_id ();
+	ASSERT_NE (nullptr, wallets.create (id));
+	ASSERT_TRUE (wallets.destroy (id));
+	ASSERT_EQ (nano::error_wallet::wallet_not_found, wallets.destroy (id).error ());
+
+	// The other wallets are left alone
+	ASSERT_EQ (count, wallets.wallet_count ());
 }
