@@ -383,10 +383,60 @@ nano::paced_logger::paced_logger (nano::logger & owner_a, nano::log::pace_mode m
 {
 }
 
+nano::log::line nano::paced_logger::debug (nano::log::site site)
+{
+	return admit (nano::log::level::debug, site);
+}
+
+nano::log::line nano::paced_logger::info (nano::log::site site)
+{
+	return admit (nano::log::level::info, site);
+}
+
+nano::log::line nano::paced_logger::warn (nano::log::site site)
+{
+	return admit (nano::log::level::warn, site);
+}
+
+nano::log::line nano::paced_logger::error (nano::log::site site)
+{
+	return admit (nano::log::level::error, site);
+}
+
+nano::log::line nano::paced_logger::critical (nano::log::site site)
+{
+	return admit (nano::log::level::critical, site);
+}
+
 bool nano::paced_logger::due (nano::log::site site, nano::log::level level)
 {
 	auto const & spd_logger = owner.get_logger (site.type);
 	return owner.admit_paced (spd_logger, *this, level, site);
+}
+
+nano::log::line nano::paced_logger::admit (nano::log::level level, nano::log::site site)
+{
+	auto & spd_logger = owner.get_logger (site.type);
+	if (owner.admit_paced (spd_logger, *this, level, site))
+	{
+		return { spd_logger, level };
+	}
+	return {};
+}
+
+/*
+ * line
+ */
+
+nano::log::line::line (spdlog::logger & spd_logger_a, nano::log::level level_a) :
+	spd_logger{ &spd_logger_a },
+	level{ level_a }
+{
+}
+
+nano::log::line::operator bool () const
+{
+	return spd_logger != nullptr;
 }
 
 /*
