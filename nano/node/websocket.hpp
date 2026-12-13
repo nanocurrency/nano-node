@@ -303,6 +303,8 @@ namespace websocket
 		std::deque<message> send_queue;
 		/** Size of the send queue, readable outside the strand */
 		std::atomic<std::size_t> send_queue_size{ 0 };
+		/** Set on the strand when the close begins, after which nothing more is written */
+		bool closing{ false };
 
 		/** Cache remote & local endpoints to make them available after the socket is closed */
 		socket_type::endpoint_type remote;

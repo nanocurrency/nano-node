@@ -285,16 +285,18 @@ nano::websocket::session::~session ()
 void nano::websocket::session::handshake ()
 {
 	auto this_l (shared_from_this ());
-	ws.handshake ([this_l] (boost::system::error_code const & ec) {
-		if (!ec)
-		{
-			// Start reading incoming messages
-			this_l->read ();
-		}
-		else
-		{
-			this_l->logger.error (nano::log::type::websocket, "Handshake failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
-		}
+	boost::asio::dispatch (ws.get_strand (), [this_l] () {
+		this_l->ws.handshake ([this_l] (boost::system::error_code const & ec) {
+			if (!ec)
+			{
+				// Start reading incoming messages
+				this_l->read ();
+			}
+			else
+			{
+				this_l->logger.error (nano::log::type::websocket, "Handshake failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
+			}
+		});
 	});
 }
 
@@ -305,11 +307,23 @@ void nano::websocket::session::close ()
 	auto this_l (shared_from_this ());
 	boost::asio::dispatch (ws.get_strand (),
 	[this_l] () {
-		boost::beast::websocket::close_reason reason;
-		reason.code = boost::beast::websocket::close_code::normal;
-		reason.reason = "Shutting down";
-		boost::system::error_code ec_ignore;
-		this_l->ws.close (reason, ec_ignore);
+		this_l->closing = true;
+
+		if (this_l->ws.is_open ())
+		{
+			boost::beast::websocket::close_reason reason;
+			reason.code = boost::beast::websocket::close_code::normal;
+			reason.reason = "Shutting down";
+
+			// The handler holds the session until the close completes
+			this_l->ws.async_close (reason, [this_l] (boost::system::error_code const &) {});
+		}
+		else
+		{
+			// Without an open stream there is no closing handshake to begin, so the connection is dropped
+			boost::system::error_code ec_ignore;
+			this_l->ws.get_socket ().close (ec_ignore);
+		}
 	});
 }
 
@@ -328,6 +342,12 @@ void nano::websocket::session::write_locked (nano::websocket::message const & me
 		auto this_l (shared_from_this ());
 		boost::asio::post (ws.get_strand (),
 		[message_a, this_l] () {
+			// Nothing more is written once the session is closing
+			if (this_l->closing)
+			{
+				return;
+			}
+
 			bool write_in_progress = !this_l->send_queue.empty ();
 			this_l->send_queue.emplace_back (message_a);
 			this_l->send_queue_size = this_l->send_queue.size ();
@@ -348,7 +368,9 @@ void nano::websocket::session::write_queued_messages ()
 	[this_l] (boost::system::error_code ec, std::size_t bytes_transferred) {
 		this_l->send_queue.pop_front ();
 		this_l->send_queue_size = this_l->send_queue.size ();
-		if (!ec)
+
+		// A close that began during this write is not followed by another write
+		if (!ec && !this_l->closing)
 		{
 			if (!this_l->send_queue.empty ())
 			{

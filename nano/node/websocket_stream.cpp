@@ -18,9 +18,9 @@ public:
 	void handshake (std::function<void (boost::system::error_code const & ec)> callback_a) override
 	{
 		// Websocket handshake
-		ws.async_accept ([callback_a] (boost::system::error_code const & ec) {
+		ws.async_accept (boost::asio::bind_executor (strand, [callback_a] (boost::system::error_code const & ec) {
 			callback_a (ec);
-		});
+		}));
 	}
 
 	boost::asio::strand<boost::asio::io_context::executor_type> & get_strand () override
@@ -33,9 +33,14 @@ public:
 		return ws.next_layer ();
 	}
 
-	void close (boost::beast::websocket::close_reason const & reason_a, boost::system::error_code & ec_a) override
+	bool is_open () const override
 	{
-		ws.close (reason_a, ec_a);
+		return ws.is_open ();
+	}
+
+	void async_close (boost::beast::websocket::close_reason const & reason, std::function<void (boost::system::error_code const &)> callback) override
+	{
+		ws.async_close (reason, boost::asio::bind_executor (strand, callback));
 	}
 
 	void async_write (nano::shared_const_buffer const & buffer_a, std::function<void (boost::system::error_code, std::size_t)> callback_a) override
@@ -74,9 +79,14 @@ void nano::websocket::stream::handshake (std::function<void (boost::system::erro
 	impl->handshake (callback_a);
 }
 
-void nano::websocket::stream::close (boost::beast::websocket::close_reason const & reason_a, boost::system::error_code & ec_a)
+bool nano::websocket::stream::is_open () const
 {
-	impl->close (reason_a, ec_a);
+	return impl->is_open ();
+}
+
+void nano::websocket::stream::async_close (boost::beast::websocket::close_reason const & reason, std::function<void (boost::system::error_code const &)> callback)
+{
+	impl->async_close (reason, callback);
 }
 
 void nano::websocket::stream::async_write (nano::shared_const_buffer const & buffer_a, std::function<void (boost::system::error_code, std::size_t)> callback_a)

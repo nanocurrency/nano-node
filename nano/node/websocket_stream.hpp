@@ -18,11 +18,21 @@ class websocket_stream_concept
 {
 public:
 	virtual ~websocket_stream_concept () = default;
+
+	/** Strand that every operation on the stream is started on and completes on */
 	virtual boost::asio::strand<boost::asio::io_context::executor_type> & get_strand () = 0;
+	/** The underlying connection; closing it cancels the operations in progress */
 	virtual socket_type & get_socket () = 0;
+
+	/** Accepts the websocket upgrade of the connection */
 	virtual void handshake (std::function<void (boost::system::error_code const & ec)> callback_a) = 0;
-	virtual void close (boost::beast::websocket::close_reason const & reason_a, boost::system::error_code & ec_a) = 0;
+	/** Whether the upgrade has completed and no close has begun */
+	virtual bool is_open () const = 0;
+	/** Starts the closing handshake, which only an open stream can begin */
+	virtual void async_close (boost::beast::websocket::close_reason const & reason, std::function<void (boost::system::error_code const &)> callback) = 0;
+	/** Sends one message */
 	virtual void async_write (nano::shared_const_buffer const & buffer_a, std::function<void (boost::system::error_code, std::size_t)> callback_a) = 0;
+	/** Receives one message */
 	virtual void async_read (boost::beast::multi_buffer & buffer_a, std::function<void (boost::system::error_code, std::size_t)> callback_a) = 0;
 };
 
@@ -35,7 +45,8 @@ public:
 	[[nodiscard]] boost::asio::strand<boost::asio::io_context::executor_type> & get_strand () override;
 	[[nodiscard]] socket_type & get_socket () override;
 	void handshake (std::function<void (boost::system::error_code const & ec)> callback_a) override;
-	void close (boost::beast::websocket::close_reason const & reason_a, boost::system::error_code & ec_a) override;
+	[[nodiscard]] bool is_open () const override;
+	void async_close (boost::beast::websocket::close_reason const & reason, std::function<void (boost::system::error_code const &)> callback) override;
 	void async_write (nano::shared_const_buffer const & buffer_a, std::function<void (boost::system::error_code, std::size_t)> callback_a) override;
 	void async_read (boost::beast::multi_buffer & buffer_a, std::function<void (boost::system::error_code, std::size_t)> callback_a) override;
 
