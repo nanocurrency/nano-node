@@ -1193,85 +1193,84 @@ void wallet::write_backup (std::filesystem::path const & path)
 	}
 }
 
-std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work, bool generate_work)
+auto wallet::receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work, bool generate_work) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
 	details.is_receive = true;
-	if (wallets.config.receive_minimum.number () <= amount.number ())
 	{
 		nano::lock_guard<nano::mutex> guard{ wallets.mutex };
 
 		if (closed)
 		{
-			return nullptr;
+			return nano::error_wallet::wallet_not_found;
+		}
+
+		if (amount.number () < wallets.config.receive_minimum.number ())
+		{
+			// Someone sent us something below the threshold of receiving
+			logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", send_hash);
+			return nano::error_wallet::amount_below_minimum;
 		}
 
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
 		auto transaction (wallets.tx_begin_read ());
-		if (wallets.ledger.any.block_exists_or_pruned (ledger_txn, send_hash))
-		{
-			auto pending_info = wallets.ledger.any.pending_get (ledger_txn, nano::pending_key (account, send_hash));
-			if (pending_info)
-			{
-				auto prv_result = store.fetch (transaction, account);
-				if (prv_result)
-				{
-					logger.info (nano::log::type::wallet, "Receiving block: {} from account: {}, amount: {} raw",
-					send_hash,
-					account,
-					nano::log::as_raw_nano (pending_info->amount));
 
-					if (work == 0)
-					{
-						auto const cached = store.work_get (transaction, account);
-						work = cached ? cached.value () : 0;
-					}
-					auto info = wallets.ledger.any.account_get (ledger_txn, account);
-					if (info)
-					{
-						// The receive goes on the account's frontier and keeps its representative
-						block = std::make_shared<nano::state_block> (account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), send_hash, prv_result.value (), account, work);
-						details.epoch = std::max (info->epoch (), pending_info->epoch);
-					}
-					else
-					{
-						// The receive opens the account, with the representative given for new accounts
-						block = std::make_shared<nano::state_block> (account, 0, representative, pending_info->amount, reinterpret_cast<nano::link const &> (send_hash), prv_result.value (), account, work);
-						details.epoch = pending_info->epoch;
-					}
-				}
-				else
-				{
-					logger.warn (nano::log::type::wallet, "Unable to receive, wallet locked, block: {} to account: {}",
-					send_hash,
-					account);
-				}
-			}
-			else
-			{
-				// Ledger doesn't have this marked as available to receive anymore
-				logger.warn (nano::log::type::wallet, "Not receiving block: {}, block already received", send_hash);
-			}
+		// The key the block is signed with, which a locked wallet does not give out
+		auto prv_result = store.fetch (transaction, account);
+		if (!prv_result)
+		{
+			logger.warn (nano::log::type::wallet, "Unable to receive block: {} to account: {} ({})",
+			send_hash,
+			account,
+			make_error_code (prv_result.error ()).message ());
+			return prv_result.error ();
 		}
-		else
+
+		if (!wallets.ledger.any.block_exists_or_pruned (ledger_txn, send_hash))
 		{
 			// Ledger doesn't have this block anymore
 			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block no longer exists or pruned", send_hash);
+			return nano::error_wallet::block_not_found;
 		}
-	}
-	else
-	{
-		// Someone sent us something below the threshold of receiving
-		logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", send_hash);
-	}
-	if (block != nullptr)
-	{
-		if (!action_complete (block, account, generate_work, details))
+
+		auto pending_info = wallets.ledger.any.pending_get (ledger_txn, nano::pending_key (account, send_hash));
+		if (!pending_info)
 		{
-			// Return null block after work generation or ledger process error
-			block = nullptr;
+			// Ledger doesn't have this marked as available to receive anymore
+			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block already received", send_hash);
+			return nano::error_wallet::block_not_receivable;
 		}
+
+		logger.info (nano::log::type::wallet, "Receiving block: {} from account: {}, amount: {} raw",
+		send_hash,
+		account,
+		nano::log::as_raw_nano (pending_info->amount));
+
+		if (work == 0)
+		{
+			auto const cached = store.work_get (transaction, account);
+			work = cached ? cached.value () : 0;
+		}
+		auto info = wallets.ledger.any.account_get (ledger_txn, account);
+		if (info)
+		{
+			// The receive goes on the account's frontier and keeps its representative
+			block = std::make_shared<nano::state_block> (account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), send_hash, prv_result.value (), account, work);
+			details.epoch = std::max (info->epoch (), pending_info->epoch);
+		}
+		else
+		{
+			// The receive opens the account, with the representative given for new accounts
+			block = std::make_shared<nano::state_block> (account, 0, representative, pending_info->amount, reinterpret_cast<nano::link const &> (send_hash), prv_result.value (), account, work);
+			details.epoch = pending_info->epoch;
+		}
+	}
+
+	auto const completed = action_complete (block, account, generate_work, details);
+	if (!completed)
+	{
+		return completed.error ();
 	}
 	return block;
 }
@@ -1554,20 +1553,19 @@ bool wallet::receive_sync (std::shared_ptr<nano::block> const & block, nano::acc
 	std::promise<bool> result;
 	std::future<bool> future = result.get_future ();
 	receive_async (
-	block->hash (), representative, amount, block->destination (), [&result] (std::shared_ptr<nano::block> const & block) {
-		result.set_value (block == nullptr);
+	block->hash (), representative, amount, block->destination (), [&result] (auto const & received) {
+		result.set_value (!received);
 	});
 	return future.get ();
 }
 
-void wallet::receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work, bool generate_work)
+void wallet::receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, block_callback const & action, uint64_t work, bool generate_work)
 {
 	auto run = [hash, representative, amount, account, action, work, generate_work] (wallet & wallet) {
-		auto block = wallet.receive_action (hash, representative, amount, account, work, generate_work);
-		action (block);
+		action (wallet.receive_action (hash, representative, amount, account, work, generate_work));
 	};
 	wallets.queue_wallet_action (amount, shared_from_this (), std::move (run), [action] {
-		action (nullptr);
+		action (nano::error_wallet::action_cancelled);
 	});
 }
 
@@ -1712,7 +1710,7 @@ auto wallet::search_receivable () -> result<void>
 				if (confirmed)
 				{
 					// Receive confirmed block
-					receive_async (hash, representative, amount, account, [] (std::shared_ptr<nano::block> const &) {});
+					receive_async (hash, representative, amount, account, [] (auto const &) {});
 				}
 				else if (!wallets.node.cementing_set.contains (hash))
 				{
@@ -2801,7 +2799,7 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 		if (pending)
 		{
 			auto amount (pending->amount.number ());
-			wallet->receive_async (send_hash, representative, amount, destination, [] (std::shared_ptr<nano::block> const &) {});
+			wallet->receive_async (send_hash, representative, amount, destination, [] (auto const &) {});
 		}
 		else
 		{

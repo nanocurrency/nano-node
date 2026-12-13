@@ -311,10 +311,16 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Account is watch-only";
 		case nano::error_wallet::action_cancelled:
 			return "Wallet action was cancelled";
+		case nano::error_wallet::amount_below_minimum:
+			return "Amount is below the receive minimum";
 		case nano::error_wallet::bad_private_key:
 			return "Bad private key";
 		case nano::error_wallet::bad_public_key:
 			return "Bad public key";
+		case nano::error_wallet::block_not_found:
+			return "Block not found";
+		case nano::error_wallet::block_not_receivable:
+			return "Unreceivable";
 		case nano::error_wallet::block_outcome_unknown:
 			return "Node did not report the outcome of the block";
 		case nano::error_wallet::block_rejected:

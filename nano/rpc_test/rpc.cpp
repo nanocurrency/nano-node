@@ -1043,7 +1043,7 @@ TEST (rpc, history)
 	ASSERT_NE (nullptr, change);
 	auto send (system.wallet (0)->send_action (nano::dev::genesis_key.pub, nano::dev::genesis_key.pub, node0->config.receive_minimum.number ()));
 	ASSERT_NE (nullptr, send);
-	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node0->config.receive_minimum.number (), send->destination ()));
+	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node0->config.receive_minimum.number (), send->destination ()).value ());
 	ASSERT_NE (nullptr, receive);
 	nano::block_builder builder;
 	auto usend = builder
@@ -1127,7 +1127,7 @@ TEST (rpc, account_history)
 	ASSERT_NE (nullptr, change);
 	auto send (system.wallet (0)->send_action (nano::dev::genesis_key.pub, nano::dev::genesis_key.pub, node0->config.receive_minimum.number ()));
 	ASSERT_NE (nullptr, send);
-	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node0->config.receive_minimum.number (), send->destination ()));
+	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node0->config.receive_minimum.number (), send->destination ()).value ());
 	ASSERT_NE (nullptr, receive);
 	nano::block_builder builder;
 	auto usend = builder
@@ -1272,7 +1272,7 @@ TEST (rpc, account_history)
 	auto account2 = system.wallet (0)->deterministic_insert ().value ();
 	auto send2 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, account2, node0->config.receive_minimum.number ()));
 	ASSERT_NE (nullptr, send2);
-	auto receive2 (system.wallet (0)->receive_action (send2->hash (), account2, node0->config.receive_minimum.number (), send2->destination ()));
+	auto receive2 (system.wallet (0)->receive_action (send2->hash (), account2, node0->config.receive_minimum.number (), send2->destination ()).value ());
 	// Test filter for send state blocks
 	ASSERT_NE (nullptr, receive2);
 	{
@@ -1315,7 +1315,7 @@ TEST (rpc, history_count)
 	ASSERT_NE (nullptr, change);
 	auto send (system.wallet (0)->send_action (nano::dev::genesis_key.pub, nano::dev::genesis_key.pub, node->config.receive_minimum.number ()));
 	ASSERT_NE (nullptr, send);
-	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node->config.receive_minimum.number (), send->destination ()));
+	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node->config.receive_minimum.number (), send->destination ()).value ());
 	ASSERT_NE (nullptr, receive);
 	auto const rpc_ctx = add_rpc (system, node);
 	boost::property_tree::ptree request;
@@ -4860,10 +4860,10 @@ TEST (rpc, blocks_info_receive_hash)
 	auto send4 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 4);
 
 	// do 4 receives, mix up the ordering a little
-	auto recv1 (system.wallet (0)->receive_action (send1->hash (), key1.pub, node->config.receive_minimum.number (), send1->destination ()));
-	auto recv4 (system.wallet (0)->receive_action (send4->hash (), key1.pub, node->config.receive_minimum.number (), send4->destination ()));
-	auto recv3 (system.wallet (0)->receive_action (send3->hash (), key1.pub, node->config.receive_minimum.number (), send3->destination ()));
-	auto recv2 (system.wallet (0)->receive_action (send2->hash (), key1.pub, node->config.receive_minimum.number (), send2->destination ()));
+	auto recv1 (system.wallet (0)->receive_action (send1->hash (), key1.pub, node->config.receive_minimum.number (), send1->destination ()).value ());
+	auto recv4 (system.wallet (0)->receive_action (send4->hash (), key1.pub, node->config.receive_minimum.number (), send4->destination ()).value ());
+	auto recv3 (system.wallet (0)->receive_action (send3->hash (), key1.pub, node->config.receive_minimum.number (), send3->destination ()).value ());
+	auto recv2 (system.wallet (0)->receive_action (send2->hash (), key1.pub, node->config.receive_minimum.number (), send2->destination ()).value ());
 
 	// function to check that all 4 receive blocks are cemented
 	auto all_blocks_cemented = [node, &key1] () -> bool {
@@ -4926,7 +4926,7 @@ TEST (rpc, blocks_info_subtype)
 	system.wallet (0)->insert_adhoc (key.prv);
 	auto send (system.wallet (0)->send_action (nano::dev::genesis_key.pub, nano::dev::genesis_key.pub, nano::Knano_ratio));
 	ASSERT_NE (nullptr, send);
-	auto receive (system.wallet (0)->receive_action (send->hash (), key.pub, nano::Knano_ratio, send->destination ()));
+	auto receive (system.wallet (0)->receive_action (send->hash (), key.pub, nano::Knano_ratio, send->destination ()).value ());
 	ASSERT_NE (nullptr, receive);
 	auto change (system.wallet (0)->change_action (nano::dev::genesis_key.pub, key.pub).value ());
 	ASSERT_NE (nullptr, change);
@@ -6488,7 +6488,7 @@ TEST (rpc, wallet_history)
 	uint64_t timestamp = nano::seconds_since_epoch ();
 	auto send (system.wallet (0)->send_action (nano::dev::genesis_key.pub, nano::dev::genesis_key.pub, node->config.receive_minimum.number ()));
 	ASSERT_NE (nullptr, send);
-	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node->config.receive_minimum.number (), send->destination ()));
+	auto receive (system.wallet (0)->receive_action (send->hash (), nano::dev::genesis_key.pub, node->config.receive_minimum.number (), send->destination ()).value ());
 	ASSERT_NE (nullptr, receive);
 	nano::keypair key;
 	auto send2 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, node->config.receive_minimum.number ()));
@@ -9110,4 +9110,96 @@ TEST (rpc, account_representative_set_refused)
 	wallet->lock ();
 	ASSERT_EQ ("Wallet is locked", refused (genesis.pub));
 	ASSERT_EQ (nano::dev::genesis->hash (), node->latest (genesis.pub));
+}
+
+/*
+ * receive takes work for the block it makes. Work that is not valid for that block is refused, valid work ends up
+ * in the block, and a block that cannot be received is refused whatever the work
+ */
+TEST (rpc, receive_work)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const & genesis = nano::dev::genesis_key;
+	nano::keypair key;
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+
+	// A send below the receive minimum, which the wallet leaves for the request to receive
+	auto const send = wallet->send_action (genesis.pub, key.pub, node->config.receive_minimum.number () - 1);
+	ASSERT_NE (nullptr, send);
+	boost::property_tree::ptree request;
+	request.put ("action", "receive");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("account", key.pub.to_account ());
+	request.put ("block", send->hash ().to_string ());
+
+	// Work that is not valid for the block that opens the account
+	nano::block_details const details{ nano::epoch::epoch_0, /* is send */ false, /* is receive */ true, /* is epoch */ false };
+	uint64_t invalid_work = 1;
+	while (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key.pub, invalid_work) >= nano::dev::network_params.work.threshold (nano::work_version::work_1, details))
+	{
+		++invalid_work;
+	}
+	request.put ("work", nano::to_string_hex (invalid_work));
+	ASSERT_EQ (std::error_code (nano::error_common::invalid_work).message (), wait_response (system, rpc_ctx, request).get<std::string> ("error", ""));
+	ASSERT_TRUE (node->latest (key.pub).is_zero ());
+
+	// A block the ledger does not have is refused whatever the work
+	request.put ("block", nano::block_hash{ 1 }.to_string ());
+	ASSERT_EQ ("Block not found", wait_response (system, rpc_ctx, request).get<std::string> ("error", ""));
+	request.put ("block", send->hash ().to_string ());
+
+	// Valid work ends up in the block
+	auto const valid_work = node->work_generate_blocking (nano::root{ key.pub }).value ();
+	request.put ("work", nano::to_string_hex (valid_work));
+	auto const response = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ (node->latest (key.pub).to_string (), response.get<std::string> ("block", ""));
+	ASSERT_EQ (valid_work, node->block (node->latest (key.pub))->block_work ());
+
+	// Received once, the block has nothing left for the account
+	ASSERT_EQ ("Unreceivable", wait_response (system, rpc_ctx, request).get<std::string> ("error", ""));
+}
+
+/*
+ * receive answers with the reason the wallet made no block: a locked wallet, or an account the wallet does not
+ * hold or only watches
+ */
+TEST (rpc, receive_refused)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	auto wallet = system.wallet (0);
+	auto const & genesis = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+
+	// A send to an account the wallet only watches
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	auto const send = wallet->send_action (genesis.pub, watched.pub, node->config.receive_minimum.number ());
+	ASSERT_NE (nullptr, send);
+	boost::property_tree::ptree request;
+	request.put ("action", "receive");
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("block", send->hash ().to_string ());
+	auto const refused = [&] (nano::account const & account) {
+		request.put ("account", account.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		EXPECT_EQ (0, response.count ("block"));
+		return response.get<std::string> ("error", "");
+	};
+
+	// The watched account has no key to receive with
+	ASSERT_EQ ("Account is watch-only", refused (watched.pub));
+
+	// An account the wallet does not hold
+	ASSERT_EQ ("Account not found in wallet", refused (nano::keypair ().pub));
+
+	// A locked wallet
+	wallet->lock ();
+	ASSERT_EQ ("Wallet is locked", refused (watched.pub));
+	ASSERT_TRUE (node->latest (watched.pub).is_zero ());
 }

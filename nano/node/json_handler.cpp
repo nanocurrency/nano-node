@@ -3687,6 +3687,7 @@ void nano::json_handler::receive ()
 	auto hash (hash_impl ("block"));
 	if (!ec)
 	{
+		// Checked when the request is made: left to the queued action alone, the request would run once the wallet is unlocked, holds the account or the block arrives
 		wallet_locked_impl (wallet);
 		wallet_account_impl (wallet, account);
 		if (!ec)
@@ -3734,18 +3735,18 @@ void nano::json_handler::receive ()
 						bool generate_work (work == 0); // Disable work generation if "work" option is provided
 						auto response_a (response);
 						wallet->receive_async (
-						hash, representative, nano::dev::constants.genesis_amount, account, [response_a] (std::shared_ptr<nano::block> const & block_a) {
-							if (block_a != nullptr)
+						hash, representative, nano::dev::constants.genesis_amount, account, [response_a] (auto const & received) {
+							if (received)
 							{
 								boost::property_tree::ptree response_l;
-								response_l.put ("block", block_a->hash ().to_string ());
+								response_l.put ("block", received.value ()->hash ().to_string ());
 								std::stringstream ostream;
 								boost::property_tree::write_json (ostream, response_l);
 								response_a (ostream.str ());
 							}
 							else
 							{
-								json_error_response (response_a, "Error generating block");
+								json_error_response (response_a, make_error_code (received.error ()).message ());
 							}
 						},
 						work, generate_work);

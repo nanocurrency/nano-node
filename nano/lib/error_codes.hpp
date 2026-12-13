@@ -205,8 +205,11 @@ enum class error_wallet
 	account_not_opened, // The account has no block in the ledger yet
 	account_watch_only, // The wallet holds the account without a key
 	action_cancelled, // The action was dropped before it ran, because the wallets are stopping or the wallet was destroyed
+	amount_below_minimum, // The amount to receive is below the wallet's receive minimum
 	bad_private_key, // The key data stored for the account does not yield its key
 	bad_public_key, // The key is one of the wallet's own entries, not an account
+	block_not_found, // The block to receive is not in the ledger
+	block_not_receivable, // The block has nothing for the account to receive, or it was received already
 	block_outcome_unknown, // The node gave no outcome for the block, which may have reached the ledger all the same
 	block_rejected, // The node did not accept the block the wallet made
 	invalid_password, // The password does not unlock the wallet
