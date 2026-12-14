@@ -189,6 +189,8 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.websocket_config->enabled, defaults.node.websocket_config->enabled);
 	ASSERT_EQ (conf.node.websocket_config->address, defaults.node.websocket_config->address);
 	ASSERT_EQ (conf.node.websocket_config->port, defaults.node.websocket_config->port);
+	ASSERT_EQ (conf.node.websocket_config->handshake_timeout, defaults.node.websocket_config->handshake_timeout);
+	ASSERT_EQ (conf.node.websocket_config->idle_timeout, defaults.node.websocket_config->idle_timeout);
 
 	ASSERT_EQ (conf.node.callback_address, defaults.node.callback_address);
 	ASSERT_EQ (conf.node.callback_port, defaults.node.callback_port);
@@ -459,6 +461,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	[node.websocket]
 	address = "0:0:0:0:0:ffff:7f01:101"
 	enable = true
+	handshake_timeout = 999
+	idle_timeout = 999
 	port = 999
 
 	[node.lmdb]
@@ -663,6 +667,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.websocket_config->enabled, defaults.node.websocket_config->enabled);
 	ASSERT_NE (conf.node.websocket_config->address, defaults.node.websocket_config->address);
 	ASSERT_NE (conf.node.websocket_config->port, defaults.node.websocket_config->port);
+	ASSERT_NE (conf.node.websocket_config->handshake_timeout, defaults.node.websocket_config->handshake_timeout);
+	ASSERT_NE (conf.node.websocket_config->idle_timeout, defaults.node.websocket_config->idle_timeout);
 
 	ASSERT_NE (conf.node.callback_address, defaults.node.callback_address);
 	ASSERT_NE (conf.node.callback_port, defaults.node.callback_port);

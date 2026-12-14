@@ -1356,7 +1356,7 @@ TEST (websocket, session_outlives_listener)
 
 	// The io_context is declared before the listener so it is destroyed after it, the order the node destroys them in
 	auto io_ctx = std::make_shared<boost::asio::io_context> ();
-	auto listener = std::make_shared<nano::websocket::listener> (node.logger, node, node.wallets, *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
 	std::weak_ptr<nano::websocket::listener> weak_listener{ listener };
 
 	// Declared before the acceptor, so an early exit closes the acceptor and cancels its accept before the runner joins
@@ -1477,4 +1477,129 @@ TEST (websocket, stop_closes_sessions)
 	ASSERT_EQ (boost::beast::websocket::close_code::normal, reason->code);
 	ASSERT_EQ ("Shutting down", std::string_view (reason->reason.data (), reason->reason.size ()));
 	ASSERT_TIMELY_EQ (5s, 0, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+}
+
+/*
+ * A connection that does not complete its upgrade within the handshake timeout is dropped
+ */
+TEST (websocket, upgrade_timeout)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	config.websocket_config->handshake_timeout = 1s;
+	auto node = system.add_node (config);
+
+	// A client connects but never sends the upgrade request
+	boost::asio::io_context client_ctx;
+	boost::asio::ip::tcp::socket client{ client_ctx };
+	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), node->websocket.server->listening_port () });
+
+	// Once the timeout passes, the connection ends without the server sending anything
+	std::optional<boost::system::error_code> result;
+	std::array<char, 1> buffer{};
+	client.async_read_some (boost::asio::buffer (buffer), [&result] (boost::system::error_code const & ec, std::size_t) {
+		result = ec;
+	});
+	client_ctx.run_for (5s);
+	ASSERT_TRUE (result.has_value ());
+	ASSERT_TRUE (result->failed ());
+}
+
+/*
+ * A session that receives nothing for the idle timeout, not even a reply to the server's ping, is closed
+ */
+TEST (websocket, idle_timeout_unanswered)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	config.websocket_config->idle_timeout = 2s;
+	auto node = system.add_node (config);
+
+	// The client subscribes and then reads nothing more, so it never answers a ping
+	fake_websocket_client client (node->websocket.server->listening_port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The server pings once half the timeout has passed in silence, and closes the session when the rest passes too
+	ASSERT_TIMELY_EQ (10s, 0, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+}
+
+/*
+ * A quiet client that answers the server's pings keeps its session past the idle timeout
+ */
+TEST (websocket, idle_timeout_answered)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	config.websocket_config->idle_timeout = 2s;
+	auto node = system.add_node (config);
+
+	// The client subscribes and sends nothing more
+	fake_websocket_client client (node->websocket.server->listening_port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+
+	// Reading for twice the timeout, the client answers the pings it gets, and its connection and subscription stay
+	auto pings = client.answer_pings (4s);
+	ASSERT_TRUE (pings.has_value ());
+	ASSERT_LE (1, pings.value ());
+	ASSERT_EQ (1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+}
+
+/*
+ * A client that never answers the server's close is dropped once the handshake timeout passes
+ */
+TEST (websocket, close_timeout)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	config.websocket_config->handshake_timeout = 1s;
+	auto node = system.add_node (config);
+
+	// The client subscribes and then reads nothing more
+	fake_websocket_client client (node->websocket.server->listening_port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The server starts closing the session, and the close frame reaches the client, which never answers it
+	node->websocket.server->stop ();
+	ASSERT_TIMELY (5s, client.available () > 0);
+
+	// The session ends once the timeout passes
+	ASSERT_TIMELY_EQ (5s, 0, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+}
+
+/*
+ * With the handshake timeout disabled, a close the server starts waits for the client however long it takes
+ * The idle timeout, which only applies to an open session, must not end that close either
+ */
+TEST (websocket, close_without_timeout)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+	config.websocket_config->handshake_timeout = 0s;
+	config.websocket_config->idle_timeout = 2s;
+	auto node = system.add_node (config);
+
+	// The client subscribes and then reads nothing more
+	fake_websocket_client client (node->websocket.server->listening_port ());
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The server starts closing the session, and the close frame reaches the client, which never answers it
+	node->websocket.server->stop ();
+	ASSERT_TIMELY (5s, client.available () > 0);
+
+	// Well past the idle timeout, the session still waits for the client
+	ASSERT_NEVER (3s, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation) == 0);
 }

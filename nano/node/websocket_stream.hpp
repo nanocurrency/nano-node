@@ -5,6 +5,7 @@
 #include <nano/boost/beast/websocket.hpp>
 #include <nano/lib/asio.hpp>
 
+#include <chrono>
 #include <memory>
 
 using socket_type = boost::asio::basic_stream_socket<boost::asio::ip::tcp, boost::asio::io_context::executor_type>;
@@ -40,7 +41,7 @@ public:
 class stream final : public websocket_stream_concept
 {
 public:
-	stream (socket_type socket_a);
+	stream (socket_type socket_a, std::chrono::seconds handshake_timeout, std::chrono::seconds idle_timeout);
 
 	[[nodiscard]] boost::asio::strand<boost::asio::io_context::executor_type> & get_strand () override;
 	[[nodiscard]] socket_type & get_socket () override;

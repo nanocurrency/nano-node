@@ -256,7 +256,7 @@ bool nano::websocket::vote_options::should_filter (nano::websocket::message cons
 
 nano::websocket::session::session (std::shared_ptr<nano::websocket::listener> listener_a, socket_type socket_a, nano::logger & logger_a) :
 	ws_listener (std::move (listener_a)),
-	ws (std::move (socket_a)),
+	ws (std::move (socket_a), ws_listener->config.handshake_timeout, ws_listener->config.idle_timeout),
 	logger (logger_a)
 {
 	{
@@ -611,7 +611,8 @@ void nano::websocket::listener::stop ()
 	sessions.clear ();
 }
 
-nano::websocket::listener::listener (nano::logger & logger_a, nano::node & node_a, nano::wallet::wallets & wallets_a, boost::asio::io_context & io_ctx_a, boost::asio::ip::tcp::endpoint endpoint_a) :
+nano::websocket::listener::listener (nano::websocket::config const & config_a, nano::logger & logger_a, nano::node & node_a, nano::wallet::wallets & wallets_a, boost::asio::io_context & io_ctx_a, boost::asio::ip::tcp::endpoint endpoint_a) :
+	config (config_a),
 	logger (logger_a),
 	node (node_a),
 	wallets (wallets_a),
@@ -1084,7 +1085,7 @@ nano::websocket_server::websocket_server (nano::websocket::config & config_a, na
 	}
 
 	auto endpoint = nano::tcp_endpoint{ boost::asio::ip::make_address_v6 (config.address), config.port };
-	server = std::make_shared<nano::websocket::listener> (logger, node_a, wallets, io_ctx, endpoint);
+	server = std::make_shared<nano::websocket::listener> (config, logger, node_a, wallets, io_ctx, endpoint);
 
 	observers.block_confirmed.add ([this] (nano::block_confirmation_info const & confirmation) {
 		if (server->any_subscriber (nano::websocket::topic::confirmation))
