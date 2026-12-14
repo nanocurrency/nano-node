@@ -51,6 +51,7 @@ add_executable(
   fair_ring.cpp
   fork_cache.cpp
   hashing.cpp
+  http_callbacks.cpp
   inproc.cpp
   io_result.cpp
   ipc.cpp
