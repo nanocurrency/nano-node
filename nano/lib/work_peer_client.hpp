@@ -37,7 +37,7 @@ struct work_peer_response
 
 /**
  * Speaks the work RPC to one work peer per call, each call is a single HTTP exchange over its own connection.
- * The calls run on the executor of the coroutine awaiting them, never throw and end early when that coroutine is cancelled
+ * The calls run on the executor of the coroutine awaiting them, which has to be a `nano::async::strand`, never throw and end early when that coroutine is cancelled
  */
 class work_peer_client final
 {
