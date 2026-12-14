@@ -3,6 +3,7 @@
 #include <nano/boost/asio/strand.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/config.hpp>
 #include <nano/lib/jsonconfig.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
@@ -642,7 +643,14 @@ void nano::websocket::listener::run ()
 	try
 	{
 		acceptor.open (endpoint.protocol ());
-		acceptor.set_option (boost::asio::socket_base::reuse_address (true));
+
+		// SO_REUSEADDR rebinds a configured port in TIME_WAIT (Windows treats it as port stealing); port 0 skips it, as on BSD it can then be handed a port another socket holds
+		bool const reuse_address = !nano::is_windows_build () && endpoint.port () != 0;
+		if (reuse_address)
+		{
+			acceptor.set_option (boost::asio::socket_base::reuse_address (true));
+		}
+
 		acceptor.bind (endpoint);
 		acceptor.listen (boost::asio::socket_base::max_listen_connections);
 

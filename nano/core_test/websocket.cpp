@@ -1751,11 +1751,6 @@ TEST (websocket, confirmation_fork_cache_change)
  */
 TEST (websocket, port_in_use_fails_start)
 {
-	if (nano::is_windows_build ())
-	{
-		GTEST_SKIP () << "Windows lets a second acceptor with SO_REUSEADDR bind a port in use";
-	}
-
 	nano::test::system system;
 
 	// Another socket listens on the port the server is configured with
