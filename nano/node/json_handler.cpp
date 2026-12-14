@@ -1766,6 +1766,7 @@ void nano::json_handler::block_create ()
 		auto get_callback_l = [rpc_l, block_response_put_l] (std::shared_ptr<nano::block> const & block_a) {
 			// Callback upon work generation success or failure
 			return [block_a, rpc_l, block_response_put_l] (nano::work_result const & result) {
+				// Errors are answered without the handler's `ec`, the thread that took the request may still be reading it
 				if (block_a != nullptr)
 				{
 					if (result.status == nano::work_status::success)
@@ -1775,16 +1776,12 @@ void nano::json_handler::block_create ()
 					}
 					else
 					{
-						rpc_l->ec = nano::error_common::failure_work_generation;
+						json_error_response (rpc_l->response, std::error_code (nano::error_common::failure_work_generation).message ());
 					}
 				}
 				else
 				{
-					rpc_l->ec = nano::error_common::generic;
-				}
-				if (rpc_l->ec)
-				{
-					rpc_l->response_errors ();
+					json_error_response (rpc_l->response, std::error_code (nano::error_common::generic).message ());
 				}
 			};
 		};
@@ -5337,8 +5334,8 @@ void nano::json_handler::work_generate ()
 				}
 				else if (result.status == nano::work_status::failed)
 				{
-					rpc_l->ec = nano::error_common::failure_work_generation;
-					rpc_l->response_errors ();
+					// Leaves the handler's `ec` alone, the thread that took the request may still be reading it
+					json_error_response (rpc_l->response, std::error_code (nano::error_common::failure_work_generation).message ());
 				}
 				else
 				{
