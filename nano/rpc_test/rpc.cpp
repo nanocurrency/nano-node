@@ -23,6 +23,7 @@
 #include <nano/node/ipc/ipc_server.hpp>
 #include <nano/node/json_handler.hpp>
 #include <nano/node/network.hpp>
+#include <nano/node/node_observers.hpp>
 #include <nano/node/node_rpc_config.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
@@ -8733,4 +8734,144 @@ TEST (rpc, wallet_representative_set_locked)
 	auto response_set = wait_response (system, rpc_ctx, request);
 	ASSERT_EQ ("1", response_set.get<std::string> ("set"));
 	ASSERT_EQ (key.pub, wallet->get_representative ());
+}
+
+/*
+ * On a pruned node, block_confirm reports a cemented state send whose predecessor was pruned as a send
+ * Without the predecessor its amount is unknown and is reported as zero
+ */
+TEST (rpc, block_confirm_pruned_send)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.enable_voting = false;
+	nano::node_flags flags;
+	flags.enable_pruning = true;
+	flags.disable_topo_index = true;
+	auto node = add_ipc_enabled_node (system, config, flags);
+
+	// Two cemented sends from genesis, the first one pruned
+	// The testing writer keeps this clear of the writer the node's own pruning thread takes
+	auto chain = nano::test::setup_chain (system, *node, 2);
+	{
+		auto transaction = node->ledger.tx_begin_write (nano::store::writer::testing);
+		ASSERT_EQ (1, node->ledger.pruning_action (transaction, chain[0]->hash (), /* batch size */ 1));
+	}
+
+	// Collects every confirmation the observers are told about
+	nano::test::shared_locked<std::deque<nano::block_confirmation_info>> reported;
+	node->observers.block_confirmed.add ([reported] (nano::block_confirmation_info const & confirmation) {
+		reported->push_back (confirmation);
+	});
+
+	// block_confirm is asked about the second send, which is already cemented
+	auto const rpc_ctx = add_rpc (system, node);
+	boost::property_tree::ptree request;
+	request.put ("action", "block_confirm");
+	request.put ("hash", chain[1]->hash ().to_string ());
+	ASSERT_EQ ("1", wait_response (system, rpc_ctx, request).get<std::string> ("started"));
+
+	// It is reported once, as a state send of the genesis account with an amount of zero
+	auto const confirmations = *reported.lock ();
+	ASSERT_EQ (1, confirmations.size ());
+	auto const & confirmation = confirmations.front ();
+	ASSERT_EQ (chain[1]->hash (), confirmation.status.winner->hash ());
+	ASSERT_EQ (nano::dev::genesis_key.pub, confirmation.account);
+	ASSERT_EQ (nano::amount{ 0 }, confirmation.amount);
+	ASSERT_TRUE (confirmation.is_state_send);
+	ASSERT_FALSE (confirmation.is_state_epoch);
+}
+
+/*
+ * On a pruned node, block_confirm reports a cemented epoch block whose predecessor was pruned as an epoch block
+ */
+TEST (rpc, block_confirm_pruned_epoch)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.enable_voting = false;
+	nano::node_flags flags;
+	flags.enable_pruning = true;
+	flags.disable_topo_index = true;
+	auto node = add_ipc_enabled_node (system, config, flags);
+
+	// A send from genesis and an epoch 1 upgrade after it, both cemented, the send pruned
+	// The testing writer keeps this clear of the writer the node's own pruning thread takes
+	auto send = nano::test::setup_chain (system, *node, 1).front ();
+	auto epoch = system.upgrade_genesis_epoch (*node, nano::epoch::epoch_1);
+	ASSERT_NE (nullptr, epoch);
+	nano::test::confirm (node->ledger, epoch);
+	{
+		auto transaction = node->ledger.tx_begin_write (nano::store::writer::testing);
+		ASSERT_EQ (1, node->ledger.pruning_action (transaction, send->hash (), /* batch size */ 1));
+	}
+
+	// Collects every confirmation the observers are told about
+	nano::test::shared_locked<std::deque<nano::block_confirmation_info>> reported;
+	node->observers.block_confirmed.add ([reported] (nano::block_confirmation_info const & confirmation) {
+		reported->push_back (confirmation);
+	});
+
+	// block_confirm is asked about the epoch block, which is already cemented
+	auto const rpc_ctx = add_rpc (system, node);
+	boost::property_tree::ptree request;
+	request.put ("action", "block_confirm");
+	request.put ("hash", epoch->hash ().to_string ());
+	ASSERT_EQ ("1", wait_response (system, rpc_ctx, request).get<std::string> ("started"));
+
+	// It is reported once, as a state epoch of the genesis account and not as a send
+	auto const confirmations = *reported.lock ();
+	ASSERT_EQ (1, confirmations.size ());
+	auto const & confirmation = confirmations.front ();
+	ASSERT_EQ (epoch->hash (), confirmation.status.winner->hash ());
+	ASSERT_EQ (nano::dev::genesis_key.pub, confirmation.account);
+	ASSERT_EQ (nano::amount{ 0 }, confirmation.amount);
+	ASSERT_FALSE (confirmation.is_state_send);
+	ASSERT_TRUE (confirmation.is_state_epoch);
+}
+
+/*
+ * block_confirm reports a cemented legacy send with its amount and without the state send flag, which only state blocks carry
+ */
+TEST (rpc, block_confirm_legacy_send)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+
+	// A cemented legacy send of one raw from genesis
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send = builder
+				.send ()
+				.previous (nano::dev::genesis->hash ())
+				.destination (key.pub)
+				.balance (nano::dev::constants.genesis_amount - 1)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (nano::dev::genesis->hash ()))
+				.build ();
+	ASSERT_TRUE (nano::test::process (*node, { send }));
+	nano::test::confirm (node->ledger, send);
+
+	// Collects every confirmation the observers are told about
+	nano::test::shared_locked<std::deque<nano::block_confirmation_info>> reported;
+	node->observers.block_confirmed.add ([reported] (nano::block_confirmation_info const & confirmation) {
+		reported->push_back (confirmation);
+	});
+
+	// block_confirm is asked about the send, which is already cemented
+	auto const rpc_ctx = add_rpc (system, node);
+	boost::property_tree::ptree request;
+	request.put ("action", "block_confirm");
+	request.put ("hash", send->hash ().to_string ());
+	ASSERT_EQ ("1", wait_response (system, rpc_ctx, request).get<std::string> ("started"));
+
+	// It is reported once, as a send of one raw from the genesis account without the state send flag
+	auto const confirmations = *reported.lock ();
+	ASSERT_EQ (1, confirmations.size ());
+	auto const & confirmation = confirmations.front ();
+	ASSERT_EQ (send->hash (), confirmation.status.winner->hash ());
+	ASSERT_EQ (nano::dev::genesis_key.pub, confirmation.account);
+	ASSERT_EQ (nano::amount{ 1 }, confirmation.amount);
+	ASSERT_FALSE (confirmation.is_state_send);
+	ASSERT_FALSE (confirmation.is_state_epoch);
 }
