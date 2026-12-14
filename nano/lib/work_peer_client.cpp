@@ -23,6 +23,13 @@ namespace
 {
 using time_point = std::chrono::steady_clock::time_point;
 
+// Whether the coroutine runs on a strand, in this thread: a lookup shares its state with the resolver's callback, which only a strand keeps from running at the same time
+bool on_strand (asio::any_io_executor const & executor)
+{
+	auto const * strand = executor.target<nano::async::strand> ();
+	return strand != nullptr && strand->running_in_this_thread ();
+}
+
 // A name lookup together with the timer that bounds it
 struct lookup
 {
@@ -273,6 +280,8 @@ nano::work_peer_client::work_peer_client (nano::work_thresholds const & threshol
 
 asio::awaitable<nano::work_peer_response> nano::work_peer_client::generate (nano::work_peer peer, nano::work_request request, std::chrono::steady_clock::time_point deadline) const
 {
+	debug_assert (on_strand (co_await asio::this_coro::executor));
+
 	// A cancelled exchange ends through the error of its pending operation, not through an exception
 	auto const throwing = co_await asio::this_coro::throw_if_cancelled ();
 	co_await asio::this_coro::throw_if_cancelled (false);
@@ -317,6 +326,8 @@ asio::awaitable<nano::work_peer_response> nano::work_peer_client::generate (nano
 
 asio::awaitable<void> nano::work_peer_client::cancel (nano::work_peer peer, asio::ip::tcp::endpoint endpoint, nano::root root) const
 {
+	debug_assert (on_strand (co_await asio::this_coro::executor));
+
 	auto const throwing = co_await asio::this_coro::throw_if_cancelled ();
 	co_await asio::this_coro::throw_if_cancelled (false);
 
