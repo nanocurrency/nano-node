@@ -172,7 +172,7 @@ bool nano::work_generator_index::ask_next_peer (request_entry const & request, t
 	auto const & peers = peers_of (group);
 	auto & rotation = rotation_of (group);
 
-	// A new request starts one peer further than the last new request to its group did, a request that asked before goes on from there
+	// A new request starts after the peer the last new request to its group asked first, a request that asked before goes on from there
 	auto const first = request.next_peer.value_or (rotation);
 	bool resting{ false };
 
@@ -201,7 +201,7 @@ bool nano::work_generator_index::ask_next_peer (request_entry const & request, t
 
 		if (!request.next_peer)
 		{
-			++rotation;
+			rotation = position + 1;
 		}
 
 		auto & by_id = requests.get<tag_id> ();
