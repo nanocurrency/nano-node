@@ -19,11 +19,17 @@
 
 #include <gtest/gtest.h>
 
+#include <boost/property_tree/json_parser.hpp>
+#include <boost/property_tree/ptree.hpp>
+
 #include <atomic>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <future>
+#include <iterator>
 #include <optional>
+#include <sstream>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -1603,6 +1609,7 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_seed ().error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->fetch_prv (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->entries ().error ());
 
 	// The receivable search is refused for the same reason, asked of the wallet and asked for by its id
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->search_receivable ().error ());
@@ -1870,6 +1877,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.get_work (key.pub); },
 		[] (nano::wallet::wallet & wallet) { wallet.deterministic_check (/* index */ 0); },
 		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.search_receivable (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.entries (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
 		[unknown] (nano::wallet::wallet & wallet) { wallet.send_action (unknown.pub, unknown.pub, 1, /* work */ 0, /* generate work */ false); },
@@ -2090,4 +2098,65 @@ TEST (wallets, destroy_unknown)
 
 	// The other wallets are left alone
 	ASSERT_EQ (count, wallets.wallet_count ());
+}
+
+/*
+ * An export and a backup first take what they need from the store and only then turn it into JSON and write it,
+ * so the time a large wallet takes to format is not spent in the store read that other wallet operations wait
+ * behind. When the read transaction of each one ends nothing has been produced yet, and the whole export is
+ * there once the call returns
+ */
+TEST (wallets, export_formats_after_store_read)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that runs a hook when a read transaction is over
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.create (nano::random_wallet_id ());
+	ASSERT_NE (nullptr, wallet);
+	nano::keypair key;
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+
+	// An export taken before any hook is in place holds every entry of the wallet, the special ones included, with its key data as stored
+	std::string expected;
+	wallet->serialize_json (expected);
+	auto const entries = wallet->entries ();
+	ASSERT_TRUE (entries);
+	boost::property_tree::ptree exported;
+	std::istringstream input{ expected };
+	boost::property_tree::read_json (input, exported);
+	ASSERT_EQ (entries.value ().size (), exported.size ());
+	for (auto const & [account, stored] : entries.value ())
+	{
+		EXPECT_EQ (stored.key.to_string (), exported.get<std::string> (account.to_string (), ""));
+	}
+
+	// The export's string is still empty when its store read ends, and complete when the call returns
+	auto const json = std::make_shared<std::string> ();
+	nano::test::shared_counter exports_read;
+	backend.after_read_transaction = [json, exports_read] () {
+		EXPECT_TRUE (json->empty ());
+		exports_read.inc ();
+	};
+	wallet->serialize_json (*json);
+	EXPECT_EQ (1, exports_read.value ());
+	EXPECT_EQ (expected, *json);
+
+	// The backup's file does not exist yet when its store read ends, and holds the export when the call returns
+	auto const backup_path = nano::unique_path () / "backup.json";
+	std::filesystem::create_directories (backup_path.parent_path ());
+	nano::test::shared_counter backups_read;
+	backend.after_read_transaction = [backup_path, backups_read] () {
+		EXPECT_FALSE (std::filesystem::exists (backup_path));
+		backups_read.inc ();
+	};
+	wallet->write_backup (backup_path);
+	backend.after_read_transaction = nullptr;
+	EXPECT_EQ (1, backups_read.value ());
+	std::ifstream backup_file{ backup_path };
+	std::string const written{ std::istreambuf_iterator<char>{ backup_file }, {} };
+	EXPECT_EQ (expected, written);
 }

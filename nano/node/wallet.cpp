@@ -449,18 +449,24 @@ bool wallet_store::exists (nano::store::transaction const & transaction, nano::a
 
 void wallet_store::serialize_json (nano::store::transaction const & transaction, std::string & json) const
 {
+	serialize_json (entries (transaction), json);
+}
+
+void wallet_store::serialize_json (std::deque<entry> const & entries, std::string & json)
+{
 	boost::property_tree::ptree tree;
-	// Iterates from account 0, so that the special entries are exported too
-	for (iterator i{ backend.entries_begin (transaction, handle) }, n{ backend.entries_end (transaction, handle) }; i != n; ++i)
+
+	for (auto const & [account, stored] : entries)
 	{
-		tree.put (i->first.to_string (), i->second.key.to_string ());
+		tree.put (account.to_string (), stored.key.to_string ());
 	}
+
 	std::stringstream ostream;
 	boost::property_tree::write_json (ostream, tree);
 	json = ostream.str ();
 }
 
-void wallet_store::write_backup (nano::store::transaction const & transaction, std::filesystem::path const & path) const
+void wallet_store::write_backup (std::string const & json, std::filesystem::path const & path)
 {
 	std::ofstream backup_file;
 	backup_file.open (path.string ());
@@ -470,8 +476,6 @@ void wallet_store::write_backup (nano::store::transaction const & transaction, s
 		boost::system::error_code ec;
 		nano::set_secure_perm_file (path, ec);
 
-		std::string json;
-		serialize_json (transaction, json);
 		backup_file << json;
 	}
 }
@@ -848,6 +852,19 @@ auto wallet_store::find (nano::store::transaction const & txn, nano::account con
 	return end_it;
 }
 
+auto wallet_store::entries (nano::store::transaction const & transaction) const -> std::deque<entry>
+{
+	std::deque<entry> copied;
+
+	// Iterates from account 0, so that the special entries are copied too
+	for (iterator i{ backend.entries_begin (transaction, handle) }, n{ backend.entries_end (transaction, handle) }; i != n; ++i)
+	{
+		copied.emplace_back (i->first, i->second);
+	}
+
+	return copied;
+}
+
 /*
  * wallet
  */
@@ -1142,28 +1159,24 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 
 void wallet::serialize_json (std::string & json)
 {
-	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
-
-	if (closed)
+	// Formatted from a copy, so that a large wallet does not hold the mutex for as long as that takes
+	auto const exported = entries ();
+	if (exported)
 	{
-		return;
+		wallet_store::serialize_json (exported.value (), json);
 	}
-
-	auto transaction (wallets.tx_begin_read ());
-	store.serialize_json (transaction, json);
 }
 
 void wallet::write_backup (std::filesystem::path const & path)
 {
-	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
-
-	if (closed)
+	// Formatted and written from a copy, so that a large wallet does not hold the mutex for as long as that takes
+	auto const exported = entries ();
+	if (exported)
 	{
-		return;
+		std::string json;
+		wallet_store::serialize_json (exported.value (), json);
+		wallet_store::write_backup (json, path);
 	}
-
-	auto transaction (wallets.tx_begin_read ());
-	store.write_backup (transaction, path);
 }
 
 std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work, bool generate_work)
@@ -1946,6 +1959,19 @@ std::vector<nano::account> wallet::accounts () const
 
 	auto transaction = wallets.tx_begin_read ();
 	return store.accounts (transaction);
+}
+
+auto wallet::entries () const -> result<std::deque<wallet_store::entry>>
+{
+	nano::lock_guard<nano::mutex> guard{ wallets.mutex };
+
+	if (closed)
+	{
+		return nano::error_wallet::wallet_not_found;
+	}
+
+	auto transaction = wallets.tx_begin_read ();
+	return store.entries (transaction);
 }
 
 auto wallet::move_accounts (wallet & source, std::vector<nano::public_key> const & accounts) -> result<void>

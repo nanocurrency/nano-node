@@ -16,11 +16,13 @@
 #include <nano/wallet/wallets_backend.hpp>
 
 #include <atomic>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace nano::wallet
 {
@@ -66,6 +68,10 @@ public:
 	// What the store holds for an account or a special slot
 	using value = nano::wallet::wallet_value;
 
+	// An account or a special slot together with what the store holds for it
+	using entry = std::pair<nano::account, value>;
+
+	// Steps through the store's entries in account order
 	using iterator = store::typed_iterator<nano::account, value>;
 
 	// What writing a signing entry did to the account's entry
@@ -155,6 +161,9 @@ public:
 	// Past the wallet's last entry
 	iterator end (nano::store::transaction const &) const;
 
+	// Every entry of the wallet, the special ones included
+	std::deque<entry> entries (nano::store::transaction const &) const;
+
 	// Derives the password key with the wallet's salt, read through the transaction
 	nano::raw_key derive_key (nano::store::transaction const &, std::string const & password) const;
 	// Derives the password key from a salt read earlier, so that the slow derivation needs no transaction
@@ -162,8 +171,10 @@ public:
 
 	// Sets json to the wallet's export: every entry, the special ones included, with its key data as stored
 	void serialize_json (nano::store::transaction const &, std::string & json) const;
-	// Writes that export to a file it asks to be readable by its owner only, a file that cannot be opened is skipped silently
-	void write_backup (nano::store::transaction const &, std::filesystem::path const & path) const;
+	// Sets json to the export of entries read earlier, so that the slow formatting needs no transaction
+	static void serialize_json (std::deque<entry> const & entries, std::string & json);
+	// Writes an export to a file it asks to be readable by its owner only, a file that cannot be opened is skipped silently
+	static void write_backup (std::string const & json, std::filesystem::path const & path);
 
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable
 	[[nodiscard]] result<void> move (nano::store::write_transaction const &, wallet_store & source, std::vector<nano::public_key> const & keys);
@@ -287,6 +298,8 @@ public:
 	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;
+	// Copies every entry out of the store, the special ones included, wallet_not_found once the wallet is destroyed
+	[[nodiscard]] auto entries () const -> result<std::deque<nano::wallet::wallet_store::entry>>;
 	// Whether the wallet holds the account, with a key or watch-only
 	bool exists (nano::public_key const & pub);
 	// Moves the signing keys of all the accounts out of source, or none of them and the reason one is unavailable

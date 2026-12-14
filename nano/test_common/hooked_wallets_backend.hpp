@@ -8,6 +8,7 @@ namespace nano::test
 {
 /*
  * Wallets backend that forwards to another one and runs a callback right before every read of a wallet's entries, so a test can observe or hold a reader at exactly that moment.
+ * A second callback runs when a read transaction is over, which is where a reader has finished with the store.
  * Everything else is forwarded unchanged, so wallets can be built on it like on the wrapped backend.
  */
 class hooked_wallets_backend final : public nano::wallet::wallets_backend
@@ -17,6 +18,8 @@ public:
 
 	// Runs on the calling thread before entry_get, entry_exists, entries_begin and entries_end reach the wrapped backend
 	std::function<void ()> before_read;
+	// Runs on the thread that lets go of a read transaction begun here, right after the transaction has ended
+	std::function<void ()> after_read_transaction;
 
 public: // nano::wallet::wallets_backend
 	nano::store::read_transaction tx_begin_read () const override;
