@@ -9496,3 +9496,53 @@ TEST (rpc, wallet_create_refused)
 	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_create_failed).message (), response.get<std::string> ("error"));
 	ASSERT_EQ (0, response.count ("wallet"));
 }
+
+/*
+ * A node that generates no work itself and whose only work peer cannot be connected to, asked for work.
+ * The request fails once its time is over, and the error is the answer
+ */
+TEST (rpc, work_generate_failure)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.work_threads = 0;
+	config.work_peers.emplace_back (boost::asio::ip::address_v6::any ().to_string (), /* port */ 0);
+	config.work_generator->work_timeout = 1s;
+	auto node = add_ipc_enabled_node (system, config);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	boost::property_tree::ptree request;
+	request.put ("action", "work_generate");
+	request.put ("hash", nano::block_hash{ 1 }.to_string ());
+	auto response (wait_response (system, rpc_ctx, request));
+	ASSERT_EQ (std::error_code (nano::error_common::failure_work_generation).message (), response.get<std::string> ("error"));
+}
+
+/*
+ * A node that generates no work itself and whose only work peer cannot be connected to, asked to create a block without work.
+ * Creating the block waits for the work, which fails once its time is over, and the error is the answer
+ */
+TEST (rpc, block_create_work_failure)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.work_threads = 0;
+	config.work_peers.emplace_back (boost::asio::ip::address_v6::any ().to_string (), /* port */ 0);
+	config.work_generator->work_timeout = 1s;
+	auto node = add_ipc_enabled_node (system, config);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// A send from the genesis account, without work
+	nano::keypair key;
+	boost::property_tree::ptree request;
+	request.put ("action", "block_create");
+	request.put ("type", "state");
+	request.put ("key", nano::dev::genesis_key.prv.to_string ());
+	request.put ("account", nano::dev::genesis_key.pub.to_account ());
+	request.put ("previous", nano::dev::genesis->hash ().to_string ());
+	request.put ("representative", nano::dev::genesis_key.pub.to_account ());
+	request.put ("balance", (nano::dev::constants.genesis_amount - nano::Knano_ratio).convert_to<std::string> ());
+	request.put ("link", key.pub.to_account ());
+	auto response (wait_response (system, rpc_ctx, request));
+	ASSERT_EQ (std::error_code (nano::error_common::failure_work_generation).message (), response.get<std::string> ("error"));
+}
