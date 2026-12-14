@@ -49,6 +49,13 @@ public:
 		socket->write (boost::asio::buffer (message_a));
 	}
 
+	// Ends the connection at once, without a closing handshake
+	void disconnect ()
+	{
+		boost::system::error_code ec_ignore;
+		socket->next_layer ().close (ec_ignore);
+	}
+
 	// Reads the next message and tells whether it is an ack, false when something else or nothing arrives within the deadline
 	[[nodiscard]] bool await_ack (std::chrono::seconds const deadline = 5s)
 	{
@@ -76,33 +83,7 @@ public:
 	// Reads the next message, or nothing if none arrives within the deadline, in which case the connection is closed
 	std::optional<std::string> get_response (std::chrono::seconds const deadline = 5s)
 	{
-		debug_assert (deadline > 0s);
-		auto result (std::make_shared<std::optional<std::string>> ());
-		auto done (std::make_shared<bool> (false));
-		auto buffer (std::make_shared<boost::beast::flat_buffer> ());
-		socket->async_read (*buffer, [result, done, buffer, socket = this->socket] (boost::beast::error_code const & ec, std::size_t const /*n*/) {
-			*done = true;
-			if (!ec)
-			{
-				std::ostringstream res;
-				res << beast_buffers (buffer->data ());
-				*result = res.str ();
-			}
-		});
-
-		// Reading a message can take several handlers, and the read is the only work, so the context runs until it completes or the deadline passes
-		ioc.restart ();
-		ioc.run_for (deadline);
-
-		// A read still pending at the deadline closes the connection, so finishing it cannot wait for more data and no later read overlaps it
-		if (!*done)
-		{
-			boost::system::error_code ec_ignore;
-			socket->next_layer ().close (ec_ignore);
-			ioc.restart ();
-			ioc.run ();
-		}
-		return *result;
+		return read_next (deadline).message;
 	}
 
 	// Number of received bytes not read yet
@@ -139,6 +120,12 @@ public:
 		}
 	}
 
+	// Tells whether the server ends the connection within the deadline, before sending anything more
+	[[nodiscard]] bool await_disconnect (std::chrono::seconds const deadline = 5s)
+	{
+		return read_next (deadline).ended;
+	}
+
 	// Waits for the server to close the websocket and returns the reason it sent, if the closing handshake completed
 	std::optional<boost::beast::websocket::close_reason> await_close (std::chrono::seconds const deadline = 5s)
 	{
@@ -159,6 +146,52 @@ public:
 	}
 
 private:
+	// What one read brought: a message, the end of the connection, or neither when the deadline passed first
+	struct read_result
+	{
+		std::optional<std::string> message;
+		bool ended{ false };
+	};
+
+	// Reads the next message within the deadline, closing the connection if the read is still pending then
+	read_result read_next (std::chrono::seconds const deadline)
+	{
+		debug_assert (deadline > 0s);
+		auto result (std::make_shared<std::optional<read_result>> ());
+		auto buffer (std::make_shared<boost::beast::flat_buffer> ());
+		socket->async_read (*buffer, [result, buffer, socket = this->socket] (boost::beast::error_code const & ec, std::size_t const /*n*/) {
+			if (!ec)
+			{
+				std::ostringstream res;
+				res << beast_buffers (buffer->data ());
+				*result = read_result{ .message = res.str () };
+			}
+			else
+			{
+				*result = read_result{ .ended = true };
+			}
+		});
+
+		// Reading a message can take several handlers, and the read is the only work, so the context runs until it completes or the deadline passes
+		ioc.restart ();
+		ioc.run_for (deadline);
+
+		if (result->has_value ())
+		{
+			// The read completed within the deadline
+			return result->value ();
+		}
+		else
+		{
+			// Closing the connection lets the pending read finish without waiting for more data, so no later read overlaps it
+			boost::system::error_code ec_ignore;
+			socket->next_layer ().close (ec_ignore);
+			ioc.restart ();
+			ioc.run ();
+			return {};
+		}
+	}
+
 	boost::asio::io_context ioc;
 	std::shared_ptr<boost::beast::websocket::stream<boost::asio::ip::tcp::socket>> socket;
 };

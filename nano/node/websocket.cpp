@@ -418,11 +418,20 @@ void nano::websocket::session::read ()
 				catch (boost::property_tree::json_parser::json_parser_error const & ex)
 				{
 					this_l->logger.error (nano::log::type::websocket, "JSON parsing failed: {} ({})", ex.what (), nano::util::to_str (this_l->remote));
+
+					// A client that sends something other than JSON is dropped rather than left connected and unread
+					this_l->drop ();
 				}
 			}
-			else if (ec != boost::asio::error::eof)
+			else
 			{
-				this_l->logger.error (nano::log::type::websocket, "Read failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
+				// The connection ending, or failing once the session is closing, is no read failure
+				auto const ended = ec == boost::asio::error::eof || ec == boost::beast::websocket::error::closed;
+				if (!ended && !this_l->closing)
+				{
+					this_l->logger.error (nano::log::type::websocket, "Read failed: {} ({})", ec.message (), nano::util::to_str (this_l->remote));
+				}
+				this_l->drop ();
 			}
 		});
 	});

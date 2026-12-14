@@ -1982,3 +1982,56 @@ TEST (websocket, queued_messages_sent_in_order)
 		ASSERT_EQ (sequence, event.get<int> ("sequence"));
 	}
 }
+
+/*
+ * A client closing its connection without a closing handshake ends the session
+ * Its subscriptions go at once, even while broadcasts in flight still hold the session
+ */
+TEST (websocket, closed_connection_ends_session)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	standalone_session server{ node };
+
+	// The client subscribes
+	fake_websocket_client client (server.port);
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The test holds the session, as a broadcast in flight does
+	auto session = server.session.lock ();
+	ASSERT_NE (nullptr, session);
+
+	// The client's connection ends without a closing handshake
+	client.disconnect ();
+
+	// The subscription goes while the session is still held
+	ASSERT_TIMELY_EQ (5s, 0, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+}
+
+/*
+ * A client sending something other than JSON is dropped rather than left connected and unread
+ * Its subscriptions go at once, even while broadcasts in flight still hold the session, and its connection ends
+ */
+TEST (websocket, malformed_message_ends_session)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	standalone_session server{ node };
+
+	// The client subscribes
+	fake_websocket_client client (server.port);
+	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
+	ASSERT_TIMELY_EQ (5s, 1, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+
+	// The test holds the session, as a broadcast in flight does
+	auto session = server.session.lock ();
+	ASSERT_NE (nullptr, session);
+
+	// The client sends a message that is not JSON
+	client.send_message ("not json");
+
+	// The subscription goes while the session is still held, and the server ends the connection
+	ASSERT_TIMELY_EQ (5s, 0, server.listener->subscriber_count (nano::websocket::topic::confirmation));
+	ASSERT_TRUE (client.await_disconnect ());
+}
