@@ -1810,3 +1810,70 @@ TEST (websocket, stop_before_run)
 	io_ctx.poll ();
 	ASSERT_TRUE (weak_listener.expired ());
 }
+
+/*
+ * After a failed accept the server waits before it accepts again
+ * An error such as running out of file descriptors fails every accept while it lasts, so retrying at once would spin on it
+ */
+TEST (websocket, accept_error_delays_retry)
+{
+	nano::test::system system;
+
+	// A delay other than the default, so the wait shows the configured one is used
+	nano::node_config config = system.default_config ();
+	config.websocket_config->accept_retry_delay = 250ms;
+	auto & node = *system.add_node (config);
+
+	// The test polls the listener's context itself, which runs only the handlers that are ready, and declares it first so it outlives the listener
+	boost::asio::io_context io_ctx;
+
+	// A listener that has not started, so it has no socket and no accept in progress
+	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+
+	// An accept fails the way it does when the process runs out of file descriptors
+	auto const failed = std::chrono::steady_clock::now ();
+	listener->on_accept (boost::asio::error::no_descriptors);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::websocket, nano::stat::detail::accept_error));
+
+	// The first handler to run is the retry, once the delay has passed
+	ASSERT_EQ (1, io_ctx.run_one_for (5s));
+	ASSERT_GE (std::chrono::steady_clock::now () - failed, node.config.websocket_config->accept_retry_delay);
+
+	// The retried accept fails as well, since the listener has no socket
+	ASSERT_EQ (1, io_ctx.poll_one ());
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::websocket, nano::stat::detail::accept_error));
+
+	// The node does not stop a listener it does not own
+	listener->stop ();
+	io_ctx.poll ();
+}
+
+/*
+ * Stopping the server while it waits after a failed accept ends the wait
+ * The wait holds the listener, which is released at once rather than when the delay runs out
+ */
+TEST (websocket, stop_during_accept_retry)
+{
+	nano::test::system system;
+
+	// A delay long enough that only stopping can end the wait while the test runs
+	nano::node_config config = system.default_config ();
+	config.websocket_config->accept_retry_delay = 60s;
+	auto & node = *system.add_node (config);
+
+	// The test polls the listener's context itself, which runs only the handlers that are ready, and declares it first so it outlives the listener
+	boost::asio::io_context io_ctx;
+
+	// A listener that has not started, so no accept is in progress
+	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+	std::weak_ptr<nano::websocket::listener> weak_listener{ listener };
+
+	// An accept fails, so the listener waits before it accepts again
+	listener->on_accept (boost::asio::error::no_descriptors);
+
+	// Stopping ends the wait at once, and the ended wait, the only handler to run, releases the last reference to the listener without accepting again
+	listener->stop ();
+	listener.reset ();
+	ASSERT_EQ (1, io_ctx.poll_one ());
+	ASSERT_TRUE (weak_listener.expired ());
+}

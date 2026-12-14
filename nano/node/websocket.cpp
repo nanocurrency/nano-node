@@ -5,6 +5,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/jsonconfig.hpp>
 #include <nano/lib/logging.hpp>
+#include <nano/lib/stats.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/node/node.hpp>
@@ -599,6 +600,7 @@ void nano::websocket::listener::stop ()
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	stopped = true;
 	acceptor.close ();
+	accept_timer.cancel ();
 
 	for (auto & weak_session : sessions)
 	{
@@ -618,7 +620,8 @@ nano::websocket::listener::listener (nano::websocket::config const & config_a, n
 	wallets (wallets_a),
 	endpoint (endpoint_a),
 	acceptor (io_ctx_a),
-	socket (io_ctx_a)
+	socket (io_ctx_a),
+	accept_timer (io_ctx_a)
 {
 	for (std::atomic<std::size_t> & item : topic_subscriber_count)
 	{
@@ -678,7 +681,18 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 
 	if (ec)
 	{
+		node.stats.inc (nano::stat::type::websocket, nano::stat::detail::accept_error);
 		logger.error (nano::log::type::websocket, "Accept failed: {}", ec.message ());
+
+		// An error such as running out of file descriptors fails every accept while it lasts, so the next one waits rather than spin on it
+		accept_timer.expires_after (config.accept_retry_delay);
+		accept_timer.async_wait ([this_l = shared_from_this ()] (boost::system::error_code const & wait_ec) {
+			nano::lock_guard<nano::mutex> lk (this_l->sessions_mutex);
+			if (!wait_ec && !this_l->stopped)
+			{
+				this_l->accept ();
+			}
+		});
 	}
 	else
 	{
@@ -691,9 +705,9 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 		sessions.erase (std::remove_if (sessions.begin (), sessions.end (), [] (auto & elem) { return elem.expired (); }), sessions.end ());
 
 		session->handshake ();
-	}
 
-	accept ();
+		accept ();
+	}
 }
 
 std::uint16_t nano::websocket::listener::listening_port ()

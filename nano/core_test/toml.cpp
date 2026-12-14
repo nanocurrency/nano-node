@@ -191,6 +191,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.websocket_config->port, defaults.node.websocket_config->port);
 	ASSERT_EQ (conf.node.websocket_config->handshake_timeout, defaults.node.websocket_config->handshake_timeout);
 	ASSERT_EQ (conf.node.websocket_config->idle_timeout, defaults.node.websocket_config->idle_timeout);
+	ASSERT_EQ (conf.node.websocket_config->accept_retry_delay, defaults.node.websocket_config->accept_retry_delay);
 
 	ASSERT_EQ (conf.node.callback_address, defaults.node.callback_address);
 	ASSERT_EQ (conf.node.callback_port, defaults.node.callback_port);
@@ -459,6 +460,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	rotation_count = 999
 
 	[node.websocket]
+	accept_retry_delay = 999
 	address = "0:0:0:0:0:ffff:7f01:101"
 	enable = true
 	handshake_timeout = 999
@@ -669,6 +671,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.websocket_config->port, defaults.node.websocket_config->port);
 	ASSERT_NE (conf.node.websocket_config->handshake_timeout, defaults.node.websocket_config->handshake_timeout);
 	ASSERT_NE (conf.node.websocket_config->idle_timeout, defaults.node.websocket_config->idle_timeout);
+	ASSERT_NE (conf.node.websocket_config->accept_retry_delay, defaults.node.websocket_config->accept_retry_delay);
 
 	ASSERT_NE (conf.node.callback_address, defaults.node.callback_address);
 	ASSERT_NE (conf.node.callback_port, defaults.node.callback_port);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nano/boost/asio/steady_timer.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/node/endpoint.hpp>
@@ -396,6 +397,10 @@ namespace websocket
 
 		boost::asio::ip::tcp::acceptor acceptor;
 		socket_type socket;
+
+		/** Holds back the next accept after a failed one */
+		boost::asio::steady_timer accept_timer;
+
 		mutable nano::mutex sessions_mutex;
 		std::vector<std::weak_ptr<session>> sessions;
 		std::array<std::atomic<std::size_t>, number_topics> topic_subscriber_count;
