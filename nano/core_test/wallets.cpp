@@ -1866,6 +1866,7 @@ TEST (wallets, destroy_waits_for_reads)
 	// Every read of a wallet, the send and the change with arguments that make them give up once they have read the store
 	std::vector<std::function<void (nano::wallet::wallet &)>> const reads{
 		[] (nano::wallet::wallet & wallet) { wallet.is_locked (); },
+		[&wallets] (nano::wallet::wallet &) { wallets.summary (); },
 		[] (nano::wallet::wallet & wallet) { wallet.unlocked_with_empty_password (); },
 		[] (nano::wallet::wallet & wallet) { wallet.accounts (); },
 		[key] (nano::wallet::wallet & wallet) { wallet.exists (key.pub); },
@@ -2159,4 +2160,79 @@ TEST (wallets, export_formats_after_store_read)
 	std::ifstream backup_file{ backup_path };
 	std::string const written{ std::istreambuf_iterator<char>{ backup_file }, {} };
 	EXPECT_EQ (expected, written);
+}
+
+/*
+ * A summary counts the node's wallets, the locked ones among them and the accounts across them, watch-only ones included.
+ * It counts the local representatives, and apart from them the unlocked ones, as the last completed refresh found them, and not at all before the first refresh
+ */
+TEST (wallets, summary)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets that are never started, so that only the test refreshes their representatives, loading the node's own empty wallet from the shared store
+	auto wallets = make_wallets (node);
+	ASSERT_EQ (1, wallets.wallet_count ());
+	auto first = wallets.create (nano::random_wallet_id ());
+	ASSERT_NE (nullptr, first);
+	auto second = wallets.create (nano::random_wallet_id ());
+	ASSERT_NE (nullptr, second);
+
+	// The first wallet holds the genesis representative and watches an account, the second holds a key without weight
+	ASSERT_TRUE (first->insert_adhoc (nano::dev::genesis_key.prv, /* generate work */ false));
+	nano::keypair watched;
+	ASSERT_TRUE (first->insert_watch (watched.pub));
+	nano::keypair key;
+	ASSERT_TRUE (second->insert_adhoc (key.prv, /* generate work */ false));
+
+	// Before any refresh the wallets and accounts are counted, the representatives are not
+	auto const unrefreshed = wallets.summary ();
+	ASSERT_EQ (3, unrefreshed.wallets);
+	ASSERT_EQ (0, unrefreshed.locked);
+	ASSERT_EQ (3, unrefreshed.accounts);
+	ASSERT_FALSE (unrefreshed.representatives.has_value ());
+
+	// A refresh finds the one representative, whose key is unlocked
+	wallets.refresh_reps ();
+	auto const unlocked = wallets.summary ();
+	ASSERT_TRUE (unlocked.representatives.has_value ());
+	ASSERT_EQ (1, unlocked.representatives->total);
+	ASSERT_EQ (1, unlocked.representatives->unlocked);
+
+	// Locking the representative's wallet counts the wallet as locked at once, and the representative as locked from the next refresh
+	ASSERT_TRUE (first->rekey ("pass"));
+	first->lock ();
+	auto const locked = wallets.summary ();
+	ASSERT_EQ (3, locked.wallets);
+	ASSERT_EQ (1, locked.locked);
+	ASSERT_EQ (3, locked.accounts);
+	ASSERT_EQ (1, locked.representatives->unlocked);
+	wallets.refresh_reps ();
+	auto const refreshed = wallets.summary ();
+	ASSERT_EQ (1, refreshed.representatives->total);
+	ASSERT_EQ (0, refreshed.representatives->unlocked);
+}
+
+/*
+ * With voting disabled the summary counts no local representatives, even after a refresh found one, since the node keeps no keys to vote with and so has no unlocked count
+ */
+TEST (wallets, summary_voting_disabled)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.enable_voting = false;
+	auto & node = *system.add_node (config);
+
+	// The node's wallet holds the genesis representative, unlocked
+	ASSERT_TRUE (system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// A refresh, as a seed change runs one with voting disabled, leaves the representatives uncounted while the wallets and accounts are counted
+	node.wallets.refresh_reps ();
+	auto const summary = node.wallets.summary ();
+	ASSERT_EQ (1, summary.wallets);
+	ASSERT_EQ (0, summary.locked);
+	ASSERT_EQ (1, summary.accounts);
+	ASSERT_FALSE (summary.representatives.has_value ());
 }

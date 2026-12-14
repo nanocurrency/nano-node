@@ -48,6 +48,7 @@ class mutex;
 class null_mutex;
 class network_constants;
 class object_stream;
+class paced_logger;
 class pacer_ticket;
 class rocksdb_config;
 class signature_verification;

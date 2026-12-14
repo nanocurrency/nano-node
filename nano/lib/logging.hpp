@@ -13,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <concepts>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -61,6 +62,32 @@ public:
 	nano::log::type const type;
 	uint64_t const id; // Hash of the file, line and column
 	std::source_location const location; // Where the call is written
+};
+
+/**
+ * Line of a lazy paced logging call, empty when its pace holds it back.
+ * Returned for the caller to check and format, or handed to the call's callback once the pace lets it out.
+ * It borrows the logger the call was made on, which has to outlive it
+ */
+class line final
+{
+public:
+	// Whether the pace let the line out, so that it is worth computing and formatting
+	explicit operator bool () const;
+
+	// Formats the line and logs it, an empty line logs nothing
+	template <class... Args>
+	void format (spdlog::format_string_t<Args...> fmt, Args &&... args);
+
+private:
+	friend class nano::paced_logger;
+
+	line () = default;
+	line (spdlog::logger &, nano::log::level);
+
+private:
+	spdlog::logger * const spd_logger{ nullptr }; // Null for an empty line
+	nano::log::level const level{};
 };
 }
 
@@ -157,6 +184,29 @@ public:
 	template <class... Args>
 	void critical (nano::log::site site, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
+	// Lazy forms, for a line whose arguments take work to compute: the line comes back empty when it is held back, so its arguments are worth computing only when it is not
+	[[nodiscard]] nano::log::line debug (nano::log::site site);
+	[[nodiscard]] nano::log::line info (nano::log::site site);
+	[[nodiscard]] nano::log::line warn (nano::log::site site);
+	[[nodiscard]] nano::log::line error (nano::log::site site);
+	[[nodiscard]] nano::log::line critical (nano::log::site site);
+
+	// Lazy forms with a callback, which runs only when the line goes out and formats the line it is handed
+	template <std::invocable<nano::log::line &> Callback>
+	void debug (nano::log::site site, Callback callback);
+
+	template <std::invocable<nano::log::line &> Callback>
+	void info (nano::log::site site, Callback callback);
+
+	template <std::invocable<nano::log::line &> Callback>
+	void warn (nano::log::site site, Callback callback);
+
+	template <std::invocable<nano::log::line &> Callback>
+	void error (nano::log::site site, Callback callback);
+
+	template <std::invocable<nano::log::line &> Callback>
+	void critical (nano::log::site site, Callback callback);
+
 	// Whether a line at `level` written here would go out now, for code only worth running when it does; a true answer counts as that line
 	bool due (nano::log::site site, nano::log::level level);
 
@@ -168,6 +218,13 @@ private:
 	// Logs the line if its message is not held back
 	template <class... Args>
 	void log (nano::log::level level, nano::log::site site, spdlog::format_string_t<Args...> fmt, Args &&... args);
+
+	// Hands the line to the callback if its message is not held back
+	template <std::invocable<nano::log::line &> Callback>
+	void log (nano::log::level level, nano::log::site site, Callback && callback);
+
+	// The line at `level` written at the site, empty when its message is held back
+	nano::log::line admit (nano::log::level level, nano::log::site site);
 
 private:
 	logger & owner;
@@ -204,6 +261,9 @@ private:
 	static void initialize_common (nano::log_config const &, std::optional<std::filesystem::path> data_path);
 
 public:
+	// Logs the type from this level up on this logger only, in place of the level the config gives the type; its trace events keep the configured levels
+	void set_level (nano::log::type type, nano::log::level level);
+
 	template <class... Args>
 	void log (nano::log::level level, nano::log::type type, spdlog::format_string_t<Args...> fmt, Args &&... args);
 
@@ -228,14 +288,22 @@ public:
 	 * Example: `logger.paced (1h, peer).warn (...)`
 	 */
 	template <class... Keys>
-	paced_logger paced (clock::duration period, Keys const &... keys);
+	paced_logger paced (clock::duration period, Keys const &... keys) &;
+
+	// The handle and the lines it hands out borrow the logger, so a temporary one cannot make them
+	template <class... Keys>
+	paced_logger paced (clock::duration period, Keys const &... keys) && = delete;
 
 	/**
 	 * Returns a handle whose logging calls let each message out at most once per period for each combination of keys, at every level the logger logs.
 	 * Example: `logger.throttled (15s).info (...)`
 	 */
 	template <class... Keys>
-	paced_logger throttled (clock::duration period, Keys const &... keys);
+	paced_logger throttled (clock::duration period, Keys const &... keys) &;
+
+	// The handle and the lines it hands out borrow the logger, so a temporary one cannot make them
+	template <class... Keys>
+	paced_logger throttled (clock::duration period, Keys const &... keys) && = delete;
 
 public:
 	template <typename... Args>
@@ -330,6 +398,36 @@ void nano::paced_logger::critical (nano::log::site site, spdlog::format_string_t
 	log (nano::log::level::critical, site, fmt, std::forward<Args> (args)...);
 }
 
+template <std::invocable<nano::log::line &> Callback>
+void nano::paced_logger::debug (nano::log::site site, Callback callback)
+{
+	log (nano::log::level::debug, site, std::move (callback));
+}
+
+template <std::invocable<nano::log::line &> Callback>
+void nano::paced_logger::info (nano::log::site site, Callback callback)
+{
+	log (nano::log::level::info, site, std::move (callback));
+}
+
+template <std::invocable<nano::log::line &> Callback>
+void nano::paced_logger::warn (nano::log::site site, Callback callback)
+{
+	log (nano::log::level::warn, site, std::move (callback));
+}
+
+template <std::invocable<nano::log::line &> Callback>
+void nano::paced_logger::error (nano::log::site site, Callback callback)
+{
+	log (nano::log::level::error, site, std::move (callback));
+}
+
+template <std::invocable<nano::log::line &> Callback>
+void nano::paced_logger::critical (nano::log::site site, Callback callback)
+{
+	log (nano::log::level::critical, site, std::move (callback));
+}
+
 template <class... Args>
 void nano::paced_logger::log (nano::log::level level, nano::log::site site, spdlog::format_string_t<Args...> fmt, Args &&... args)
 {
@@ -337,6 +435,24 @@ void nano::paced_logger::log (nano::log::level level, nano::log::site site, spdl
 	if (owner.admit_paced (spd_logger, *this, level, site))
 	{
 		spd_logger.log (nano::to_spdlog_level (level), fmt, std::forward<Args> (args)...);
+	}
+}
+
+template <std::invocable<nano::log::line &> Callback>
+void nano::paced_logger::log (nano::log::level level, nano::log::site site, Callback && callback)
+{
+	if (auto line = admit (level, site))
+	{
+		std::invoke (std::forward<Callback> (callback), line);
+	}
+}
+
+template <class... Args>
+void nano::log::line::format (spdlog::format_string_t<Args...> fmt, Args &&... args)
+{
+	if (spd_logger)
+	{
+		spd_logger->log (nano::to_spdlog_level (level), fmt, std::forward<Args> (args)...);
 	}
 }
 
@@ -377,13 +493,13 @@ void nano::logger::critical (nano::log::type type, spdlog::format_string_t<Args.
 }
 
 template <class... Keys>
-auto nano::logger::paced (clock::duration period, Keys const &... keys) -> paced_logger
+auto nano::logger::paced (clock::duration period, Keys const &... keys) & -> paced_logger
 {
 	return { *this, nano::log::pace_mode::own_level, period, hash_keys (keys...) };
 }
 
 template <class... Keys>
-auto nano::logger::throttled (clock::duration period, Keys const &... keys) -> paced_logger
+auto nano::logger::throttled (clock::duration period, Keys const &... keys) & -> paced_logger
 {
 	return { *this, nano::log::pace_mode::all_levels, period, hash_keys (keys...) };
 }

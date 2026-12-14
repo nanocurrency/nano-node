@@ -8,9 +8,11 @@
 #include <nano/node/monitor.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
+#include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
 #include <nano/node/repcrawler.hpp>
 #include <nano/node/transport/tcp_listener.hpp>
+#include <nano/node/wallet.hpp>
 #include <nano/secure/election_behavior.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/store/ledger_store.hpp>
@@ -137,7 +139,7 @@ void nano::monitor::run_one ()
 
 	if (auto const disk_space = nano::get_disk_space (node.store.get_database_path ()))
 	{
-		logger.info (nano::log::type::monitor, "Ledger disk space: {}", nano::log::as_disk_space (*disk_space));
+		logger.paced (1h).info (nano::log::type::monitor, "Ledger disk space: {}", nano::log::as_disk_space (*disk_space));
 
 		if (disk_space->available < disk_space_critical_threshold)
 		{
@@ -146,13 +148,43 @@ void nano::monitor::run_one ()
 		}
 		else if (disk_space->available < disk_space_low_threshold)
 		{
-			logger.warn (nano::log::type::monitor, "Disk space for the ledger database is running low ({} available). The ledger keeps growing, free up space to avoid the node failing.",
+			logger.paced (5min).warn (nano::log::type::monitor, "Disk space for the ledger database is running low ({} available). The ledger keeps growing, free up space to avoid the node failing.",
 			nano::log::as_size (disk_space->available));
 		}
 	}
 	else
 	{
-		logger.warn (nano::log::type::monitor, "Unable to determine available disk space for the ledger database");
+		logger.paced (5min).warn (nano::log::type::monitor, "Unable to determine available disk space for the ledger database");
+	}
+
+	if (auto line = logger.paced (1h).info (nano::log::type::monitor))
+	{
+		auto const summary = node.wallets.summary ();
+
+		if (!node.config.enable_voting)
+		{
+			line.format ("Wallets: {} (locked: {}) | accounts: {} | voting disabled",
+			summary.wallets,
+			summary.locked,
+			summary.accounts);
+		}
+		else if (summary.representatives)
+		{
+			line.format ("Wallets: {} (locked: {}) | accounts: {} | representatives: {} (unlocked: {})",
+			summary.wallets,
+			summary.locked,
+			summary.accounts,
+			summary.representatives->total,
+			summary.representatives->unlocked);
+		}
+		else
+		{
+			// Local representatives are counted once the first refresh after startup has completed
+			line.format ("Wallets: {} (locked: {}) | accounts: {}",
+			summary.wallets,
+			summary.locked,
+			summary.accounts);
+		}
 	}
 
 	last_time = now;
