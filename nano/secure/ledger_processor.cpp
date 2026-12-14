@@ -551,6 +551,11 @@ void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 						{
 							result = block_a.hashables.representative == info.representative ? nano::block_status::progress : nano::block_status::representative_mismatch;
 						}
+						else
+						{
+							auto const previous_account = ledger.any.block_account (transaction, block_a.hashables.previous);
+							result = previous_account == block_a.hashables.account ? nano::block_status::fork : nano::block_status::block_position; // Is the previous block one of this account's blocks? (Malformed)
+						}
 					}
 					if (result == nano::block_status::fork)
 					{
