@@ -88,16 +88,16 @@ auto nano::work_generator_index::advance_request (request_entry const & request,
 	}
 
 	// Ask the work peers of the request's group the way the config says
-	bool peers_resting{ false };
+	bool peers_deferred{ false };
 	if (request.work.peers)
 	{
 		switch (config.peer_selection)
 		{
 			case nano::work_peer_selection::all:
-				peers_resting = ask_all_peers (request, now, result);
+				peers_deferred = ask_all_peers (request, now, result);
 				break;
 			case nano::work_peer_selection::one:
-				peers_resting = ask_next_peer (request, now, result);
+				peers_deferred = ask_next_peer (request, now, result);
 				break;
 		}
 	}
@@ -120,7 +120,7 @@ auto nano::work_generator_index::advance_request (request_entry const & request,
 	}
 
 	// Nothing is working on the request, and no work peer is left to ask later
-	if (!local_running && in_flight == 0 && !peers_resting)
+	if (!local_running && in_flight == 0 && !peers_deferred)
 	{
 		return nano::work_status::failed;
 	}
@@ -132,7 +132,7 @@ bool nano::work_generator_index::ask_all_peers (request_entry const & request, t
 {
 	debug_assert (request.work.peers.has_value ());
 
-	bool resting{ false };
+	bool deferred{ false };
 
 	// Every work peer that is not being asked already and is not left alone after a failure
 	for (auto const & entry : peers_of (*request.work.peers))
@@ -144,7 +144,14 @@ bool nano::work_generator_index::ask_all_peers (request_entry const & request, t
 
 		if (now < entry.retry_timestamp)
 		{
-			resting = true;
+			deferred = true;
+			continue;
+		}
+
+		// A `work_cancel` names only the root, so one still on its way would stop this request's work as well
+		if (has_cancel (request.work.root, entry.peer))
+		{
+			deferred = true;
 			continue;
 		}
 
@@ -153,7 +160,7 @@ bool nano::work_generator_index::ask_all_peers (request_entry const & request, t
 		result.exchanges.push_back (exchange_start{ id, request.work, entry.peer, now + config.peer_timeout });
 	}
 
-	return resting;
+	return deferred;
 }
 
 bool nano::work_generator_index::ask_next_peer (request_entry const & request, time_point now, actions & result)
@@ -174,7 +181,7 @@ bool nano::work_generator_index::ask_next_peer (request_entry const & request, t
 
 	// A new request starts after the peer the last new request to its group asked first, a request that asked before goes on from there
 	auto const first = request.next_peer.value_or (rotation);
-	bool resting{ false };
+	bool deferred{ false };
 
 	for (size_t offset = 0; offset < peers.size (); ++offset)
 	{
@@ -185,13 +192,20 @@ bool nano::work_generator_index::ask_next_peer (request_entry const & request, t
 
 		if (now < entry.retry_timestamp)
 		{
-			resting = true;
+			deferred = true;
 			continue;
 		}
 
 		// A peer asked earlier keeps working for the request
 		if (has_exchange (request.id, entry.peer))
 		{
+			continue;
+		}
+
+		// A `work_cancel` names only the root, so one still on its way would stop this request's work as well
+		if (has_cancel (request.work.root, entry.peer))
+		{
+			deferred = true;
 			continue;
 		}
 
@@ -216,7 +230,7 @@ bool nano::work_generator_index::ask_next_peer (request_entry const & request, t
 		break;
 	}
 
-	return resting;
+	return deferred;
 }
 
 void nano::work_generator_index::finish (request_entry const & request, nano::work_status status, time_point now, actions & result)
@@ -541,6 +555,15 @@ bool nano::work_generator_index::has_exchange (nano::root const & root, nano::wo
 {
 	return std::any_of (exchanges.begin (), exchanges.end (), [&root, &peer] (auto const & entry) {
 		return !entry.finished && entry.root == root && entry.peer == peer;
+	});
+}
+
+bool nano::work_generator_index::has_cancel (nano::root const & root, nano::work_peer const & peer) const
+{
+	// A `work_cancel` is kept until its task is done, under the request id 0
+	auto const range = exchanges.get<tag_request> ().equal_range (0);
+	return std::any_of (range.first, range.second, [&root, &peer] (auto const & entry) {
+		return entry.root == root && entry.peer == peer;
 	});
 }
 

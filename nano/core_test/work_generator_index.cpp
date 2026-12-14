@@ -39,6 +39,14 @@ nano::work_peer_response ended (nano::work_peer_status status, bool request_sent
 
 	return nano::work_peer_response{ status, /* work */ 0, sent_to };
 }
+
+// Removes the exchanges whose outcome is in, as the generator does once their tasks are done, which ends the hold a `work_cancel` puts on its peer and root
+void remove_finished (index_t & index)
+{
+	index.erase_exchanges_if ([] (index_t::exchange const & exchange) {
+		return exchange.finished;
+	});
+}
 }
 
 /*
@@ -376,7 +384,8 @@ TEST (work_generator_index, peer_rest_is_shared)
 	ASSERT_EQ (1, joined.locals.size ());
 	ASSERT_EQ (second, joined.locals[0].request);
 
-	// Once the rest is over the peer is asked for both requests
+	// Once the rest is over and the `work_cancel` the failure sent is done, the peer is asked for both requests
+	remove_finished (index);
 	auto const retried = index.advance (now + 1s);
 	ASSERT_EQ (2, retried.exchanges.size ());
 
@@ -386,6 +395,7 @@ TEST (work_generator_index, peer_rest_is_shared)
 	auto const finished = index.advance (now + 2s);
 	ASSERT_EQ (1, finished.completions.size ());
 	ASSERT_EQ (nano::work_status::success, finished.completions[0].summary.result.status);
+	remove_finished (index);
 	ASSERT_TRUE (index.advance (now + 2999ms).exchanges.empty ());
 	ASSERT_EQ (1, index.advance (now + 3s).exchanges.size ());
 }
@@ -581,7 +591,8 @@ TEST (work_generator_index, peers_asked_while_generating)
 	ASSERT_TRUE (waiting.exchanges.empty ());
 	ASSERT_TRUE (waiting.completions.empty ());
 
-	// The peer is asked again once it has rested
+	// The peer is asked again once it has rested and the `work_cancel` the failure sent is done
+	remove_finished (index);
 	auto const retried = index.advance (now + 21s);
 	ASSERT_EQ (1, retried.exchanges.size ());
 	ASSERT_EQ (peer_a, retried.exchanges[0].peer);
@@ -841,8 +852,9 @@ TEST (work_generator_index, fallback_after_round_robin)
 	ASSERT_EQ (peer_c, third.exchanges[0].peer);
 	ASSERT_TRUE (third.locals.empty ());
 
-	// The second peer runs out of time, and the first one, which has rested, is asked again: the third has still not failed
+	// The second peer runs out of time, and the first one, which has rested and whose `work_cancel` is done, is asked again: the third has still not failed
 	index.exchange_finished (second.exchanges[0].id, ended (nano::work_peer_status::timeout), now + 45s);
+	remove_finished (index);
 	auto const fourth = index.advance (now + 45s);
 	ASSERT_EQ (1, fourth.exchanges.size ());
 	ASSERT_EQ (peer_a, fourth.exchanges[0].peer);
@@ -1059,4 +1071,82 @@ TEST (work_generator_index, one_peer_rotation_past_resting)
 	ASSERT_EQ (peer_c, started.exchanges[1].peer);
 	ASSERT_EQ (peer_b, started.exchanges[2].peer);
 	ASSERT_EQ (peer_c, started.exchanges[3].peer);
+}
+
+/*
+ * A work peer is told to stop a root, and a new request for that root comes in before the `work_cancel` is done.
+ * The peer is asked only once the cancel is done, since the cancel names only the root and would stop the new request's work too
+ */
+TEST (work_generator_index, work_cancel_holds_peer)
+{
+	index_t index{ index_t::limits{ .local_generation = nano::work_local_mode::never } };
+	index.add_peer (nano::work_peer_group::primary, peer_a);
+	index.add_peer (nano::work_peer_group::primary, peer_b);
+	auto const now = std::chrono::steady_clock::now ();
+
+	// Both peers work on a request, the second one delivers and the first one is left
+	index.insert (make_request (), nano::work_callback{}, now);
+	auto const first = index.advance (now);
+	ASSERT_EQ (2, first.exchanges.size ());
+	ASSERT_EQ (peer_a, first.exchanges[0].peer);
+	index.exchange_finished (first.exchanges[1].id, delivered (42), now + 1s);
+	ASSERT_EQ (1, index.advance (now + 1s).completions.size ());
+	index.exchange_finished (first.exchanges[0].id, ended (nano::work_peer_status::cancelled), now + 1s);
+
+	// A new request for the root comes in as the first peer is told to stop: only the second peer is asked
+	index.insert (make_request (), nano::work_callback{}, now + 1s);
+	auto const second = index.advance (now + 1s);
+	ASSERT_EQ (1, second.cancels.size ());
+	ASSERT_EQ (peer_a, second.cancels[0].peer);
+	ASSERT_EQ (1, second.exchanges.size ());
+	ASSERT_EQ (peer_b, second.exchanges[0].peer);
+
+	// The first peer is left out while the cancel is on its way, without failing the request
+	auto const waiting = index.advance (now + 2s);
+	ASSERT_TRUE (waiting.exchanges.empty ());
+	ASSERT_TRUE (waiting.completions.empty ());
+
+	// The cancel is done, so the first peer is asked as well
+	auto const cancel_id = second.cancels[0].id;
+	auto const erased = index.erase_exchanges_if ([cancel_id] (index_t::exchange const & exchange) {
+		return exchange.id == cancel_id;
+	});
+	ASSERT_EQ (1, erased.size ());
+	auto const third = index.advance (now + 3s);
+	ASSERT_EQ (1, third.exchanges.size ());
+	ASSERT_EQ (peer_a, third.exchanges[0].peer);
+}
+
+/*
+ * Work peers asked one at first, and a new request for a root comes in while a `work_cancel` for that root is on its way to the peer whose turn it is.
+ * The request goes to the next peer instead
+ */
+TEST (work_generator_index, one_peer_work_cancel_holds_peer)
+{
+	index_t index{ index_t::limits{ .local_generation = nano::work_local_mode::never, .peer_selection = nano::work_peer_selection::one } };
+	index.add_peer (nano::work_peer_group::primary, peer_a);
+	index.add_peer (nano::work_peer_group::primary, peer_b);
+	auto const now = std::chrono::steady_clock::now ();
+
+	// Two requests for different roots, one for each peer, so that the next new request starts with the first peer
+	index.insert (make_request (1), nano::work_callback{}, now);
+	index.insert (make_request (2), nano::work_callback{}, now);
+	auto const started = index.advance (now);
+	ASSERT_EQ (2, started.exchanges.size ());
+	ASSERT_EQ (peer_a, started.exchanges[0].peer);
+	ASSERT_EQ (peer_b, started.exchanges[1].peer);
+
+	// The request for the first root is cancelled, which leaves the first peer working on it
+	index.cancel (nano::root{ 1 });
+	ASSERT_EQ (1, index.advance (now + 1s).completions.size ());
+	index.exchange_finished (started.exchanges[0].id, ended (nano::work_peer_status::cancelled), now + 1s);
+
+	// A new request for the first root comes in as the first peer is told to stop: it goes to the second peer
+	index.insert (make_request (1), nano::work_callback{}, now + 1s);
+	auto const held = index.advance (now + 1s);
+	ASSERT_EQ (1, held.cancels.size ());
+	ASSERT_EQ (peer_a, held.cancels[0].peer);
+	ASSERT_EQ (1, held.exchanges.size ());
+	ASSERT_EQ (peer_b, held.exchanges[0].peer);
+	ASSERT_EQ (nano::root{ 1 }, held.exchanges[0].request.root);
 }

@@ -233,9 +233,9 @@ private:
 	std::optional<nano::work_status> advance_request (request_entry const &, time_point now, actions &);
 	// Removes a request and adds what its end takes to the actions
 	void finish (request_entry const &, nano::work_status, time_point now, actions &);
-	// Asks every work peer of the request's group that can be asked now, true if one was left out because it rests
+	// Asks every work peer of the request's group that can be asked now, true if one was left out that can be asked later
 	bool ask_all_peers (request_entry const &, time_point now, actions &);
-	// Asks the next work peer in turn when one more is due for the request, true if one was left out because it rests
+	// Asks the next work peer in turn when one more is due for the request, true if one was left out that can be asked later
 	bool ask_next_peer (request_entry const &, time_point now, actions &);
 
 	ordered_peers & peers_of (nano::work_peer_group);
@@ -248,6 +248,8 @@ private:
 	bool has_exchange (id_t request, nano::work_peer const &) const;
 	// Whether any request has the peer working on the root
 	bool has_exchange (nano::root const &, nano::work_peer const &) const;
+	// Whether a `work_cancel` for the root is on its way to the peer
+	bool has_cancel (nano::root const &, nano::work_peer const &) const;
 	// Whether every work peer of the request's group has failed for it, or rests after a failure for another request
 	bool peers_exhausted (request_entry const &, time_point now) const;
 
