@@ -3,8 +3,10 @@
 #include <nano/boost/asio/strand.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/config.hpp>
 #include <nano/lib/jsonconfig.hpp>
 #include <nano/lib/logging.hpp>
+#include <nano/lib/stats.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/messages/telemetry.hpp>
 #include <nano/node/node.hpp>
@@ -599,6 +601,7 @@ void nano::websocket::listener::stop ()
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	stopped = true;
 	acceptor.close ();
+	accept_timer.cancel ();
 
 	for (auto & weak_session : sessions)
 	{
@@ -616,33 +619,51 @@ nano::websocket::listener::listener (nano::websocket::config const & config_a, n
 	logger (logger_a),
 	node (node_a),
 	wallets (wallets_a),
+	endpoint (endpoint_a),
 	acceptor (io_ctx_a),
-	socket (io_ctx_a)
+	socket (io_ctx_a),
+	accept_timer (io_ctx_a)
 {
-	try
+	for (std::atomic<std::size_t> & item : topic_subscriber_count)
 	{
-		for (std::atomic<std::size_t> & item : topic_subscriber_count)
-		{
-			item = std::size_t (0);
-		}
-		acceptor.open (endpoint_a.protocol ());
-		acceptor.set_option (boost::asio::socket_base::reuse_address (true));
-		acceptor.bind (endpoint_a);
-		acceptor.listen (boost::asio::socket_base::max_listen_connections);
-	}
-	catch (std::exception const & ex)
-	{
-		logger.error (nano::log::type::websocket, "Listen failed: {}", ex.what ());
+		item = std::size_t (0);
 	}
 }
 
 void nano::websocket::listener::run ()
 {
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
-	if (acceptor.is_open ())
+
+	// A listener stopped before it runs stays closed
+	if (stopped)
 	{
-		accept ();
+		return;
 	}
+
+	try
+	{
+		acceptor.open (endpoint.protocol ());
+
+		// SO_REUSEADDR rebinds a configured port in TIME_WAIT (Windows treats it as port stealing); port 0 skips it, as on BSD it can then be handed a port another socket holds
+		bool const reuse_address = !nano::is_windows_build () && endpoint.port () != 0;
+		if (reuse_address)
+		{
+			acceptor.set_option (boost::asio::socket_base::reuse_address (true));
+		}
+
+		acceptor.bind (endpoint);
+		acceptor.listen (boost::asio::socket_base::max_listen_connections);
+
+		logger.info (nano::log::type::websocket, "Listening for incoming websocket connections on: {}", nano::util::to_str (acceptor.local_endpoint ()));
+	}
+	catch (boost::system::system_error const & ex)
+	{
+		// A configured server that cannot listen fails node startup, as the peering listener does
+		logger.critical (nano::log::type::websocket, "Failed to listen for incoming websocket connections on: {} ({})", nano::util::to_str (endpoint), ex.code ().message ());
+		throw;
+	}
+
+	accept ();
 }
 
 void nano::websocket::listener::accept ()
@@ -668,7 +689,18 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 
 	if (ec)
 	{
+		node.stats.inc (nano::stat::type::websocket, nano::stat::detail::accept_error);
 		logger.error (nano::log::type::websocket, "Accept failed: {}", ec.message ());
+
+		// An error such as running out of file descriptors fails every accept while it lasts, so the next one waits rather than spin on it
+		accept_timer.expires_after (config.accept_retry_delay);
+		accept_timer.async_wait ([this_l = shared_from_this ()] (boost::system::error_code const & wait_ec) {
+			nano::lock_guard<nano::mutex> lk (this_l->sessions_mutex);
+			if (!wait_ec && !this_l->stopped)
+			{
+				this_l->accept ();
+			}
+		});
 	}
 	else
 	{
@@ -681,9 +713,9 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 		sessions.erase (std::remove_if (sessions.begin (), sessions.end (), [] (auto & elem) { return elem.expired (); }), sessions.end ());
 
 		session->handshake ();
-	}
 
-	accept ();
+		accept ();
+	}
 }
 
 std::uint16_t nano::websocket::listener::listening_port ()

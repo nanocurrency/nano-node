@@ -152,6 +152,7 @@ enum class type
 	pruning,
 	fork_cache,
 	wallet,
+	websocket,
 
 	_last // Must be the last enum
 };

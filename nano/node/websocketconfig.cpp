@@ -16,6 +16,7 @@ nano::error nano::websocket::config::serialize_toml (nano::tomlconfig & toml) co
 	toml.put ("port", port, "WebSocket server listening port.\ntype:uint16");
 	toml.put ("handshake_timeout", handshake_timeout.count (), "Time in seconds a connection may take to complete the WebSocket upgrade, and a closing handshake the server starts. Use 0 to disable.\ntype:seconds");
 	toml.put ("idle_timeout", idle_timeout.count (), "Time in seconds a session may receive no data before it is closed. A ping, which clients answer automatically, is sent halfway. Use 0 to disable.\ntype:seconds");
+	toml.put ("accept_retry_delay", accept_retry_delay.count (), "Time in milliseconds the server waits after a failed accept, such as when the process runs out of file descriptors, before it accepts again.\ntype:milliseconds");
 	return toml.get_error ();
 }
 
@@ -28,5 +29,6 @@ nano::error nano::websocket::config::deserialize_toml (nano::tomlconfig & toml)
 	toml.get<uint16_t> ("port", port);
 	toml.get_duration ("handshake_timeout", handshake_timeout);
 	toml.get_duration ("idle_timeout", idle_timeout);
+	toml.get_duration ("accept_retry_delay", accept_retry_delay);
 	return toml.get_error ();
 }

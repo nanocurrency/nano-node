@@ -69,10 +69,10 @@ void nano::transport::tcp_listener::start ()
 	debug_assert (!cleanup_thread.joinable ());
 	debug_assert (!task.joinable ());
 
+	asio::ip::tcp::endpoint const target{ asio::ip::address_v6::any (), port };
+
 	try
 	{
-		asio::ip::tcp::endpoint target{ asio::ip::address_v6::any (), port };
-
 		acceptor.open (target.protocol ());
 
 		// SO_REUSEADDR rebinds a configured port in TIME_WAIT (Windows treats it as port stealing); port 0 skips it, as on BSD it can be handed a port held on a specific address
@@ -90,11 +90,11 @@ void nano::transport::tcp_listener::start ()
 			local = acceptor.local_endpoint ();
 		}
 
-		logger.debug (nano::log::type::tcp_listener, "Listening for incoming connections on: {}", acceptor.local_endpoint ());
+		logger.debug (nano::log::type::tcp_listener, "Listening for incoming TCP connections on: {}", acceptor.local_endpoint ());
 	}
 	catch (boost::system::system_error const & ex)
 	{
-		logger.critical (nano::log::type::tcp_listener, "Error while binding for incoming TCP: {} (port: {})", ex.code ().message (), port);
+		logger.critical (nano::log::type::tcp_listener, "Failed to listen for incoming TCP connections on: {} ({})", target, ex.code ().message ());
 		throw;
 	}
 
