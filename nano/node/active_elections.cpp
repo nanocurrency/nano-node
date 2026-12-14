@@ -468,9 +468,9 @@ auto nano::active_elections::block_cemented (std::shared_ptr<nano::block> const 
 
 void nano::active_elections::notify_observers (nano::secure::transaction const & transaction, nano::election_status const & status, nano::confirmation_type type, std::vector<nano::vote_with_weight_info> const & votes) const
 {
-	// Get block from ledger to ensure sideband is set (forked blocks may not have sideband)
-	auto const block = node.ledger.any.block_get (transaction, status.winner->hash ());
-	release_assert (block != nullptr); // Block must exist in the ledger since it was cemented
+	// The winner is the cemented block as the cementing set read it, with its sideband, even if pruned since
+	auto const & block = status.winner;
+	release_assert (block->has_sideband (), "cemented winner without sideband");
 	auto const account = block->account ();
 
 	switch (type)
