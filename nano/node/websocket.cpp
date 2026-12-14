@@ -616,33 +616,43 @@ nano::websocket::listener::listener (nano::websocket::config const & config_a, n
 	logger (logger_a),
 	node (node_a),
 	wallets (wallets_a),
+	endpoint (endpoint_a),
 	acceptor (io_ctx_a),
 	socket (io_ctx_a)
 {
-	try
+	for (std::atomic<std::size_t> & item : topic_subscriber_count)
 	{
-		for (std::atomic<std::size_t> & item : topic_subscriber_count)
-		{
-			item = std::size_t (0);
-		}
-		acceptor.open (endpoint_a.protocol ());
-		acceptor.set_option (boost::asio::socket_base::reuse_address (true));
-		acceptor.bind (endpoint_a);
-		acceptor.listen (boost::asio::socket_base::max_listen_connections);
-	}
-	catch (std::exception const & ex)
-	{
-		logger.error (nano::log::type::websocket, "Listen failed: {}", ex.what ());
+		item = std::size_t (0);
 	}
 }
 
 void nano::websocket::listener::run ()
 {
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
-	if (acceptor.is_open ())
+
+	// A listener stopped before it runs stays closed
+	if (stopped)
 	{
-		accept ();
+		return;
 	}
+
+	try
+	{
+		acceptor.open (endpoint.protocol ());
+		acceptor.set_option (boost::asio::socket_base::reuse_address (true));
+		acceptor.bind (endpoint);
+		acceptor.listen (boost::asio::socket_base::max_listen_connections);
+
+		logger.info (nano::log::type::websocket, "Listening for incoming websocket connections on: {}", nano::util::to_str (acceptor.local_endpoint ()));
+	}
+	catch (boost::system::system_error const & ex)
+	{
+		// A configured server that cannot listen fails node startup, as the peering listener does
+		logger.critical (nano::log::type::websocket, "Failed to listen for incoming websocket connections on: {} ({})", nano::util::to_str (endpoint), ex.code ().message ());
+		throw;
+	}
+
+	accept ();
 }
 
 void nano::websocket::listener::accept ()

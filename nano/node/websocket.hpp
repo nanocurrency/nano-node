@@ -339,7 +339,7 @@ namespace websocket
 	public:
 		listener (nano::websocket::config const &, nano::logger &, nano::node &, nano::wallet::wallets & wallets_a, boost::asio::io_context & io_ctx_a, boost::asio::ip::tcp::endpoint endpoint_a);
 
-		/** Start accepting connections */
+		/** Listen on the endpoint and start accepting connections, throws if the endpoint cannot be listened on */
 		void run ();
 		void accept ();
 		void on_accept (boost::system::error_code ec_a);
@@ -390,6 +390,10 @@ namespace websocket
 		nano::logger & logger;
 		nano::node & node;
 		nano::wallet::wallets & wallets;
+
+		/** Bound when the listener runs, so a node that is built but never started does not hold it */
+		boost::asio::ip::tcp::endpoint const endpoint;
+
 		boost::asio::ip::tcp::acceptor acceptor;
 		socket_type socket;
 		mutable nano::mutex sessions_mutex;

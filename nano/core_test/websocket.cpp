@@ -1,6 +1,7 @@
 #include <nano/core_test/fakes/websocket_client.hpp>
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/files.hpp>
 #include <nano/lib/jsonconfig.hpp>
 #include <nano/lib/thread_runner.hpp>
 #include <nano/lib/work_version.hpp>
@@ -9,6 +10,7 @@
 #include <nano/node/election.hpp>
 #include <nano/node/fork_cache.hpp>
 #include <nano/node/network.hpp>
+#include <nano/node/node_scope_guard.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
 #include <nano/node/scheduler/hinted.hpp>
@@ -1741,4 +1743,70 @@ TEST (websocket, confirmation_fork_cache_change)
 	ASSERT_EQ ("0", message.get<std::string> ("block.linked_account"));
 	ASSERT_EQ ("2", message.get<std::string> ("sideband.height"));
 	ASSERT_NE ("0", message.get<std::string> ("sideband.local_timestamp"));
+}
+
+/*
+ * A node whose websocket port another socket holds fails to start, as it does when its peering port is taken
+ * Running on without the server would leave a configured feature off with only a log line to show for it
+ */
+TEST (websocket, port_in_use_fails_start)
+{
+	if (nano::is_windows_build ())
+	{
+		GTEST_SKIP () << "Windows lets a second acceptor with SO_REUSEADDR bind a port in use";
+	}
+
+	nano::test::system system;
+
+	// Another socket listens on the port the server is configured with
+	boost::asio::ip::tcp::acceptor occupant{ *system.io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 }, /* reuse_addr */ false };
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = occupant.local_endpoint ().port ();
+
+	// Starting the node fails, and the guard stops what the start had begun
+	nano::node_scope_guard node{ std::make_shared<nano::node> (nano::unique_path (), config, system.work, nano::node_flags{}) };
+	ASSERT_THROW (node->start (), boost::system::system_error);
+}
+
+/*
+ * Building a node does not take its websocket port, only starting it does
+ * Commands that build a node without starting it must not hold the port a running node needs
+ */
+TEST (websocket, port_bound_at_start)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.websocket_config->enabled = true;
+	config.websocket_config->port = system.get_available_port ();
+
+	// A node that is built but not started has no socket for the server, so it reports no port
+	nano::node_scope_guard node{ std::make_shared<nano::node> (nano::unique_path (), config, system.work, nano::node_flags{}) };
+	ASSERT_THROW (node->websocket.server->listening_port (), boost::system::system_error);
+
+	// Starting the node takes a port
+	node->start ();
+	ASSERT_NE (0, node->websocket.server->listening_port ());
+}
+
+/*
+ * A listener stopped before it runs stays closed when it is run
+ * Otherwise it would take its port after the node had stopped, with an accept pending that holds the listener
+ */
+TEST (websocket, stop_before_run)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// The test polls the listener's context itself, which runs only the handlers that are ready, and declares it first so it outlives the listener
+	boost::asio::io_context io_ctx;
+	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+	std::weak_ptr<nano::websocket::listener> weak_listener{ listener };
+
+	// Running the listener after it stopped leaves nothing that holds it
+	listener->stop ();
+	listener->run ();
+	listener.reset ();
+	io_ctx.poll ();
+	ASSERT_TRUE (weak_listener.expired ());
 }
