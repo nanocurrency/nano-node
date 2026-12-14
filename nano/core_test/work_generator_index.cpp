@@ -1024,3 +1024,39 @@ TEST (work_generator_index, work_cancel_to_address_reached)
 	ASSERT_EQ (named, told.cancels[0].peer);
 	ASSERT_EQ (second_address, told.cancels[0].endpoint);
 }
+
+/*
+ * Work peers asked one at first, with the first peer resting after a failure.
+ * New requests skip the resting peer and take turns between the other two, so the peer after the resting one gets no extra turn
+ */
+TEST (work_generator_index, one_peer_rotation_past_resting)
+{
+	index_t index{ index_t::limits{ .local_generation = nano::work_local_mode::never, .peer_selection = nano::work_peer_selection::one, .peer_delay = 15s, .retry_backoff = 10s } };
+	nano::work_peer const peer_c{ "10.0.0.3", 7076 };
+	index.add_peer (nano::work_peer_group::primary, peer_a);
+	index.add_peer (nano::work_peer_group::primary, peer_b);
+	index.add_peer (nano::work_peer_group::primary, peer_c);
+	auto const now = std::chrono::steady_clock::now ();
+
+	// The first peer fails a request and rests, the request goes on with the second peer
+	index.insert (make_request (1), nano::work_callback{}, now);
+	auto const first = index.advance (now);
+	ASSERT_EQ (1, first.exchanges.size ());
+	ASSERT_EQ (peer_a, first.exchanges[0].peer);
+	index.exchange_finished (first.exchanges[0].id, ended (nano::work_peer_status::http_error), now);
+	auto const failover = index.advance (now + 1s);
+	ASSERT_EQ (1, failover.exchanges.size ());
+	ASSERT_EQ (peer_b, failover.exchanges[0].peer);
+
+	// Four new requests while the first peer rests: they alternate between the second and the third peer
+	index.insert (make_request (2), nano::work_callback{}, now + 2s);
+	index.insert (make_request (3), nano::work_callback{}, now + 2s);
+	index.insert (make_request (4), nano::work_callback{}, now + 2s);
+	index.insert (make_request (5), nano::work_callback{}, now + 2s);
+	auto const started = index.advance (now + 2s);
+	ASSERT_EQ (4, started.exchanges.size ());
+	ASSERT_EQ (peer_b, started.exchanges[0].peer);
+	ASSERT_EQ (peer_c, started.exchanges[1].peer);
+	ASSERT_EQ (peer_b, started.exchanges[2].peer);
+	ASSERT_EQ (peer_c, started.exchanges[3].peer);
+}
