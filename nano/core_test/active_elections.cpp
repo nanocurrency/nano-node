@@ -2214,3 +2214,90 @@ TEST (active_elections, block_confirmed_ledger_winner)
 	ASSERT_TRUE (confirmation.status.winner->has_sideband ());
 	ASSERT_EQ (2, confirmation.status.winner->sideband ().height);
 }
+
+/*
+ * Cemented blocks are reported one batch after another, so pruning can remove a block before the report of its batch starts
+ * Its observers are still told about it, from the copy the cementing set read before the block was pruned
+ */
+TEST (active_elections, block_confirmed_pruned_block)
+{
+	nano::test::system system;
+
+	// A node with pruning enabled, which needs voting off and no topo index; only the test cements blocks
+	nano::node_config config = system.default_config ();
+	config.enable_voting = false;
+	config.backlog_scan->enable = false;
+	nano::node_flags flags;
+	flags.enable_pruning = true;
+	flags.disable_topo_index = true;
+	auto & node = *system.add_node (config, flags);
+
+	// Three sends in a row from genesis
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send1 = builder.state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 1)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	auto send2 = builder.state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send1->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 2)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (send1->hash ()))
+				 .build ();
+	auto send3 = builder.state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send2->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 3)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (send2->hash ()))
+				 .build ();
+	ASSERT_TRUE (nano::test::process (node, { send1, send2, send3 }));
+
+	// The report of the first send parks in an observer, so the reports of later batches wait behind it
+	nano::test::shared_gate gate;
+	nano::test::shared_locked<std::deque<nano::block_confirmation_info>> reported;
+	node.observers.block_confirmed.add ([gate, reported, first = send1->hash ()] (nano::block_confirmation_info const & confirmation) {
+		reported->push_back (confirmation);
+		if (confirmation.status.winner->hash () == first)
+		{
+			EXPECT_TRUE (gate.wait ());
+		}
+	});
+
+	// The first send is cemented alone, then the other two in a second batch
+	node.cementing_set.add (send1->hash ());
+	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
+	node.cementing_set.add (send3->hash ());
+	ASSERT_TIMELY (5s, node.block_confirmed (send3->hash ()));
+
+	// The first two sends are pruned before the second batch is reported, as a pass keeping only the cemented frontier would
+	// The testing writer keeps this clear of the writer the node's own pruning thread takes
+	{
+		auto transaction = node.ledger.tx_begin_write (nano::store::writer::testing);
+		ASSERT_EQ (2, node.ledger.pruning_action (transaction, send2->hash (), /* batch size */ 2));
+	}
+	ASSERT_TRUE (node.ledger.any.block_pruned (node.ledger.tx_begin_read (), send2->hash ()));
+
+	// Once the first report goes on, all three sends are reported in chain order
+	gate.open ();
+	ASSERT_TIMELY_EQ (5s, 3, reported->size ());
+	auto const confirmations = *reported.lock ();
+	ASSERT_EQ (send1->hash (), confirmations[0].status.winner->hash ());
+	ASSERT_EQ (send2->hash (), confirmations[1].status.winner->hash ());
+	ASSERT_EQ (send3->hash (), confirmations[2].status.winner->hash ());
+
+	// The pruned send is still reported as a send of the genesis account
+	ASSERT_EQ (nano::dev::genesis_key.pub, confirmations[1].account);
+	ASSERT_TRUE (confirmations[1].is_state_send);
+}
