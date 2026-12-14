@@ -331,6 +331,8 @@ void nano::websocket::session::write (nano::websocket::message message_a)
 
 void nano::websocket::session::write_locked (nano::websocket::message const & message_a)
 {
+	debug_assert (!subscriptions_mutex.try_lock ());
+
 	auto subscription (subscriptions.find (message_a.topic));
 	if (message_a.topic == nano::websocket::topic::ack || (subscription != subscriptions.end () && !subscription->second->should_filter (message_a)))
 	{
@@ -357,6 +359,8 @@ void nano::websocket::session::write_locked (nano::websocket::message const & me
 
 void nano::websocket::session::write_queued_messages ()
 {
+	debug_assert (ws.get_strand ().running_in_this_thread ());
+
 	auto msg (send_queue.front ().to_string ());
 	auto this_l (shared_from_this ());
 
@@ -528,6 +532,8 @@ std::string from_topic (nano::websocket::topic topic_a)
 
 void nano::websocket::session::send_ack (std::string action_a, std::string id_a)
 {
+	debug_assert (!subscriptions_mutex.try_lock ());
+
 	nano::websocket::message msg (nano::websocket::topic::ack);
 	boost::property_tree::ptree & message_l = msg.contents;
 	message_l.add ("ack", action_a);
@@ -709,6 +715,8 @@ void nano::websocket::listener::run ()
 
 void nano::websocket::listener::accept ()
 {
+	debug_assert (!sessions_mutex.try_lock ());
+
 	auto this_l (shared_from_this ());
 	acceptor.async_accept (socket,
 	[this_l] (boost::system::error_code const & ec) {

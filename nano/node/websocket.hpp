@@ -285,9 +285,6 @@ namespace websocket
 		/** Close the websocket and end the session */
 		void close ();
 
-		/** Read the next message. This implicitly handles incoming websocket pings. */
-		void read ();
-
 		/** Enqueue \p message_a for writing to the websockets */
 		void write (nano::websocket::message message_a);
 
@@ -324,6 +321,8 @@ namespace websocket
 		std::unordered_map<topic, std::unique_ptr<options>, topic_hash> subscriptions;
 		nano::mutex subscriptions_mutex;
 
+		/** Read the next message. This implicitly handles incoming websocket pings. */
+		void read ();
 		/** Handle incoming message */
 		void handle_message (boost::property_tree::ptree const & message_a);
 		/** Acknowledge incoming message. The caller holds subscriptions_mutex */
@@ -347,8 +346,6 @@ namespace websocket
 
 		/** Listen on the endpoint and start accepting connections, throws if the endpoint cannot be listened on */
 		void run ();
-		void accept ();
-		void on_accept (boost::system::error_code ec_a);
 
 		/** Close all websocket sessions and stop listening for new connections */
 		void stop ();
@@ -383,9 +380,16 @@ namespace websocket
 
 		nano::container_info container_info () const;
 
+	public: // Testing
+		/** Serve an accepted connection and accept the next one, or after a failed accept wait before accepting again */
+		void on_accept (boost::system::error_code ec_a);
+
 	private:
 		/** A websocket session can increase and decrease subscription counts. */
 		friend nano::websocket::session;
+
+		/** Start accepting the next connection. The caller holds sessions_mutex */
+		void accept ();
 
 		/** Adds to subscription count of a specific topic*/
 		void increase_subscriber_count (nano::websocket::topic const & topic_a);
