@@ -63,6 +63,22 @@ private:
 	std::vector<nano::work_result> results;
 };
 
+// A callback that asks for its request again each time the request fails, until `done` is set
+struct resubmitter
+{
+	nano::work_generator & generator;
+	nano::work_request request;
+	nano::test::shared_flag done;
+
+	void operator() (nano::work_result const & result) const
+	{
+		if (result.status == nano::work_status::failed && !done.is_set ())
+		{
+			generator.generate (request, *this);
+		}
+	}
+};
+
 // The summaries the generator reported for a test's requests. Declare it before the context, like the result log
 class summary_log final
 {
@@ -1018,4 +1034,33 @@ TEST (work_generator, first_request_on_io_thread)
 	// The request ends with locally generated work
 	ASSERT_TIMELY_EQ (5s, results.size (), 1);
 	ASSERT_TRUE (ctx.valid (request, results.at (0)));
+}
+
+/*
+ * A request that fails in the round that sees it is asked for again from its callback, so every round ends with something new to do.
+ * A request to a work peer is still answered meanwhile: the rounds leave its exchange, which runs on the same strand, room to go on
+ */
+TEST (work_generator, busy_rounds_leave_exchanges_running)
+{
+	nano::test::system system;
+	result_log results;
+	generator_context ctx;
+	nano::test::fake_work_peer peer{ *ctx.io_ctx, nano::test::fake_work_peer_mode::good };
+	ctx.add_peer (peer);
+	ctx.config.secondary_work_peers.clear ();
+	ctx.config.work_threads = 0;
+	auto & generator = ctx.start ();
+
+	// A request to the secondary work peers, of which there are none, fails in the round that sees it and comes back at once
+	auto failing = ctx.request (2);
+	failing.peers = nano::work_peer_group::secondary;
+	nano::test::shared_flag done;
+	generator.generate (failing, resubmitter{ generator, failing, done });
+
+	// The request to the peer is answered while that one keeps coming back
+	auto const request = ctx.request (1);
+	generator.generate (request, results.callback ());
+	ASSERT_TIMELY_EQ (5s, results.size (), 1);
+	ASSERT_TRUE (ctx.valid (request, results.at (0)));
+	done.set ();
 }

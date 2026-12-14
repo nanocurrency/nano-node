@@ -261,15 +261,18 @@ asio::awaitable<void> nano::work_generator::run (nano::async::condition & condit
 		}
 
 		// Something came in while the round was running, a wakeup sent from this thread is not seen by the wait
+		bool again{ false };
 		{
 			nano::lock_guard<nano::mutex> lock{ mutex };
-			if (dirty)
-			{
-				continue;
-			}
+			again = dirty;
 		}
 
-		if (result == run_result::busy)
+		if (again)
+		{
+			// Requests that keep coming in must not keep the exchanges, which run on the same strand, from going on
+			co_await asio::post (strand, asio::use_awaitable);
+		}
+		else if (result == run_result::busy)
 		{
 			co_await condition.wait_for (poll_interval);
 		}
