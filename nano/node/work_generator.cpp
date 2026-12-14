@@ -383,6 +383,10 @@ asio::awaitable<void> nano::work_generator::run_cancel (nano::work_generator_ind
 	stats.inc (nano::stat::type::work_generator_peer, nano::stat::detail::work_cancel);
 
 	co_await client.cancel (start.peer, start.endpoint, start.root);
+
+	// A request may be waiting to ask this peer for the root, the woken loop runs on the strand after this task has ended
+	nano::lock_guard<nano::mutex> lock{ mutex };
+	notify ();
 }
 
 void nano::work_generator::start_local (nano::work_generator_index::local_start const & start)
