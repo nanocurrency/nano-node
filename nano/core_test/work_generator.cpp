@@ -332,7 +332,7 @@ TEST (work_generator, peer_recovers)
 	// Ask for work and let the peer refuse it twice
 	auto const request = ctx.request ();
 	generator.generate (request, results.callback ());
-	ASSERT_TIMELY (5s, peer.generate_count () >= 2);
+	ASSERT_TIMELY (5s, ctx.stats.count (nano::stat::type::work_generator_peer, nano::stat::detail::refused) >= 2);
 	ASSERT_EQ (0, results.size ());
 
 	// The peer recovers, and the next attempt delivers

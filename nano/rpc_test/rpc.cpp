@@ -2365,14 +2365,16 @@ TEST (rpc, work_peer_bad)
 
 	// Ask for work
 	nano::block_hash hash1 (1);
-	std::atomic<uint64_t> work (0);
-	node2.work_generator.generate (nano::work_request{ .root = hash1, .difficulty = node2.network_params.work.base }, [&work] (nano::work_result const & result) {
-		ASSERT_EQ (nano::work_status::success, result.status);
-		work = result.work;
+	nano::test::shared_result<nano::work_result> result;
+	node2.work_generator.generate (nano::work_request{ .root = hash1, .difficulty = node2.network_params.work.base }, [result] (nano::work_result const & generated) {
+		result.set (generated);
 	});
 
 	// The work arrives and reaches the difficulty
-	ASSERT_TIMELY (5s, nano::dev::network_params.work.difficulty (nano::work_version::work_1, hash1, work) >= nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
+	ASSERT_TIMELY (5s, result.is_set ());
+	auto const [generated] = result.get ();
+	ASSERT_EQ (nano::work_status::success, generated.status);
+	ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, hash1, generated.work), nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
 }
 
 /*
@@ -2391,14 +2393,20 @@ TEST (rpc, work_peer_one)
 
 	// Ask for work
 	nano::keypair key1;
-	std::atomic<uint64_t> work (0);
-	node2.work_generator.generate (nano::work_request{ .root = key1.pub, .difficulty = node1->network_params.work.base }, [&work] (nano::work_result const & result) {
-		ASSERT_EQ (nano::work_status::success, result.status);
-		work = result.work;
+	nano::test::shared_result<nano::work_result> result;
+	node2.work_generator.generate (nano::work_request{ .root = key1.pub, .difficulty = node1->network_params.work.base }, [result] (nano::work_result const & generated) {
+		result.set (generated);
 	});
 
 	// The work arrives and reaches the difficulty
-	ASSERT_TIMELY (5s, nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, work) >= nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
+	ASSERT_TIMELY (5s, result.is_set ());
+	auto const [generated] = result.get ();
+	ASSERT_EQ (nano::work_status::success, generated.status);
+	ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, generated.work), nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
+
+	// The work peer delivered it, the node did not generate it itself
+	ASSERT_EQ (1, node2.stats.count (nano::stat::type::work_generator_peer, nano::stat::detail::success));
+	ASSERT_EQ (0, node2.stats.count (nano::stat::type::work_generator, nano::stat::detail::local));
 }
 
 /*
@@ -2425,25 +2433,31 @@ TEST (rpc, work_peer_many)
 	node1.work_generator.add_peer (nano::work_peer{ node4->network.endpoint ().address ().to_string (), rpc_ctx_4.host->listening_port () });
 
 	// Ask for work for ten different roots, one after the other
-	std::array<std::atomic<uint64_t>, 10> works{};
-	for (auto & work : works)
+	for (int request = 0; request < 10; ++request)
 	{
 		nano::keypair key1;
-		node1.work_generator.generate (nano::work_request{ .root = key1.pub, .difficulty = node1.network_params.work.base }, [&work] (nano::work_result const & result) {
-			ASSERT_EQ (nano::work_status::success, result.status);
-			work = result.work;
+		nano::test::shared_result<nano::work_result> result;
+		node1.work_generator.generate (nano::work_request{ .root = key1.pub, .difficulty = node1.network_params.work.base }, [result] (nano::work_result const & generated) {
+			result.set (generated);
 		});
 
 		// The work arrives and reaches the difficulty
 		system1.deadline_set (10s);
-		while (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, work) < nano::dev::network_params.work.threshold_base (nano::work_version::work_1))
+		while (!result.is_set ())
 		{
 			ASSERT_NO_ERROR (system1.poll ());
 			system2.poll ();
 			system3.poll ();
 			system4.poll ();
 		}
+		auto const [generated] = result.get ();
+		ASSERT_EQ (nano::work_status::success, generated.status);
+		ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, generated.work), nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
 	}
+
+	// The work peers delivered every one of them, the node did not generate any itself
+	ASSERT_GE (node1.stats.count (nano::stat::type::work_generator_peer, nano::stat::detail::success), 10);
+	ASSERT_EQ (0, node1.stats.count (nano::stat::type::work_generator, nano::stat::detail::local));
 	node1.stop ();
 }
 
