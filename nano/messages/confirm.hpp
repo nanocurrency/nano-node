@@ -74,7 +74,7 @@ public: // Logging
  * Header extensions:
  * [0xf000]  count of hashes in the vote, up to 15
  * [0x0001]  v2 count: 0xf000 holds the high 4 bits of the count and 0x00f0 the low 4 bits, which reaches 255
- * [0x0f00]  vote version, which decides the length of the body; a version this node cannot read is refused with the header; older nodes write the block type not_a_block (1) here, which reads as version 1
+ * [0x0f00]  vote version, which decides the length of the body; a version this node cannot read is refused with the header; older nodes write the block type not_a_block (1) here, which reads as version 1, and RsNano writes 0, which reads as version 1 as well
  * [0x0004]  rebroadcasted: passed on by a peer, not sent by the node of the representative that signed the vote
  * [0x0002]  reserved
  */

@@ -201,7 +201,13 @@ void message_header::confirm_set_v2 (bool value)
 nano::vote_version message_header::vote_version () const
 {
 	debug_assert (type == message_type::confirm_ack || type == message_type::confirm_req);
-	return static_cast<nano::vote_version> (((extensions & vote_version_mask) >> 8).to_ullong ());
+	auto const value = ((extensions & vote_version_mask) >> 8).to_ullong ();
+	// RsNano leaves these bits zero in a confirm_ack, which then carries a version 1 vote like every confirm_ack sent before versions existed
+	if (value == 0 && type == message_type::confirm_ack)
+	{
+		return nano::vote_version::v1;
+	}
+	return static_cast<nano::vote_version> (value);
 }
 
 void message_header::vote_version_set (nano::vote_version version)
