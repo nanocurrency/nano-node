@@ -36,8 +36,8 @@ TEST (qualified_hash, serialization)
 
 	for (auto const & block : { open, send })
 	{
-		nano::qualified_hash const entry{ block->hash (), block->qualified_root () };
-		auto const bytes = serialize (entry);
+		nano::qualified_hash const qual_hash{ block->hash (), block->qualified_root () };
+		auto const bytes = serialize (qual_hash);
 
 		// The hash, then the root, then the shape: 1 for the first block, 0 for the later one
 		ASSERT_EQ (nano::qualified_hash::size, bytes.size ());
@@ -51,7 +51,7 @@ TEST (qualified_hash, serialization)
 		nano::bufferstream stream{ bytes.data (), bytes.size () };
 		nano::qualified_hash read;
 		ASSERT_FALSE (read.deserialize (stream));
-		ASSERT_EQ (entry, read);
+		ASSERT_EQ (qual_hash, read);
 	}
 }
 

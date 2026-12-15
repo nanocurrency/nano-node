@@ -58,9 +58,9 @@ void vote_req::serialize (nano::stream & stream) const
 	nano::write (stream, flags);
 	nano::write (stream, vote_version);
 	nano::write (stream, nano::narrow_cast<uint8_t> (roots_hashes.size ()));
-	for (auto const & entry : roots_hashes)
+	for (auto const & qual_hash : roots_hashes)
 	{
-		entry.serialize (stream);
+		qual_hash.serialize (stream);
 	}
 }
 
@@ -93,12 +93,12 @@ bool vote_req::deserialize (nano::stream & stream)
 		roots_hashes.reserve (count);
 		for (uint8_t i = 0; i < count; ++i)
 		{
-			nano::qualified_hash entry;
-			if (entry.deserialize (stream))
+			nano::qualified_hash qual_hash;
+			if (qual_hash.deserialize (stream))
 			{
 				return true;
 			}
-			roots_hashes.push_back (entry);
+			roots_hashes.push_back (qual_hash);
 		}
 	}
 	catch (std::runtime_error const &)
