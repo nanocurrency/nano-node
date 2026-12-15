@@ -11781,3 +11781,113 @@ TEST (ledger, state_predecessor_other_account_epoch)
 					   .build ();
 	ASSERT_EQ (nano::block_status::fork, ledger.process (transaction, fork_legacy));
 }
+
+/*
+ * A state block of an account that is not open yet cannot follow a previous block that is in the ledger, since that block belongs to another account, so it is in the wrong position
+ * A previous block that is not in the ledger may be one of the account's own that has not arrived, and a pruned one no longer tells whose it was, so such blocks wait as before
+ * The blocks are signed by their account and carry enough work, their previous block is the only thing wrong with them
+ */
+TEST (ledger, state_predecessor_other_account_open)
+{
+	auto ctx = nano::test::ledger_empty (nano::ledger_options{ .enable_pruning = true, .enable_topo_index = false });
+	auto & ledger = ctx.ledger ();
+	auto & pool = ctx.pool ();
+	auto transaction = ledger.tx_begin_write ();
+	nano::keypair key;
+	nano::block_builder builder;
+
+	// Three sends to an account that stays unopened, the first of them cemented and pruned
+	auto send1 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 1)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	auto send2 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send1->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 3)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (send1->hash ()))
+				 .build ();
+	auto send3 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send2->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 7)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (send2->hash ()))
+				 .build ();
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send1));
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send2));
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send3));
+	ASSERT_FALSE (ledger.cement (transaction, send1->hash ()).empty ());
+	ASSERT_EQ (1, ledger.pruning_action (transaction, send1->hash (), /* batch size */ 1));
+	ASSERT_FALSE (ledger.any.block_exists (transaction, send1->hash ()));
+	ASSERT_TRUE (ledger.any.block_exists_or_pruned (transaction, send1->hash ()));
+
+	// A block of the unopened account on top of the other account's second send, which is in the ledger
+	auto after_other = builder
+					   .state ()
+					   .account (key.pub)
+					   .previous (send2->hash ())
+					   .representative (key.pub)
+					   .balance (4)
+					   .link (send3->hash ())
+					   .sign (key.prv, key.pub)
+					   .work (*pool.generate (send2->hash ()))
+					   .build ();
+	ASSERT_EQ (nano::block_status::block_position, ledger.process (transaction, after_other));
+
+	// The same on top of the pruned send waits, since nothing tells whose block that was
+	auto after_pruned = builder
+						.state ()
+						.account (key.pub)
+						.previous (send1->hash ())
+						.representative (key.pub)
+						.balance (4)
+						.link (send3->hash ())
+						.sign (key.prv, key.pub)
+						.work (*pool.generate (send1->hash ()))
+						.build ();
+	ASSERT_EQ (nano::block_status::gap_previous, ledger.process (transaction, after_pruned));
+
+	// The account's own second block waits for its first, which is not in the ledger yet
+	auto open = builder
+				.state ()
+				.account (key.pub)
+				.previous (0)
+				.representative (key.pub)
+				.balance (2)
+				.link (send2->hash ())
+				.sign (key.prv, key.pub)
+				.work (*pool.generate (key.pub))
+				.build ();
+	auto receive = builder
+				   .state ()
+				   .account (key.pub)
+				   .previous (open->hash ())
+				   .representative (key.pub)
+				   .balance (6)
+				   .link (send3->hash ())
+				   .sign (key.prv, key.pub)
+				   .work (*pool.generate (open->hash ()))
+				   .build ();
+	ASSERT_EQ (nano::block_status::gap_previous, ledger.process (transaction, receive));
+
+	// None of them was written, the account is still unopened
+	ASSERT_FALSE (ledger.any.account_get (transaction, key.pub));
+
+	// With its first block in the ledger the second follows it
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, open));
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, receive));
+}
