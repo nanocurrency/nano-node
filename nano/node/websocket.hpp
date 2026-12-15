@@ -285,9 +285,6 @@ namespace websocket
 		/** Close the websocket and end the session */
 		void close ();
 
-		/** Read the next message. This implicitly handles incoming websocket pings. */
-		void read ();
-
 		/** Enqueue \p message_a for writing to the websockets */
 		void write (nano::websocket::message message_a);
 
@@ -304,7 +301,7 @@ namespace websocket
 		std::deque<message> send_queue;
 		/** Size of the send queue, readable outside the strand */
 		std::atomic<std::size_t> send_queue_size{ 0 };
-		/** Set on the strand when the close begins, after which nothing more is written */
+		/** Set on the strand once the session closes or is dropped, after which nothing more is written */
 		bool closing{ false };
 
 		/** Cache remote & local endpoints to make them available after the socket is closed */
@@ -324,14 +321,21 @@ namespace websocket
 		std::unordered_map<topic, std::unique_ptr<options>, topic_hash> subscriptions;
 		nano::mutex subscriptions_mutex;
 
+		/** Read the next message. This implicitly handles incoming websocket pings. */
+		void read ();
 		/** Handle incoming message */
 		void handle_message (boost::property_tree::ptree const & message_a);
-		/** Acknowledge incoming message */
+		/** Acknowledge incoming message. The caller holds subscriptions_mutex */
 		void send_ack (std::string action_a, std::string id_a);
 		/** Enqueue \p message_a if its topic is subscribed. The caller holds subscriptions_mutex */
 		void write_locked (nano::websocket::message const & message_a);
 		/** Send all queued messages. This must be called from the write strand. */
 		void write_queued_messages ();
+
+		/** End the session at once, without a closing handshake, once its connection is of no further use. This must be called from the strand */
+		void drop ();
+		/** Remove every subscription, so that broadcasts stop reaching the session */
+		void unsubscribe_all ();
 	};
 
 	/** Creates a new session for each incoming connection */
@@ -342,8 +346,6 @@ namespace websocket
 
 		/** Listen on the endpoint and start accepting connections, throws if the endpoint cannot be listened on */
 		void run ();
-		void accept ();
-		void on_accept (boost::system::error_code ec_a);
 
 		/** Close all websocket sessions and stop listening for new connections */
 		void stop ();
@@ -378,9 +380,16 @@ namespace websocket
 
 		nano::container_info container_info () const;
 
+	public: // Testing
+		/** Serve an accepted connection and accept the next one, or after a failed accept wait before accepting again */
+		void on_accept (boost::system::error_code ec_a);
+
 	private:
 		/** A websocket session can increase and decrease subscription counts. */
 		friend nano::websocket::session;
+
+		/** Start accepting the next connection. The caller holds sessions_mutex */
+		void accept ();
 
 		/** Adds to subscription count of a specific topic*/
 		void increase_subscriber_count (nano::websocket::topic const & topic_a);
