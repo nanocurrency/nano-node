@@ -1,6 +1,6 @@
 add_executable(fuzz_messages fuzz_messages.cpp)
 target_compile_options(fuzz_messages PUBLIC -fsanitize=fuzzer)
-target_link_libraries(fuzz_messages PRIVATE -fsanitize=fuzzer nano_messages)
+target_link_libraries(fuzz_messages PRIVATE -fsanitize=fuzzer node)
 
 add_executable(fuzz_bignum fuzz_bignum.cpp)
 target_compile_options(fuzz_bignum PUBLIC -fsanitize=fuzzer)
