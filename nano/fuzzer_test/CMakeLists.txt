@@ -6,6 +6,10 @@ add_executable(fuzz_vote fuzz_vote.cpp)
 target_compile_options(fuzz_vote PUBLIC -fsanitize=fuzzer)
 target_link_libraries(fuzz_vote PRIVATE -fsanitize=fuzzer secure)
 
+add_executable(fuzz_seeds fuzz_seeds.cpp)
+target_compile_options(fuzz_seeds PUBLIC -fsanitize=fuzzer)
+target_link_libraries(fuzz_seeds PRIVATE -fsanitize=fuzzer test_common)
+
 add_executable(fuzz_bignum fuzz_bignum.cpp)
 target_compile_options(fuzz_bignum PUBLIC -fsanitize=fuzzer)
 target_link_libraries(fuzz_bignum PRIVATE -fsanitize=fuzzer node gtest)

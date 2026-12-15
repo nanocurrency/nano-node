@@ -2,6 +2,7 @@
 #include <nano/lib/constants.hpp>
 #include <nano/lib/object_stream_adapters.hpp>
 #include <nano/lib/stream.hpp>
+#include <nano/lib/utility.hpp>
 #include <nano/messages/deserialize_message.hpp>
 #include <nano/messages/message.hpp>
 #include <nano/messages/message_visitor.hpp>
@@ -14,7 +15,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -330,7 +333,110 @@ void check_message (nano::messages::message const & message, nano::messages::mes
 		}
 	}
 }
+
+// Sets a confirmation's hash count the way its constructors do, in the wide field from 16 hashes on
+void set_hash_count (nano::messages::message_header & header, std::size_t count)
+{
+	auto const narrow = nano::narrow_cast<uint8_t> (count);
+	bool const wide = count >= 16;
+	header.confirm_set_v2 (wide);
+	if (wide)
+	{
+		header.count_v2_set (narrow);
+	}
+	else
+	{
+		header.count_set (narrow);
+	}
 }
+
+// Rewrites the header to declare the payload that follows it, for the types whose header holds the payload length or a count it follows from
+void declare_payload (std::span<uint8_t> bytes)
+{
+	auto [header, status] = nano::deserialize_message_header (bytes, network);
+	if (!header)
+	{
+		return;
+	}
+
+	auto const payload = bytes.size () - header_size;
+	switch (header->type)
+	{
+		case nano::messages::message_type::vote_req:
+		case nano::messages::message_type::vote_ack:
+		case nano::messages::message_type::vote_publish:
+		case nano::messages::message_type::vote_relay_req:
+		case nano::messages::message_type::vote_relay_ack:
+		{
+			// The extensions hold the payload length
+			header->extensions = nano::messages::message_header::extensions_bitset_t{ std::min<std::size_t> (payload, std::numeric_limits<uint16_t>::max ()) };
+		}
+		break;
+		case nano::messages::message_type::asc_pull_req:
+		case nano::messages::message_type::asc_pull_ack:
+		{
+			// The extensions hold the payload length past the type and the id
+			if (payload < nano::messages::asc_pull_req::partial_size)
+			{
+				return;
+			}
+			header->extensions = nano::messages::message_header::extensions_bitset_t{ std::min<std::size_t> (payload - nano::messages::asc_pull_req::partial_size, std::numeric_limits<uint16_t>::max ()) };
+		}
+		break;
+		case nano::messages::message_type::telemetry_ack:
+		{
+			// The low bits of the extensions hold the payload length
+			auto const mask = nano::messages::message_header::telemetry_size_mask;
+			if (payload > mask.to_ulong ())
+			{
+				return;
+			}
+			header->extensions = (header->extensions & ~mask) | nano::messages::message_header::extensions_bitset_t{ payload };
+		}
+		break;
+		case nano::messages::message_type::confirm_req:
+		{
+			// Each requested block takes a hash and a root
+			auto const entry = sizeof (nano::block_hash) + sizeof (nano::root);
+			auto const count = payload / entry;
+			bool const declarable = count >= 1 && count <= nano::messages::confirm_req::max_hashes && count * entry == payload;
+			if (!declarable)
+			{
+				return;
+			}
+			set_hash_count (*header, count);
+		}
+		break;
+		case nano::messages::message_type::confirm_ack:
+		{
+			// A vote body takes a fixed part, then each hash in the size the vote version gives it
+			auto const version = header->vote_version ();
+			auto const fixed = nano::vote::body_size (0, version);
+			auto const entry = nano::vote::body_size (1, version) - fixed;
+			auto const count = (payload - std::min (payload, fixed)) / entry;
+			bool const declarable = count <= nano::vote::max_hashes && fixed + count * entry == payload;
+			if (!declarable)
+			{
+				return;
+			}
+			set_hash_count (*header, count);
+		}
+		break;
+		default:
+			return;
+	}
+
+	std::vector<uint8_t> written;
+	{
+		nano::vectorstream stream{ written };
+		header->serialize (stream);
+	}
+	std::ranges::copy (written, bytes.begin ());
+}
+}
+
+// Provided by libFuzzer: mutates the data in place the default way and returns its new size
+extern "C" size_t LLVMFuzzerMutate (uint8_t * data, size_t size, size_t max_size);
 
 // Parses the buffer the two ways the node does: whole, as the inproc channel does, and header first with whatever of the declared payload length follows, as the TCP server does, then checks what the latter parsed
 void fuzz_message_parsing (uint8_t const * data, size_t size)
@@ -357,4 +463,15 @@ extern "C" int LLVMFuzzerTestOneInput (uint8_t const * data, size_t size)
 {
 	fuzz_message_parsing (data, size);
 	return 0;
+}
+
+// Mutates the default way, then on every other call makes the header declare the payload that follows, so a payload that grew or shrank still parses whole
+extern "C" size_t LLVMFuzzerCustomMutator (uint8_t * data, size_t size, size_t max_size, unsigned int seed)
+{
+	auto const mutated = LLVMFuzzerMutate (data, size, max_size);
+	if (seed % 2 == 0)
+	{
+		declare_payload ({ data, mutated });
+	}
+	return mutated;
 }

@@ -1,0 +1,24 @@
+# Tokens for the fuzz_messages and fuzz_vote targets, passed with -dict=nano/fuzzer_test/messages.dict
+
+# Network id of the dev network the targets parse, the first two bytes of a header
+dev_network="RA"
+
+# Vote frames: a hash count, then a vote version
+frame_one_v1="\x01\x01"
+frame_one_v2="\x01\x02"
+frame_full_v1="\xff\x01"
+frame_full_v2="\xff\x02"
+frame_empty_v2="\x00\x02"
+
+# Header extensions of a confirm_ack, little endian: one hash in either vote version, then 16 and 255 hashes of version 2 in the wide count field
+confirm_one_v1="\x00\x11"
+confirm_one_v2="\x00\x12"
+confirm_wide_16_v2="\x01\x12"
+confirm_wide_255_v2="\xf1\xf2"
+
+# Timestamp of a final vote
+final_timestamp="\xff\xff\xff\xff\xff\xff\xff\xff"
+
+# The zero qualified root in compact form: with the flag 1 that compact () writes, and with the flag 0 it never writes
+zero_root_flag_1="\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01"
+zero_root_flag_0="\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
