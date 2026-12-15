@@ -2,6 +2,10 @@ add_executable(fuzz_messages fuzz_messages.cpp)
 target_compile_options(fuzz_messages PUBLIC -fsanitize=fuzzer)
 target_link_libraries(fuzz_messages PRIVATE -fsanitize=fuzzer node)
 
+add_executable(fuzz_vote fuzz_vote.cpp)
+target_compile_options(fuzz_vote PUBLIC -fsanitize=fuzzer)
+target_link_libraries(fuzz_vote PRIVATE -fsanitize=fuzzer secure)
+
 add_executable(fuzz_bignum fuzz_bignum.cpp)
 target_compile_options(fuzz_bignum PUBLIC -fsanitize=fuzzer)
 target_link_libraries(fuzz_bignum PRIVATE -fsanitize=fuzzer node gtest)
