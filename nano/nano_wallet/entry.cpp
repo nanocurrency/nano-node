@@ -33,6 +33,7 @@
 #include <chrono>
 #include <future>
 #include <iostream>
+#include <memory>
 
 using namespace std::chrono_literals;
 
@@ -234,9 +235,16 @@ int main (int argc, char * const * argv)
 
 	nano::node_singleton_memory_pool_purge_guard memory_pool_cleanup_guard;
 
-	QApplication application (argc, const_cast<char **> (argv));
-	nano::set_application_icon (application);
-	nano::set_application_appearance (application);
+	std::unique_ptr<QApplication> application;
+	auto get_application = [&] () -> QApplication & {
+		if (!application)
+		{
+			application = std::make_unique<QApplication> (argc, const_cast<char **> (argv));
+			nano::set_application_icon (*application);
+			nano::set_application_appearance (*application);
+		}
+		return *application;
+	};
 
 	nano::wallet_daemon daemon;
 
@@ -258,6 +266,7 @@ int main (int argc, char * const * argv)
 		}
 		catch (boost::program_options::error const & err)
 		{
+			get_application ();
 			daemon.show_error (err.what ());
 			return 1;
 		}
@@ -269,6 +278,7 @@ int main (int argc, char * const * argv)
 			auto parsed = nano::parse_network (network->second.as<std::string> ());
 			if (!parsed)
 			{
+				get_application ();
 				daemon.show_error ("Invalid network. Valid values are live, test, beta and dev.");
 				std::exit (1);
 			}
@@ -281,7 +291,7 @@ int main (int argc, char * const * argv)
 			if (vm.count ("help") != 0)
 			{
 				std::cout << description << std::endl;
-				return 1;
+				return 0;
 			}
 			else
 			{
@@ -299,14 +309,16 @@ int main (int argc, char * const * argv)
 					}
 					nano::node_flags flags;
 					nano::update_flags (flags, vm);
-					result = daemon.run_wallet (application, argc, argv, data_path, flags);
+					result = daemon.run_wallet (get_application (), argc, argv, data_path, flags);
 				}
 				catch (std::exception const & e)
 				{
+					get_application ();
 					daemon.show_error (boost::str (boost::format ("Exception while running wallet: %1%") % e.what ()));
 				}
 				catch (...)
 				{
+					get_application ();
 					daemon.show_error ("Unknown exception while running wallet");
 				}
 			}
@@ -319,10 +331,12 @@ int main (int argc, char * const * argv)
 	}
 	catch (std::exception const & e)
 	{
+		get_application ();
 		daemon.show_error (boost::str (boost::format ("Exception while initializing %1%") % e.what ()));
 	}
 	catch (...)
 	{
+		get_application ();
 		daemon.show_error (boost::str (boost::format ("Unknown exception while initializing")));
 	}
 	return 1;
