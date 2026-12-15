@@ -149,6 +149,11 @@ TEST (message_filter, header_flags)
 	auto versioned_vote_header = voted.header;
 	versioned_vote_header.vote_version_set (static_cast<nano::vote_version> (2));
 	ASSERT_NE (filter.hash (voted.header, payload_of (voted)), filter.hash (versioned_vote_header, payload_of (voted)));
+
+	// Zero there, as RsNano sends it, is version 1, so the same vote from an RsNano peer is a duplicate
+	auto rsnano_header = voted.header;
+	rsnano_header.extensions &= ~nano::messages::message_header::vote_version_mask;
+	ASSERT_EQ (filter.hash (voted.header, payload_of (voted)), filter.hash (rsnano_header, payload_of (voted)));
 }
 
 /*

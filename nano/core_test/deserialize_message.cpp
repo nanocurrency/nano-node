@@ -1030,6 +1030,7 @@ TEST (deserialize_message_payload, asc_pull_blocks_random_embedded_terminator)
 
 /*
  * A confirm_ack whose header names a vote version this node cannot read is refused with its header, since the length of its payload follows from the version
+ * Zero in a confirm_ack, as RsNano sends it, reads as version 1
  * A confirm_req names the highest version its sender reads, which leaves its length alone, so its header passes whatever version it names
  */
 TEST (deserialize_message_header, confirm_vote_version)
@@ -1046,14 +1047,58 @@ TEST (deserialize_message_header, confirm_vote_version)
 	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_ack, 1));
 	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, 1));
 
+	// Zero passes in both
+	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_ack, 0));
+	ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, 0));
+
 	// Every other value of the four bits is refused in a confirm_ack and passes in a confirm_req
-	for (unsigned version = 0; version <= 0xf; ++version)
+	for (unsigned version = 2; version <= 0xf; ++version)
 	{
-		if (version != 1)
+		ASSERT_EQ (nano::deserialize_message_status::invalid_header, parse (nano::messages::message_type::confirm_ack, version)) << version;
+		ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, version)) << version;
+	}
+}
+
+/*
+ * RsNano sends a confirm_ack with only the hash count and the rebroadcast flag in its header, leaving zero where this node reads the vote version
+ * Such a confirm_ack parses with its header and payload and carries the vote as sent, of version 1, for every hash count layout
+ */
+TEST (deserialize_message, confirm_ack_without_vote_version)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::keypair key;
+	for (std::size_t count : { 1, 15, 16, 255 })
+	{
+		SCOPED_TRACE (count);
+		std::vector<nano::block_hash> hashes;
+		for (std::size_t i = 0; i < count; ++i)
 		{
-			ASSERT_EQ (nano::deserialize_message_status::invalid_header, parse (nano::messages::message_type::confirm_ack, version)) << version;
-			ASSERT_EQ (nano::deserialize_message_status::success, parse (nano::messages::message_type::confirm_req, version)) << version;
+			hashes.push_back (nano::test::random_hash ());
 		}
+		auto const vote = nano::test::make_vote (key, hashes);
+		nano::messages::confirm_ack const ack{ network, vote, /* rebroadcasted */ true };
+
+		// The same message with the vote version bits cleared, as RsNano writes it
+		auto bytes = *ack.to_bytes ();
+		auto header = ack.header;
+		header.extensions &= ~nano::messages::message_header::vote_version_mask;
+		auto const header_bytes = serialize_header (header);
+		std::copy (header_bytes.begin (), header_bytes.end (), bytes.begin ());
+		ASSERT_NE (bytes, *ack.to_bytes ());
+
+		auto [parsed_header, header_status] = nano::deserialize_message_header (header_bytes, network);
+		ASSERT_EQ (header_status, nano::deserialize_message_status::success);
+		ASSERT_TRUE (parsed_header);
+		ASSERT_EQ (parsed_header->vote_version (), nano::vote_version::v1);
+		ASSERT_EQ (parsed_header->payload_length_bytes (), bytes.size () - nano::messages::message_header::size);
+
+		auto [message, status] = nano::deserialize_message_payload (payload_of (bytes), *parsed_header, network);
+		ASSERT_EQ (status, nano::deserialize_message_status::success);
+		ASSERT_NE (message, nullptr);
+		auto const & parsed = dynamic_cast<nano::messages::confirm_ack const &> (*message);
+		ASSERT_EQ (*parsed.vote, *vote);
+		ASSERT_TRUE (parsed.is_rebroadcasted ());
+		ASSERT_FALSE (parsed.vote->validate ());
 	}
 }
 

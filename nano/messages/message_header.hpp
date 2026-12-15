@@ -68,7 +68,7 @@ public:
 	bool confirm_is_v2 () const;
 	void confirm_set_v2 (bool);
 
-	// Vote version of a confirm_req or confirm_ack, held where older nodes write the block type not_a_block, which reads as version 1
+	// Vote version of a confirm_req or confirm_ack, held where older nodes write the block type not_a_block, which reads as version 1; a confirm_ack with zero there reads as version 1 too
 	nano::vote_version vote_version () const;
 	void vote_version_set (nano::vote_version);
 

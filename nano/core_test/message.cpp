@@ -2425,7 +2425,8 @@ TEST (message, confirm_req_vote_version)
 }
 
 /*
- * A confirm_ack holds the version of its vote where older nodes write the block type not_a_block: a vote of version 1 leaves the bytes as older nodes send them, and the payload does not read under a header naming any other version
+ * A confirm_ack holds the version of its vote where older nodes write the block type not_a_block: a vote of version 1 leaves the bytes as older nodes send them,
+ * zero, which RsNano sends, reads as version 1, and the payload does not read under a header naming any other version
  */
 TEST (message, confirm_ack_vote_version)
 {
@@ -2446,14 +2447,12 @@ TEST (message, confirm_ack_vote_version)
 		return error;
 	};
 
-	// Version 1 reads, every other value of the four bits does not
+	// Version 1 and zero read, every other value of the four bits does not
 	ASSERT_FALSE (fails (1));
-	for (unsigned version = 0; version <= 0xf; ++version)
+	ASSERT_FALSE (fails (0));
+	for (unsigned version = 2; version <= 0xf; ++version)
 	{
-		if (version != 1)
-		{
-			ASSERT_TRUE (fails (version)) << version;
-		}
+		ASSERT_TRUE (fails (version)) << version;
 	}
 }
 
