@@ -70,6 +70,14 @@ std::vector<nano::test::message_sample> nano::test::message_samples ()
 	// A vote may carry no hashes at all, a request must name at least one
 	add ("confirm_ack 0", std::make_unique<nano::messages::confirm_ack> (network, nano::test::make_vote (key, nano::test::random_hashes (0))));
 
+	// A confirm_req names the highest vote version it reads in the header, up to the 15 that four bits hold
+	for (auto const version : { nano::vote_version::v2, static_cast<nano::vote_version> (15) })
+	{
+		auto message = std::make_unique<nano::messages::confirm_req> (network, random_roots_hashes (2));
+		message->header.vote_version_set (version);
+		add ("confirm_req vote version " + std::to_string (static_cast<unsigned> (version)), std::move (message));
+	}
+
 	add ("bulk_pull", std::make_unique<nano::messages::bulk_pull> (network));
 	{
 		// A header flag announces the optional count
@@ -166,6 +174,13 @@ std::vector<nano::test::message_sample> nano::test::message_samples ()
 		}
 		add ("vote_relay_req max", std::make_unique<nano::messages::vote_relay_req> (network, 7, random_qualified_hashes (nano::messages::vote_relay_req::max_hashes), reps));
 	}
+	// The highest vote version a relay request reads takes a byte, so it may name any version up to 255
+	for (auto const version : { nano::vote_version::v2, static_cast<nano::vote_version> (255) })
+	{
+		auto message = std::make_unique<nano::messages::vote_relay_req> (network, /* id */ 7, random_qualified_hashes (2));
+		message->vote_version = version;
+		add ("vote_relay_req vote version " + std::to_string (static_cast<unsigned> (version)), std::move (message));
+	}
 
 	// An ack without votes terminates a relay request, each vote carries its own hash count
 	{
@@ -189,8 +204,15 @@ std::vector<nano::test::message_sample> nano::test::message_samples ()
 	add ("vote_req", std::make_unique<nano::messages::vote_req> (network, 7, random_qualified_hashes (1)));
 	add ("vote_req non_final", std::make_unique<nano::messages::vote_req> (network, 7, random_qualified_hashes (1), nano::vote_finality::any));
 	add ("vote_req max", std::make_unique<nano::messages::vote_req> (network, 7, random_qualified_hashes (nano::messages::vote_req::max_hashes)));
+	// The highest vote version a request reads takes a byte, so it may name any version up to 255
+	for (auto const version : { nano::vote_version::v2, static_cast<nano::vote_version> (255) })
+	{
+		auto message = std::make_unique<nano::messages::vote_req> (network, /* id */ 7, random_qualified_hashes (2));
+		message->vote_version = version;
+		add ("vote_req vote version " + std::to_string (static_cast<unsigned> (version)), std::move (message));
+	}
 
-	// A vote ack answers every requested block with an entry, with or without votes, a refusal carries neither
+	// A vote ack carries the votes that answer a request, possibly none, and a refusal carries none
 	add ("vote_ack refused", std::make_unique<nano::messages::vote_ack> (nano::messages::vote_ack::refusal (network, 11)));
 	add ("vote_ack without votes", std::make_unique<nano::messages::vote_ack> (network, 11, std::vector<std::shared_ptr<nano::vote>>{}));
 	add ("vote_ack", std::make_unique<nano::messages::vote_ack> (network, 11, std::vector<std::shared_ptr<nano::vote>>{ nano::test::make_vote (key, nano::test::random_hashes (1)), nano::test::make_final_vote (key, nano::test::random_hashes (1)) }));
@@ -206,14 +228,24 @@ std::vector<nano::test::message_sample> nano::test::message_samples ()
 	add ("vote_publish rebroadcast", std::make_unique<nano::messages::vote_publish> (nano::messages::vote_publish::rebroadcast (network, nano::test::make_final_vote (key, nano::test::random_hashes (2)))));
 	add ("vote_publish max", std::make_unique<nano::messages::vote_publish> (network, nano::test::make_vote (key, nano::test::random_hashes (nano::vote::max_hashes))));
 	{
-		// Votes of version 2 in the messages that carry votes, the largest version 2 vote among them
+		// Votes of version 2 in every message that carries votes, final ones and the largest version 2 vote among them
 		auto second_version = [&key] (std::size_t count) {
 			return std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_min, 0, random_qualified_hashes (count), nano::vote_version::v2);
 		};
+		auto final_second_version = [&key] (std::size_t count) {
+			return std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_max, nano::vote::duration_max, random_qualified_hashes (count), nano::vote_version::v2);
+		};
 		add ("confirm_ack version 2", std::make_unique<nano::messages::confirm_ack> (network, second_version (3)));
+		add ("confirm_ack version 2 final", std::make_unique<nano::messages::confirm_ack> (network, final_second_version (2)));
 		add ("confirm_ack version 2 max", std::make_unique<nano::messages::confirm_ack> (network, second_version (nano::vote::max_hashes)));
 		add ("vote_publish version 2", std::make_unique<nano::messages::vote_publish> (network, second_version (2)));
+		add ("vote_publish version 2 rebroadcast", std::make_unique<nano::messages::vote_publish> (nano::messages::vote_publish::rebroadcast (network, final_second_version (2))));
+		add ("vote_ack version 2", std::make_unique<nano::messages::vote_ack> (network, /* id */ 11, std::vector<std::shared_ptr<nano::vote>>{ second_version (1), final_second_version (2) }));
 		add ("vote_relay_ack mixed versions", std::make_unique<nano::messages::vote_relay_ack> (network, 11, std::vector<std::shared_ptr<nano::vote>>{ nano::test::make_vote (key, nano::test::random_hashes (1)), second_version (1) }));
+
+		// The zero qualified root, which no block sits at, has the one encoding compact () writes
+		std::vector<nano::qualified_hash> const zero_root{ { nano::test::random_hash (), nano::qualified_root{} } };
+		add ("vote_publish version 2 zero root", std::make_unique<nano::messages::vote_publish> (network, std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_min, /* duration */ 0, zero_root, nano::vote_version::v2)));
 	}
 
 	return samples;

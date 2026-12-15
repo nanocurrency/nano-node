@@ -15,6 +15,6 @@ struct message_sample
 	std::unique_ptr<nano::messages::message> message;
 };
 
-// A message of every type, plus each variant that changes how the header declares the payload length
+// A message of every type, plus each variant that changes how the header declares the payload length, and every vote version a message carries or asks for
 std::vector<nano::test::message_sample> message_samples ();
 }
