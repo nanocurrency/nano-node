@@ -46,11 +46,11 @@ public:
 
 public:
 	bool enable{ true };
-	std::size_t max_size{ 1024 * 8 };
+	std::size_t max_size{ 50000 };
 	std::chrono::seconds rebroadcast_interval{ 3 };
 	std::chrono::seconds max_rebroadcast_interval{ 60 };
-	std::size_t broadcast_rate_limit{ 32 };
-	double broadcast_rate_burst_ratio{ 3 };
+	std::size_t broadcast_rate_limit{ 50 };
+	double broadcast_rate_burst_ratio{ 2 };
 	std::chrono::seconds cleanup_interval{ 60 };
 };
 
