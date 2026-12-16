@@ -554,14 +554,20 @@ bool nano::compact_root::deserialize (nano::stream & stream)
 	{
 		nano::read (stream, root);
 		nano::read (stream, flag);
+
+		// A qualified root takes only the two shapes the flag tells apart
+		bool const unknown_shape = flag > 1;
+
+		// A zero root fits both shapes and compact () writes it with flag 1, so with flag 0 it would read back as other bytes
+		bool const noncanonical_zero = flag == 0 && root.is_zero ();
+
+		return unknown_shape || noncanonical_zero;
 	}
 	catch (std::runtime_error const &)
 	{
-		return true;
+		// The stream ended inside the form
 	}
-
-	// A qualified root takes only the two shapes the flag tells apart
-	return flag > 1;
+	return true;
 }
 
 nano::qualified_root::qualified_root (nano::compact_root const & compact) :

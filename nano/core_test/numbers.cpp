@@ -1030,3 +1030,25 @@ TEST (numbers, compact_root_malformed)
 		ASSERT_TRUE (read.deserialize (stream));
 	}
 }
+
+/*
+ * A zero root fits both shapes of a qualified root, and its compact form reads only with flag 1, the one compact () writes for it, so every form that reads writes back the same bytes
+ */
+TEST (numbers, compact_root_zero_root)
+{
+	// The zero qualified root compacts to flag 1
+	ASSERT_EQ (1, nano::qualified_root{}.compact ().flag);
+
+	// Reads a zero root with the given flag, returning true on error
+	auto fails = [] (uint8_t flag) {
+		std::vector<uint8_t> bytes (sizeof (nano::root), 0);
+		bytes.push_back (flag);
+		nano::bufferstream stream{ bytes.data (), bytes.size () };
+		nano::compact_root read{};
+		return read.deserialize (stream);
+	};
+
+	// Flag 1 reads, while flag 0 would come back out as flag 1
+	ASSERT_FALSE (fails (1));
+	ASSERT_TRUE (fails (0));
+}

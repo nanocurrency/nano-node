@@ -2547,7 +2547,7 @@ TEST (votes, add_old)
 				 .work (0)
 				 .build ();
 	node1.work_generate_blocking (*send2);
-	auto vote2 = std::make_shared<nano::vote> (nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, nano::vote::timestamp_min * 1, 0, std::vector<nano::block_hash>{ send2->hash () });
+	auto vote2 = std::make_shared<nano::vote> (nano::dev::genesis_key.pub, nano::dev::genesis_key.prv, nano::vote::timestamp_min * 1, 0, nano::test::unrooted ({ send2->hash () }));
 	node1.vote_processor.vote_blocking (vote2, channel);
 	ASSERT_EQ (1, election1->votes ().size ());
 	auto votes (election1->votes ());
