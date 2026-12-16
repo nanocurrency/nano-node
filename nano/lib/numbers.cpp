@@ -6,8 +6,6 @@
 #include <nano/lib/ratios.hpp>
 #include <nano/lib/stream.hpp>
 #include <nano/lib/utility.hpp>
-#include <nano/secure/common.hpp>
-#include <nano/secure/hardened_constants.hpp>
 
 #include <boost/io/ios_state.hpp>
 
@@ -243,11 +241,6 @@ std::string nano::public_key::to_account () const
 	std::stringstream stream;
 	encode_account (stream);
 	return stream.str ();
-}
-
-nano::public_key const & nano::public_key::null ()
-{
-	return nano::hardened_constants::get ().not_an_account;
 }
 
 std::string nano::public_key::to_node_id () const

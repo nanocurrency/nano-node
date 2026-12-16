@@ -209,8 +209,6 @@ public:
 	public_key () :
 		uint256_union{ 0 } {};
 
-	static const public_key & null ();
-
 	bool decode_node_id (std::string const &);
 	void encode_account (std::ostream &) const;
 	void encode_node_id (std::ostream &) const;
@@ -241,10 +239,6 @@ public:
 	bool operator== (nano::public_key const & other) const
 	{
 		return *this <=> other == 0;
-	}
-	bool operator== (std::nullptr_t) const
-	{
-		return *this == null ();
 	}
 
 private:

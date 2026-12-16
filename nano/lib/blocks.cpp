@@ -529,8 +529,6 @@ nano::send_block::send_block (nano::block_hash const & previous_a, nano::account
 	signature (nano::sign_message (prv_a, pub_a, hash ())),
 	work (work_a)
 {
-	debug_assert (destination_a != nullptr);
-	debug_assert (pub_a != nullptr);
 }
 
 nano::send_block::send_block (bool & error_a, nano::stream & stream_a) :
@@ -712,18 +710,12 @@ nano::open_block::open_block (nano::block_hash const & source_a, nano::account c
 	signature (nano::sign_message (prv_a, pub_a, hash ())),
 	work (work_a)
 {
-	debug_assert (representative_a != nullptr);
-	debug_assert (account_a != nullptr);
-	debug_assert (pub_a != nullptr);
 }
 
 nano::open_block::open_block (nano::block_hash const & source_a, nano::account const & representative_a, nano::account const & account_a, std::nullptr_t) :
 	hashables (source_a, representative_a, account_a),
 	work (0)
 {
-	debug_assert (representative_a != nullptr);
-	debug_assert (account_a != nullptr);
-
 	signature.clear ();
 }
 
@@ -997,8 +989,6 @@ nano::change_block::change_block (nano::block_hash const & previous_a, nano::acc
 	signature (nano::sign_message (prv_a, pub_a, hash ())),
 	work (work_a)
 {
-	debug_assert (representative_a != nullptr);
-	debug_assert (pub_a != nullptr);
 }
 
 nano::change_block::change_block (bool & error_a, nano::stream & stream_a) :
@@ -1289,10 +1279,6 @@ nano::state_block::state_block (nano::account const & account_a, nano::block_has
 	signature (nano::sign_message (prv_a, pub_a, hash ())),
 	work (work_a)
 {
-	debug_assert (account_a != nullptr);
-	debug_assert (representative_a != nullptr);
-	debug_assert (link_a.as_account () != nullptr);
-	debug_assert (pub_a != nullptr);
 }
 
 nano::state_block::state_block (bool & error_a, nano::stream & stream_a) :
@@ -1761,7 +1747,6 @@ nano::receive_block::receive_block (nano::block_hash const & previous_a, nano::b
 	signature (nano::sign_message (prv_a, pub_a, hash ())),
 	work (work_a)
 {
-	debug_assert (pub_a != nullptr);
 }
 
 nano::receive_block::receive_block (bool & error_a, nano::stream & stream_a) :
