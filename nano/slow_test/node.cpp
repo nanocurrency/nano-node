@@ -713,9 +713,9 @@ TEST (confirmation_height, many_accounts_single_confirmation)
 		auto & account = i->first;
 		auto & account_info = i->second;
 		auto count = (account != last_keypair.pub) ? 2 : 1;
-		nano::confirmation_height_info confirmation_height_info;
-		ASSERT_FALSE (node->store.confirmation_height.get (transaction, account, confirmation_height_info));
-		ASSERT_EQ (count, confirmation_height_info.height);
+		auto const confirmation_height_info = node->store.confirmation_height.get (transaction, account);
+		ASSERT_TRUE (confirmation_height_info);
+		ASSERT_EQ (count, confirmation_height_info.value ().height);
 		ASSERT_EQ (count, account_info.block_count);
 	}
 
@@ -927,15 +927,16 @@ TEST (confirmation_height, long_chains)
 	auto transaction = node->ledger.tx_begin_read ();
 	auto info = node->ledger.any.account_get (transaction, nano::dev::genesis_key.pub);
 	ASSERT_TRUE (info);
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (node->store.confirmation_height.get (transaction, nano::dev::genesis_key.pub, confirmation_height_info));
-	ASSERT_EQ (num_blocks + 2, confirmation_height_info.height);
+	auto const genesis_confirmation = node->store.confirmation_height.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (genesis_confirmation);
+	ASSERT_EQ (num_blocks + 2, genesis_confirmation.value ().height);
 	ASSERT_EQ (num_blocks + 3, info->block_count); // Includes the unpocketed send
 
 	info = node->ledger.any.account_get (transaction, key1.pub);
 	ASSERT_TRUE (info);
-	ASSERT_FALSE (node->store.confirmation_height.get (transaction, key1.pub, confirmation_height_info));
-	ASSERT_EQ (num_blocks + 1, confirmation_height_info.height);
+	auto const key1_confirmation = node->store.confirmation_height.get (transaction, key1.pub);
+	ASSERT_TRUE (key1_confirmation);
+	ASSERT_EQ (num_blocks + 1, key1_confirmation.value ().height);
 	ASSERT_EQ (num_blocks + 1, info->block_count);
 
 	size_t cemented_count = 0;

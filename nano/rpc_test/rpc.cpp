@@ -4866,12 +4866,12 @@ TEST (rpc, blocks_info_receive_hash)
 
 	// function to check that all 4 receive blocks are cemented
 	auto all_blocks_cemented = [node, &key1] () -> bool {
-		nano::confirmation_height_info info;
-		if (node->store.confirmation_height.get (node->store.tx_begin_read (), key1.pub, info))
+		auto const info = node->store.confirmation_height.get (node->store.tx_begin_read (), key1.pub);
+		if (!info)
 		{
 			return false;
 		}
-		return info.height == 4;
+		return info.value ().height == 4;
 	};
 
 	ASSERT_TIMELY (5s, all_blocks_cemented ());

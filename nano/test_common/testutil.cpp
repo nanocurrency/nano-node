@@ -340,15 +340,14 @@ void nano::test::print_all_account_info (const nano::ledger & ledger)
 	{
 		nano::account acc = i->first;
 		nano::account_info acc_info = i->second;
-		nano::confirmation_height_info height_info;
 		std::cout << "Account: " << acc.to_account () << std::endl;
 		std::cout << "  Unconfirmed Balance: " << acc_info.balance.to_string_dec () << std::endl;
 		std::cout << "  Confirmed Balance:   " << ledger.cemented.account_balance (tx, acc).value_or (0) << std::endl;
 		std::cout << "  Block Count:         " << acc_info.block_count << std::endl;
-		if (!ledger.store.confirmation_height.get (tx, acc, height_info))
+		if (auto const height_info = ledger.store.confirmation_height.get (tx, acc))
 		{
-			std::cout << "  Conf. Height:        " << height_info.height << std::endl;
-			std::cout << "  Conf. Frontier:      " << height_info.frontier.to_string () << std::endl;
+			std::cout << "  Conf. Height:        " << height_info.value ().height << std::endl;
+			std::cout << "  Conf. Frontier:      " << height_info.value ().frontier.to_string () << std::endl;
 		}
 	}
 }

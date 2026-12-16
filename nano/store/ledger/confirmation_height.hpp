@@ -20,8 +20,7 @@ public:
 	explicit confirmation_height_view (nano::store::backend &);
 
 	void put (nano::store::write_transaction const &, nano::account const &, nano::confirmation_height_info const &);
-	bool get (nano::store::transaction const &, nano::account const &, nano::confirmation_height_info &) const;
-	std::optional<nano::confirmation_height_info> get (nano::store::transaction const &, nano::account const &);
+	std::optional<nano::confirmation_height_info> get (nano::store::transaction const &, nano::account const &) const;
 	bool exists (nano::store::transaction const &, nano::account const &) const;
 	void del (nano::store::write_transaction const &, nano::account const &);
 	uint64_t count (nano::store::transaction const &) const;

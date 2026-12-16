@@ -93,10 +93,10 @@ TEST (ledger, genesis_balance)
 	ASSERT_GE (nano::seconds_since_epoch (), info->modified);
 	ASSERT_LT (nano::seconds_since_epoch () - info->modified, 10);
 	// Genesis block should be confirmed by default
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (store.confirmation_height.get (transaction, nano::dev::genesis_key.pub, confirmation_height_info));
-	ASSERT_EQ (confirmation_height_info.height, 1);
-	ASSERT_EQ (confirmation_height_info.frontier, nano::dev::genesis->hash ());
+	auto const confirmation_height_info = store.confirmation_height.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (confirmation_height_info);
+	ASSERT_EQ (confirmation_height_info.value ().height, 1);
+	ASSERT_EQ (confirmation_height_info.value ().frontier, nano::dev::genesis->hash ());
 }
 
 TEST (ledger, process_modifies_sideband)
@@ -5898,14 +5898,15 @@ TEST (ledger, confirmation_height_not_updated)
 				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
 				 .work (*pool.generate (account_info->head))
 				 .build ();
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (store.confirmation_height.get (transaction, nano::dev::genesis_key.pub, confirmation_height_info));
-	ASSERT_EQ (1, confirmation_height_info.height);
-	ASSERT_EQ (nano::dev::genesis->hash (), confirmation_height_info.frontier);
+	auto const before_send = store.confirmation_height.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (before_send);
+	ASSERT_EQ (1, before_send.value ().height);
+	ASSERT_EQ (nano::dev::genesis->hash (), before_send.value ().frontier);
 	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send1));
-	ASSERT_FALSE (store.confirmation_height.get (transaction, nano::dev::genesis_key.pub, confirmation_height_info));
-	ASSERT_EQ (1, confirmation_height_info.height);
-	ASSERT_EQ (nano::dev::genesis->hash (), confirmation_height_info.frontier);
+	auto const after_send = store.confirmation_height.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (after_send);
+	ASSERT_EQ (1, after_send.value ().height);
+	ASSERT_EQ (nano::dev::genesis->hash (), after_send.value ().frontier);
 	auto open1 = builder
 				 .open ()
 				 .source (send1->hash ())
@@ -5915,9 +5916,7 @@ TEST (ledger, confirmation_height_not_updated)
 				 .work (*pool.generate (key.pub))
 				 .build ();
 	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, open1));
-	ASSERT_TRUE (store.confirmation_height.get (transaction, key.pub, confirmation_height_info));
-	ASSERT_EQ (0, confirmation_height_info.height);
-	ASSERT_EQ (nano::block_hash (0), confirmation_height_info.frontier);
+	ASSERT_FALSE (store.confirmation_height.get (transaction, key.pub));
 }
 
 TEST (ledger, work_validation)
@@ -7292,10 +7291,10 @@ TEST (ledger, copy_to_rocksdb)
 		ASSERT_TRUE (rocksdb_store->peer.exists (rocksdb_transaction, endpoint_key));
 		ASSERT_EQ (rocksdb_store->meta.get_version (rocksdb_transaction), version);
 
-		nano::confirmation_height_info confirmation_height_info;
-		ASSERT_FALSE (rocksdb_store->confirmation_height.get (rocksdb_transaction, nano::dev::genesis_key.pub, confirmation_height_info));
-		ASSERT_EQ (confirmation_height_info.height, 2);
-		ASSERT_EQ (confirmation_height_info.frontier, send->hash ());
+		auto const confirmation_height_info = rocksdb_store->confirmation_height.get (rocksdb_transaction, nano::dev::genesis_key.pub);
+		ASSERT_TRUE (confirmation_height_info);
+		ASSERT_EQ (confirmation_height_info.value ().height, 2);
+		ASSERT_EQ (confirmation_height_info.value ().frontier, send->hash ());
 
 		ASSERT_TRUE (rocksdb_store->final_vote.get (rocksdb_transaction, send->qualified_root ()).has_value ());
 		ASSERT_EQ (rocksdb_store->final_vote.get (rocksdb_transaction, send->qualified_root ()).value (), nano::block_hash (2));
