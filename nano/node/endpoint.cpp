@@ -7,6 +7,7 @@
 #include <nano/node/endpoint.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/wallet.hpp>
+#include <nano/secure/hardened_constants.hpp>
 #include <nano/secure/network_params.hpp>
 #include <nano/secure/vote.hpp>
 

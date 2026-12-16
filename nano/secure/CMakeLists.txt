@@ -21,6 +21,8 @@ add_library(
   network_params.hpp
   network_params.cpp
   generate_cache_flags.hpp
+  hardened_constants.hpp
+  hardened_constants.cpp
   ledger.hpp
   ledger.cpp
   extended/account_block_by_height_key.hpp
