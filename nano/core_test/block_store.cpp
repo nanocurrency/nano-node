@@ -374,8 +374,9 @@ TEST (block_store, genesis)
 	auto store = nano::test::make_store ();
 	auto transaction (store->tx_begin_write ());
 	nano::ledger::seed_genesis (*store, transaction, nano::dev::constants);
-	nano::account_info info;
-	ASSERT_FALSE (store->account.get (transaction, nano::dev::genesis_key.pub, info));
+	auto const entry = store->account.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (entry);
+	auto const & info = entry.value ();
 	ASSERT_EQ (nano::dev::genesis->hash (), info.head);
 	auto block1 (store->block.get (transaction, info.head));
 	ASSERT_NE (nullptr, block1);
@@ -467,9 +468,9 @@ TEST (block_store, frontier_retrieval)
 	nano::account_info info1 (0, 0, 0, 0, 0, 0, nano::epoch::epoch_0);
 	auto transaction (store->tx_begin_write ());
 	store->account.put (transaction, account1, info1);
-	nano::account_info info2;
-	store->account.get (transaction, account1, info2);
-	ASSERT_EQ (info1, info2);
+	auto const info2 = store->account.get (transaction, account1);
+	ASSERT_TRUE (info2);
+	ASSERT_EQ (info1, info2.value ());
 }
 
 TEST (block_store, one_account)

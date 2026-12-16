@@ -2007,11 +2007,10 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 void nano_qt::settings::refresh_representative ()
 {
 	auto transaction (this->wallet.wallet_m->wallets.node.store.tx_begin_read ());
-	nano::account_info info;
-	auto error (wallet.node.store.account.get (transaction, this->wallet.account, info));
-	if (!error)
+	auto const info = wallet.node.store.account.get (transaction, this->wallet.account);
+	if (info)
 	{
-		current_representative->setText (QString (info.representative.to_account ().c_str ()));
+		current_representative->setText (QString (info.value ().representative.to_account ().c_str ()));
 	}
 	else
 	{
@@ -2529,10 +2528,9 @@ void nano_qt::block_creation::create_send ()
 					auto balance = wallet.node.ledger.any.account_balance (block_transaction, account_l).value_or (0).number ();
 					if (amount_l.number () <= balance)
 					{
-						nano::account_info info;
-						auto error (wallet.node.store.account.get (block_transaction, account_l, info));
-						(void)error;
-						debug_assert (!error);
+						auto const entry = wallet.node.store.account.get (block_transaction, account_l);
+						debug_assert (entry);
+						auto const info = entry.value_or (nano::account_info{});
 						nano::state_block send (account_l, info.head, info.representative, balance - amount_l.number (), destination_l, key_result.value (), account_l, 0);
 						nano::block_details details;
 						details.is_send = true;
@@ -2607,10 +2605,10 @@ void nano_qt::block_creation::create_receive ()
 				nano::pending_key pending_key (destination, source_l);
 				if (auto pending = wallet.node.ledger.any.pending_get (block_transaction, pending_key))
 				{
-					nano::account_info info;
-					auto error (wallet.node.store.account.get (block_transaction, pending_key.account, info));
-					if (!error)
+					auto const entry = wallet.node.store.account.get (block_transaction, pending_key.account);
+					if (entry)
 					{
+						auto const & info = entry.value ();
 						auto key_result = wallet.wallet_m->fetch_prv (pending_key.account);
 						if (key_result)
 						{
@@ -2689,10 +2687,10 @@ void nano_qt::block_creation::create_change ()
 		if (!error)
 		{
 			auto block_transaction (wallet.node.store.tx_begin_read ());
-			nano::account_info info;
-			auto error (wallet.node.store.account.get (block_transaction, account_l, info));
-			if (!error)
+			auto const entry = wallet.node.store.account.get (block_transaction, account_l);
+			if (entry)
 			{
+				auto const & info = entry.value ();
 				auto key_result = wallet.wallet_m->fetch_prv (account_l);
 				if (key_result)
 				{
@@ -2767,9 +2765,8 @@ void nano_qt::block_creation::create_open ()
 					nano::pending_key pending_key (destination, source_l);
 					if (auto pending = wallet.node.ledger.any.pending_get (block_transaction, pending_key))
 					{
-						nano::account_info info;
-						auto error (wallet.node.store.account.get (block_transaction, pending_key.account, info));
-						if (error)
+						auto const entry = wallet.node.store.account.get (block_transaction, pending_key.account);
+						if (!entry)
 						{
 							auto key_result = wallet.wallet_m->fetch_prv (pending_key.account);
 							if (key_result)
