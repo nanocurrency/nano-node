@@ -61,17 +61,6 @@
 
 using namespace std::chrono_literals;
 
-TEST (node, null_account)
-{
-	auto const & null_account = nano::account::null ();
-	ASSERT_EQ (null_account, nullptr);
-	ASSERT_FALSE (null_account != nullptr);
-
-	nano::account default_account{};
-	ASSERT_FALSE (default_account == nullptr);
-	ASSERT_NE (default_account, nullptr);
-}
-
 TEST (node, stop)
 {
 	nano::test::system system (1);

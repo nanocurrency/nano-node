@@ -32,19 +32,6 @@ public:
 	nano::epochs epochs;
 };
 
-/** Constants which depend on random values (always used as singleton) */
-class hardened_constants
-{
-public:
-	static hardened_constants & get ();
-
-	nano::account not_an_account;
-	nano::uint128_union random_128;
-
-private:
-	hardened_constants ();
-};
-
 /** Node related constants whose value depends on the active network */
 class node_constants
 {

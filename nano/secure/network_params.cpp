@@ -1,4 +1,3 @@
-#include <nano/crypto_lib/random_pool.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/config.hpp>
 #include <nano/lib/env.hpp>
@@ -230,24 +229,6 @@ nano::ledger_constants::ledger_constants (nano::network_type network_type) :
 
 	nano::link const epoch_link_v2{ "epoch v2 block" };
 	epochs.add (nano::epoch::epoch_2, epoch_v2_signer, epoch_link_v2);
-}
-
-/*
- *
- */
-
-nano::hardened_constants & nano::hardened_constants::get ()
-{
-	static hardened_constants instance{};
-	return instance;
-}
-
-nano::hardened_constants::hardened_constants () :
-	not_an_account{},
-	random_128{}
-{
-	nano::random_pool::generate_block (not_an_account.bytes.data (), not_an_account.bytes.size ());
-	nano::random_pool::generate_block (random_128.bytes.data (), random_128.bytes.size ());
 }
 
 /*

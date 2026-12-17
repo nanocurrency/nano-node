@@ -1662,7 +1662,7 @@ void nano::json_handler::block_create ()
 	{
 		ec = nano::error_common::disabled_work_generation;
 	}
-	if (!ec && wallet != 0 && account != 0)
+	if (!ec && wallet != 0 && !account.is_zero ())
 	{
 		auto existing = node.wallets.open (wallet);
 		if (existing != nullptr)
@@ -1847,7 +1847,7 @@ void nano::json_handler::block_create ()
 			}
 			else if (type == "open")
 			{
-				if (representative != 0 && source != 0)
+				if (!representative.is_zero () && source != 0)
 				{
 					block_l = builder_l.open ()
 							  .account (pub)
@@ -1880,7 +1880,7 @@ void nano::json_handler::block_create ()
 			}
 			else if (type == "change")
 			{
-				if (representative != 0 && previous != 0)
+				if (!representative.is_zero () && previous != 0)
 				{
 					block_l = builder_l.change ()
 							  .previous (previous)
@@ -1896,7 +1896,7 @@ void nano::json_handler::block_create ()
 			}
 			else if (type == "send")
 			{
-				if (destination != 0 && previous != 0 && balance != 0 && amount != 0)
+				if (!destination.is_zero () && previous != 0 && balance != 0 && amount != 0)
 				{
 					if (balance.number () >= amount.number ())
 					{
