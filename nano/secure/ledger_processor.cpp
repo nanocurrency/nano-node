@@ -46,12 +46,12 @@ bool nano::ledger_processor::validate_signature (nano::account const & signer, n
 
 void nano::ledger_processor::send_block (nano::send_block & block_a)
 {
-	auto hash (block_a.hash ());
+	auto hash = block_a.hash ();
 	auto existing = ledger.any.block_exists_or_pruned (transaction, hash);
 	result = existing ? nano::block_status::old : nano::block_status::progress; // Have we seen this block before? (Harmless)
 	if (result == nano::block_status::progress)
 	{
-		auto previous (ledger.store.block.get (transaction, block_a.hashables.previous));
+		auto previous = ledger.store.block.get (transaction, block_a.hashables.previous);
 		result = previous != nullptr ? nano::block_status::progress : nano::block_status::gap_previous; // Have we seen the previous block already? (Harmless)
 		if (result == nano::block_status::progress)
 		{
@@ -76,7 +76,7 @@ void nano::ledger_processor::send_block (nano::send_block & block_a)
 							result = info->balance.number () >= block_a.hashables.balance.number () ? nano::block_status::progress : nano::block_status::negative_spend; // Is this trying to spend a negative amount (Malicious)
 							if (result == nano::block_status::progress)
 							{
-								auto amount (info->balance.number () - block_a.hashables.balance.number ());
+								auto amount = info->balance.number () - block_a.hashables.balance.number ();
 								ledger.rep_weights.sub (transaction, info->representative, amount);
 								auto const topo = topology_height (previous);
 								block_a.sideband_set (nano::block_sideband{
@@ -107,12 +107,12 @@ void nano::ledger_processor::send_block (nano::send_block & block_a)
 
 void nano::ledger_processor::receive_block (nano::receive_block & block_a)
 {
-	auto hash (block_a.hash ());
+	auto hash = block_a.hash ();
 	auto existing = ledger.any.block_exists_or_pruned (transaction, hash);
 	result = existing ? nano::block_status::old : nano::block_status::progress; // Have we seen this block already?  (Harmless)
 	if (result == nano::block_status::progress)
 	{
-		auto previous (ledger.store.block.get (transaction, block_a.hashables.previous));
+		auto previous = ledger.store.block.get (transaction, block_a.hashables.previous);
 		result = previous != nullptr ? nano::block_status::progress : nano::block_status::gap_previous;
 		if (result == nano::block_status::progress)
 		{
@@ -147,7 +147,7 @@ void nano::ledger_processor::receive_block (nano::receive_block & block_a)
 										result = ledger.work.difficulty (block_a) >= ledger.work.threshold (block_a.work_version (), block_details) ? nano::block_status::progress : nano::block_status::insufficient_work; // Does this block have sufficient work? (Malformed)
 										if (result == nano::block_status::progress)
 										{
-											auto new_balance (info->balance.number () + pending.value ().amount.number ());
+											auto new_balance = info->balance.number () + pending.value ().amount.number ();
 											ledger.del_pending (transaction, key, pending.value ());
 											std::shared_ptr<nano::block> source;
 											if (ledger.flags.topo_index)
@@ -187,7 +187,7 @@ void nano::ledger_processor::receive_block (nano::receive_block & block_a)
 
 void nano::ledger_processor::open_block (nano::open_block & block_a)
 {
-	auto hash (block_a.hash ());
+	auto hash = block_a.hash ();
 	auto existing = ledger.any.block_exists_or_pruned (transaction, hash);
 	result = existing ? nano::block_status::old : nano::block_status::progress; // Have we seen this block already? (Harmless)
 	if (result == nano::block_status::progress)
@@ -199,8 +199,7 @@ void nano::ledger_processor::open_block (nano::open_block & block_a)
 			result = ledger.any.block_exists_or_pruned (transaction, block_a.hashables.source) ? nano::block_status::progress : nano::block_status::gap_source; // Have we seen the source block? (Harmless)
 			if (result == nano::block_status::progress)
 			{
-				nano::account_info info;
-				result = ledger.store.account.get (transaction, block_a.hashables.account, info) ? nano::block_status::progress : nano::block_status::fork; // Has this account already been opened? (Malicious)
+				result = ledger.store.account.get (transaction, block_a.hashables.account) ? nano::block_status::fork : nano::block_status::progress; // Has this account already been opened? (Malicious)
 				if (result == nano::block_status::progress)
 				{
 					nano::pending_key key (block_a.hashables.account, block_a.hashables.source);
@@ -240,7 +239,7 @@ void nano::ledger_processor::open_block (nano::open_block & block_a)
 										ledger.store.topology.put (transaction, { topo, hash });
 									}
 									nano::account_info new_info (hash, block_a.representative_field ().value (), hash, pending.value ().amount.number (), nano::seconds_since_epoch (), 1, nano::epoch::epoch_0);
-									ledger.update_account (transaction, block_a.hashables.account, info, new_info);
+									ledger.update_account (transaction, block_a.hashables.account, nano::account_info{}, new_info);
 									ledger.rep_weights.add (transaction, block_a.representative_field ().value (), pending.value ().amount);
 									ledger.stats.inc (nano::stat::type::ledger, nano::stat::detail::open);
 								}
@@ -255,12 +254,12 @@ void nano::ledger_processor::open_block (nano::open_block & block_a)
 
 void nano::ledger_processor::change_block (nano::change_block & block_a)
 {
-	auto hash (block_a.hash ());
+	auto hash = block_a.hash ();
 	auto existing = ledger.any.block_exists_or_pruned (transaction, hash);
 	result = existing ? nano::block_status::old : nano::block_status::progress; // Have we seen this block before? (Harmless)
 	if (result == nano::block_status::progress)
 	{
-		auto previous (ledger.store.block.get (transaction, block_a.hashables.previous));
+		auto previous = ledger.store.block.get (transaction, block_a.hashables.previous);
 		result = previous != nullptr ? nano::block_status::progress : nano::block_status::gap_previous; // Have we seen the previous block already? (Harmless)
 		if (result == nano::block_status::progress)
 		{
@@ -334,7 +333,7 @@ void nano::ledger_processor::state_block (nano::state_block & block_a)
 
 void nano::ledger_processor::state_block_impl (nano::state_block & block_a)
 {
-	auto hash (block_a.hash ());
+	auto hash = block_a.hash ();
 	auto existing = ledger.any.block_exists_or_pruned (transaction, hash);
 	result = existing ? nano::block_status::old : nano::block_status::progress; // Have we seen this block before? (Unambiguous)
 	if (result == nano::block_status::progress)
@@ -346,17 +345,17 @@ void nano::ledger_processor::state_block_impl (nano::state_block & block_a)
 			result = block_a.hashables.account.is_zero () ? nano::block_status::opened_burn_account : nano::block_status::progress; // Is this for the burn account? (Unambiguous)
 			if (result == nano::block_status::progress)
 			{
-				nano::epoch epoch (nano::epoch::epoch_0);
-				nano::epoch source_epoch (nano::epoch::epoch_0);
-				nano::account_info info;
-				nano::amount previous_balance (0);
-				nano::amount amount (block_a.hashables.balance);
-				auto is_send (false);
-				auto is_receive (false);
-				auto follows_head (true);
+				nano::epoch epoch = nano::epoch::epoch_0;
+				nano::epoch source_epoch = nano::epoch::epoch_0;
+				nano::amount previous_balance = 0;
+				nano::amount amount = block_a.hashables.balance;
+				bool is_send = false;
+				bool is_receive = false;
+				bool follows_head = true;
 				std::optional<nano::pending_info> pending;
-				auto account_error (ledger.store.account.get (transaction, block_a.hashables.account, info));
-				if (!account_error)
+				auto const entry = ledger.store.account.get (transaction, block_a.hashables.account);
+				auto const info = entry.value_or (nano::account_info{}); // An account that is not open yet starts from an empty entry
+				if (entry)
 				{
 					// Account already exists, the block starts from the balance and epoch its predecessor left, or from an unopened account without one
 					follows_head = block_a.hashables.previous == info.head; // Is the previous block the account's head block? (Ambiguous)
@@ -523,7 +522,7 @@ void nano::ledger_processor::state_block_impl (nano::state_block & block_a)
 
 void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 {
-	auto hash (block_a.hash ());
+	auto hash = block_a.hash ();
 	auto existing = ledger.any.block_exists_or_pruned (transaction, hash);
 	result = existing ? nano::block_status::old : nano::block_status::progress; // Have we seen this block before? (Unambiguous)
 	if (result == nano::block_status::progress)
@@ -539,9 +538,9 @@ void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 				auto epoch = ledger.constants.epochs.epoch (block_a.hashables.link);
 				nano::block_details block_details (epoch, false, false, true);
 				bool const sufficient_work = ledger.work.difficulty (block_a) >= ledger.work.threshold (block_a.work_version (), block_details);
-				nano::account_info info;
-				auto account_error (ledger.store.account.get (transaction, block_a.hashables.account, info));
-				if (!account_error)
+				auto const entry = ledger.store.account.get (transaction, block_a.hashables.account);
+				auto const info = entry.value_or (nano::account_info{}); // An account that is not open yet starts from an empty entry
+				if (entry)
 				{
 					// Account already exists
 					result = block_a.hashables.previous.is_zero () ? nano::block_status::fork : nano::block_status::progress; // Has this account already been opened? (Ambiguous)
@@ -565,7 +564,7 @@ void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 				if (result == nano::block_status::progress)
 				{
 					// Must be an epoch for an unopened account or the epoch upgrade must be sequential
-					auto is_valid_epoch_upgrade = account_error ? static_cast<std::underlying_type_t<nano::epoch>> (epoch) > 0 : nano::epochs::is_sequential (info.epoch (), epoch);
+					auto is_valid_epoch_upgrade = entry ? nano::epochs::is_sequential (info.epoch (), epoch) : static_cast<std::underlying_type_t<nano::epoch>> (epoch) > 0;
 					result = is_valid_epoch_upgrade ? nano::block_status::progress : nano::block_status::block_position;
 					if (result == nano::block_status::progress)
 					{
@@ -626,7 +625,7 @@ void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 bool nano::ledger_processor::validate_epoch_block (nano::state_block const & block_a)
 {
 	debug_assert (ledger.is_epoch_link (block_a.hashables.link));
-	nano::amount prev_balance (0);
+	nano::amount prev_balance = 0;
 	if (!block_a.hashables.previous.is_zero ())
 	{
 		result = ledger.store.block.exists (transaction, block_a.hashables.previous) ? nano::block_status::progress : nano::block_status::gap_previous;

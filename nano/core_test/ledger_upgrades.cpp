@@ -188,8 +188,7 @@ TEST (ledger_upgrades, current_version_read_only)
 	ASSERT_EQ (store.meta.get_version (tx), nano::store::ledger_store::version_current);
 
 	// Verify we can read genesis account
-	nano::account_info info;
-	ASSERT_FALSE (store.account.get (tx, nano::dev::genesis_key.pub, info));
+	ASSERT_TRUE (store.account.get (tx, nano::dev::genesis_key.pub));
 }
 
 /*
@@ -1090,9 +1089,9 @@ TEST (ledger_upgrades, full_upgrade_v21_to_current)
 	ASSERT_EQ (store.meta.get_version (tx), nano::store::ledger_store::version_current);
 
 	// Verify account still exists
-	nano::account_info account_info;
-	ASSERT_FALSE (store.account.get (tx, account, account_info));
-	ASSERT_EQ (account_info.balance, 5000);
+	auto const account_info = store.account.get (tx, account);
+	ASSERT_TRUE (account_info);
+	ASSERT_EQ (account_info.value ().balance, 5000);
 
 	// Verify rep_weight was populated during v22->v23 upgrade
 	ASSERT_EQ (store.rep_weight.get (tx, rep), 5000);

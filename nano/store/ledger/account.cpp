@@ -16,30 +16,21 @@ void account_view::put (nano::store::write_transaction const & txn, nano::accoun
 	backend.release_assert_success (status);
 }
 
-bool account_view::get (nano::store::transaction const & txn, nano::account const & account, nano::account_info & info) const
+std::optional<nano::account_info> account_view::get (nano::store::transaction const & txn, nano::account const & account) const
 {
 	nano::store::db_val value;
 	auto status = backend.get (txn, nano::store::table::accounts, account, value);
 	release_assert (backend.success (status) || backend.not_found (status), backend.error_string (status));
-	bool result = true;
+	std::optional<nano::account_info> result;
 	if (backend.success (status))
 	{
 		// TODO: Use db_val serialization operators
 		nano::bufferstream stream{ reinterpret_cast<uint8_t const *> (value.data ()), value.size () };
-		result = info.deserialize (stream);
+		result = nano::account_info{};
+		auto error = result.value ().deserialize (stream);
+		release_assert (!error);
 	}
 	return result;
-}
-
-std::optional<nano::account_info> account_view::get (nano::store::transaction const & txn, nano::account const & account) const
-{
-	nano::account_info info;
-	bool error = get (txn, account, info);
-	if (error)
-	{
-		return std::nullopt;
-	}
-	return info;
 }
 
 void account_view::del (nano::store::write_transaction const & txn, nano::account const & account)

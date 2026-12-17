@@ -3686,10 +3686,10 @@ TEST (node, bootstrap_poison)
 	ASSERT_EQ (nullptr, node.block (open_fork->hash ()));
 
 	// Verify the account information on the bootstrap node is correct
-	nano::account_info account_info;
-	ASSERT_FALSE (node.store.account.get (node.store.tx_begin_read (), key1.pub, account_info));
-	ASSERT_EQ (account_info.head, open_correct->hash ());
-	ASSERT_EQ (account_info.representative, key1.pub); // Correct representative
+	auto const account_info = node.store.account.get (node.store.tx_begin_read (), key1.pub);
+	ASSERT_TRUE (account_info);
+	ASSERT_EQ (account_info.value ().head, open_correct->hash ());
+	ASSERT_EQ (account_info.value ().representative, key1.pub); // Correct representative
 }
 
 TEST (node, super_rebroadcaster)

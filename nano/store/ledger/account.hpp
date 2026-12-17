@@ -23,7 +23,6 @@ public:
 	explicit account_view (nano::store::backend &);
 
 	void put (nano::store::write_transaction const &, nano::account const &, nano::account_info const &);
-	bool get (nano::store::transaction const &, nano::account const &, nano::account_info &) const;
 	std::optional<nano::account_info> get (nano::store::transaction const &, nano::account const &) const;
 	void del (nano::store::write_transaction const &, nano::account const &);
 	bool exists (nano::store::transaction const &, nano::account const &) const;

@@ -3196,10 +3196,15 @@ void nano::json_handler::ledger ()
 			}
 			std::sort (ledger_l.begin (), ledger_l.end ());
 			std::reverse (ledger_l.begin (), ledger_l.end ());
-			nano::account_info info;
 			for (auto i (ledger_l.begin ()), n (ledger_l.end ()); i != n && accounts.size () < count; ++i)
 			{
-				node.store.account.get (transaction, i->second, info);
+				auto const entry = node.store.account.get (transaction, i->second);
+				if (!entry)
+				{
+					continue;
+				}
+
+				auto const & info = entry.value ();
 				if (receivable || info.balance.number () >= threshold.number ())
 				{
 					nano::account const & account (i->second);
