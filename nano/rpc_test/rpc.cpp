@@ -8875,3 +8875,190 @@ TEST (rpc, block_confirm_legacy_send)
 	ASSERT_FALSE (confirmation.is_state_send);
 	ASSERT_FALSE (confirmation.is_state_epoch);
 }
+
+/*
+ * A legacy send needs a destination other than the zero account, so a request that leaves the destination out is refused like one that names the zero account
+ */
+TEST (rpc, block_create_send_zero_destination)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// Everything a legacy send from the genesis account needs, except the destination
+	boost::property_tree::ptree request;
+	request.put ("action", "block_create");
+	request.put ("type", "send");
+	request.put ("json_block", true);
+	request.put ("key", nano::dev::genesis_key.prv.to_string ());
+	request.put ("previous", node->latest (nano::dev::genesis_key.pub).to_string ());
+	request.put ("balance", nano::dev::constants.genesis_amount.convert_to<std::string> ());
+	request.put ("amount", "1");
+	request.put ("work", "1");
+
+	// No destination
+	{
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_requirements_send).message (), response.get<std::string> ("error"));
+	}
+
+	// The zero account as the destination
+	{
+		request.put ("destination", nano::account{}.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_requirements_send).message (), response.get<std::string> ("error"));
+	}
+
+	// Any other destination builds the send
+	{
+		nano::keypair key;
+		request.put ("destination", key.pub.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (0, response.count ("error"));
+		auto block = nano::deserialize_block_json (response.get_child ("block"));
+		ASSERT_NE (nullptr, block);
+		ASSERT_EQ (key.pub, block->destination_field ().value ());
+	}
+}
+
+/*
+ * A legacy open needs a representative other than the zero account, so a request that leaves the representative out is refused like one that names the zero account
+ */
+TEST (rpc, block_create_open_zero_representative)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// Everything a legacy open needs, except the representative
+	nano::keypair key;
+	boost::property_tree::ptree request;
+	request.put ("action", "block_create");
+	request.put ("type", "open");
+	request.put ("json_block", true);
+	request.put ("key", key.prv.to_string ());
+	request.put ("source", nano::dev::genesis->hash ().to_string ());
+	request.put ("work", "1");
+
+	// No representative
+	{
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_requirements_open).message (), response.get<std::string> ("error"));
+	}
+
+	// The zero account as the representative
+	{
+		request.put ("representative", nano::account{}.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_requirements_open).message (), response.get<std::string> ("error"));
+	}
+
+	// Any other representative builds the open
+	{
+		request.put ("representative", nano::dev::genesis_key.pub.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (0, response.count ("error"));
+		auto block = nano::deserialize_block_json (response.get_child ("block"));
+		ASSERT_NE (nullptr, block);
+		ASSERT_EQ (nano::dev::genesis_key.pub, block->representative_field ().value ());
+	}
+}
+
+/*
+ * A legacy change needs a representative other than the zero account, so a request that leaves the representative out is refused like one that names the zero account
+ */
+TEST (rpc, block_create_change_zero_representative)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// Everything a legacy change of the genesis account needs, except the representative
+	boost::property_tree::ptree request;
+	request.put ("action", "block_create");
+	request.put ("type", "change");
+	request.put ("json_block", true);
+	request.put ("key", nano::dev::genesis_key.prv.to_string ());
+	request.put ("previous", node->latest (nano::dev::genesis_key.pub).to_string ());
+	request.put ("work", "1");
+
+	// No representative
+	{
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_requirements_change).message (), response.get<std::string> ("error"));
+	}
+
+	// The zero account as the representative
+	{
+		request.put ("representative", nano::account{}.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_requirements_change).message (), response.get<std::string> ("error"));
+	}
+
+	// Any other representative builds the change
+	{
+		nano::keypair key;
+		request.put ("representative", key.pub.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (0, response.count ("error"));
+		auto block = nano::deserialize_block_json (response.get_child ("block"));
+		ASSERT_NE (nullptr, block);
+		ASSERT_EQ (key.pub, block->representative_field ().value ());
+	}
+}
+
+/*
+ * A wallet is searched for a key only when the request names an account other than the zero account, so without one the key has to come with the request
+ */
+TEST (rpc, block_create_wallet_zero_account)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+
+	// A legacy change of the genesis account that names the wallet holding its key, but no account
+	nano::keypair key;
+	boost::property_tree::ptree request;
+	request.put ("action", "block_create");
+	request.put ("type", "change");
+	request.put ("json_block", true);
+	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+	request.put ("previous", node->latest (nano::dev::genesis_key.pub).to_string ());
+	request.put ("representative", key.pub.to_account ());
+	request.put ("work", "1");
+
+	// No account, so no key is found
+	{
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_key_required).message (), response.get<std::string> ("error"));
+	}
+
+	// A key in the request signs the block without the wallet
+	{
+		auto with_key = request;
+		with_key.put ("key", nano::dev::genesis_key.prv.to_string ());
+		auto response = wait_response (system, rpc_ctx, with_key);
+		ASSERT_EQ (0, response.count ("error"));
+		auto block = nano::deserialize_block_json (response.get_child ("block"));
+		ASSERT_NE (nullptr, block);
+		ASSERT_EQ (key.pub, block->representative_field ().value ());
+	}
+
+	// The zero account names no wallet entry either
+	{
+		request.put ("account", nano::account{}.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (std::error_code (nano::error_rpc::block_create_key_required).message (), response.get<std::string> ("error"));
+	}
+
+	// The account of a key the wallet holds is found there
+	{
+		request.put ("account", nano::dev::genesis_key.pub.to_account ());
+		auto response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ (0, response.count ("error"));
+		auto block = nano::deserialize_block_json (response.get_child ("block"));
+		ASSERT_NE (nullptr, block);
+		ASSERT_EQ (key.pub, block->representative_field ().value ());
+	}
+}
