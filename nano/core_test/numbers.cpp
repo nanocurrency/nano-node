@@ -1052,3 +1052,16 @@ TEST (numbers, compact_root_zero_root)
 	ASSERT_FALSE (fails (1));
 	ASSERT_TRUE (fails (0));
 }
+
+/*
+ * Account text is refused when it holds the character after '~', the last one the decoding table covers
+ */
+TEST (numbers, account_decode_past_tilde)
+{
+	// The burn account's text, with one character replaced
+	std::string text{ "nano_1111111111111111111111111111111111111111111111111111hifc8npp" };
+	text[10] = '\x7f';
+
+	nano::account account;
+	ASSERT_TRUE (account.decode_account (text));
+}
