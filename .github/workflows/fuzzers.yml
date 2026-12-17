@@ -42,8 +42,31 @@ jobs:
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
       - name: Build Fuzzers
+        id: build
         run: ci/build-fuzzers.sh
 
       - name: Build cache stats
         if: always()
         run: sccache --show-stats
+
+      - name: Run Fuzzers
+        # Sanitizer reports go to files of their own, which the Reports step prints whole; only here, so the build's own tools still report on stderr
+        env:
+          ASAN_OPTIONS: log_exe_name=1:log_path=sanitizer_report:suppressions=../asan_suppressions
+          UBSAN_OPTIONS: log_exe_name=1:log_path=sanitizer_report:print_stacktrace=1
+        run: timeout -sKILL 15m ../ci/run-fuzzers.sh
+        working-directory: build
+
+      - name: Reports
+        if: steps.build.outcome == 'success' && (success() || failure())
+        run: ../ci/show-sanitizer-reports.sh
+        working-directory: build
+
+      - name: Upload Reports
+        if: steps.build.outcome == 'success' && failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: fuzz-reports-${{ matrix.SANITIZER }}-${{ matrix.COMPILER }}
+          path: |
+            build/fuzz/reports
+            build/sanitizer_report*
