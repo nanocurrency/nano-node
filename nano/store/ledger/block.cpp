@@ -37,12 +37,11 @@ void block_view::raw_put (nano::store::write_transaction const & txn, std::vecto
 
 std::shared_ptr<nano::block> block_view::get (nano::store::transaction const & txn, nano::block_hash const & hash) const
 {
-	nano::store::db_val value;
-	block_raw_get (txn, hash, value);
+	auto const value = block_raw_get (txn, hash);
 	std::shared_ptr<nano::block> result;
-	if (value.size () != 0)
+	if (value)
 	{
-		nano::bufferstream stream{ reinterpret_cast<uint8_t const *> (value.data ()), value.size () };
+		nano::bufferstream stream{ reinterpret_cast<uint8_t const *> (value.value ().data ()), value.value ().size () };
 		nano::block_type type;
 		bool error = try_read (stream, type);
 		release_assert (!error);
@@ -96,10 +95,17 @@ void block_view::for_each_par (std::function<void (nano::store::read_transaction
 	});
 }
 
-void block_view::block_raw_get (nano::store::transaction const & txn, nano::block_hash const & hash, nano::store::db_val & value) const
+std::optional<nano::store::db_val> block_view::block_raw_get (nano::store::transaction const & txn, nano::block_hash const & hash) const
 {
+	nano::store::db_val value;
 	auto status = backend.get (txn, nano::store::table::blocks, hash, value);
 	release_assert (backend.success (status) || backend.not_found (status), backend.error_string (status));
+	std::optional<nano::store::db_val> result;
+	if (backend.success (status))
+	{
+		result = value;
+	}
+	return result;
 }
 
 }

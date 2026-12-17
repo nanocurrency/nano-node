@@ -267,10 +267,9 @@ TEST (migrations, lmdb_to_rocksdb)
 	// Verify confirmation_height data
 	for (auto const & [acc, expected_info] : expected.confirmation_heights)
 	{
-		nano::confirmation_height_info info;
-		auto found = !rocksdb_store.confirmation_height.get (txn, acc, info);
-		ASSERT_TRUE (found) << "Confirmation height missing for: " << acc.to_string ();
-		ASSERT_EQ (expected_info, info);
+		auto const info = rocksdb_store.confirmation_height.get (txn, acc);
+		ASSERT_TRUE (info) << "Confirmation height missing for: " << acc.to_string ();
+		ASSERT_EQ (expected_info, info.value ());
 	}
 
 	// Verify final_votes data

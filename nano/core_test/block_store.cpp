@@ -384,10 +384,10 @@ TEST (block_store, genesis)
 	ASSERT_LE (info.modified, nano::seconds_since_epoch ());
 	ASSERT_EQ (info.block_count, 1);
 	// Genesis block should be confirmed by default
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (store->confirmation_height.get (transaction, nano::dev::genesis_key.pub, confirmation_height_info));
-	ASSERT_EQ (confirmation_height_info.height, 1);
-	ASSERT_EQ (confirmation_height_info.frontier, nano::dev::genesis->hash ());
+	auto const confirmation_height_info = store->confirmation_height.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (confirmation_height_info);
+	ASSERT_EQ (confirmation_height_info.value ().height, 1);
+	ASSERT_EQ (confirmation_height_info.value ().frontier, nano::dev::genesis->hash ());
 	auto dev_pub_text (nano::dev::genesis_key.pub.to_string ());
 	auto dev_pub_account (nano::dev::genesis_key.pub.to_account ());
 	auto dev_prv_text (nano::dev::genesis_key.prv.to_string ());
@@ -490,10 +490,10 @@ TEST (block_store, one_account)
 	ASSERT_EQ (42, info.balance.number ());
 	ASSERT_EQ (100, info.modified);
 	ASSERT_EQ (200, info.block_count);
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (store->confirmation_height.get (transaction, account, confirmation_height_info));
-	ASSERT_EQ (20, confirmation_height_info.height);
-	ASSERT_EQ (nano::block_hash (15), confirmation_height_info.frontier);
+	auto const confirmation_height_info = store->confirmation_height.get (transaction, account);
+	ASSERT_TRUE (confirmation_height_info);
+	ASSERT_EQ (20, confirmation_height_info.value ().height);
+	ASSERT_EQ (nano::block_hash (15), confirmation_height_info.value ().frontier);
 	++begin;
 	ASSERT_EQ (end, begin);
 }
@@ -557,10 +557,10 @@ TEST (block_store, two_account)
 	ASSERT_EQ (42, info1.balance.number ());
 	ASSERT_EQ (100, info1.modified);
 	ASSERT_EQ (300, info1.block_count);
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (store->confirmation_height.get (transaction, account1, confirmation_height_info));
-	ASSERT_EQ (20, confirmation_height_info.height);
-	ASSERT_EQ (nano::block_hash (10), confirmation_height_info.frontier);
+	auto const confirmation_height_info1 = store->confirmation_height.get (transaction, account1);
+	ASSERT_TRUE (confirmation_height_info1);
+	ASSERT_EQ (20, confirmation_height_info1.value ().height);
+	ASSERT_EQ (nano::block_hash (10), confirmation_height_info1.value ().frontier);
 	++begin;
 	ASSERT_NE (end, begin);
 	ASSERT_EQ (account2, nano::account (begin->first));
@@ -569,9 +569,10 @@ TEST (block_store, two_account)
 	ASSERT_EQ (84, info2.balance.number ());
 	ASSERT_EQ (200, info2.modified);
 	ASSERT_EQ (400, info2.block_count);
-	ASSERT_FALSE (store->confirmation_height.get (transaction, account2, confirmation_height_info));
-	ASSERT_EQ (30, confirmation_height_info.height);
-	ASSERT_EQ (nano::block_hash (20), confirmation_height_info.frontier);
+	auto const confirmation_height_info2 = store->confirmation_height.get (transaction, account2);
+	ASSERT_TRUE (confirmation_height_info2);
+	ASSERT_EQ (30, confirmation_height_info2.value ().height);
+	ASSERT_EQ (nano::block_hash (20), confirmation_height_info2.value ().frontier);
 	++begin;
 	ASSERT_EQ (end, begin);
 }
@@ -1239,16 +1240,18 @@ TEST (block_store, confirmation_height)
 		store->confirmation_height.put (transaction, account2, { std::numeric_limits<uint64_t>::max (), cemented_frontier2 });
 		store->confirmation_height.put (transaction, account3, { 10, cemented_frontier3 });
 
-		nano::confirmation_height_info confirmation_height_info;
-		ASSERT_FALSE (store->confirmation_height.get (transaction, account1, confirmation_height_info));
-		ASSERT_EQ (confirmation_height_info.height, 500);
-		ASSERT_EQ (confirmation_height_info.frontier, cemented_frontier1);
-		ASSERT_FALSE (store->confirmation_height.get (transaction, account2, confirmation_height_info));
-		ASSERT_EQ (confirmation_height_info.height, std::numeric_limits<uint64_t>::max ());
-		ASSERT_EQ (confirmation_height_info.frontier, cemented_frontier2);
-		ASSERT_FALSE (store->confirmation_height.get (transaction, account3, confirmation_height_info));
-		ASSERT_EQ (confirmation_height_info.height, 10);
-		ASSERT_EQ (confirmation_height_info.frontier, cemented_frontier3);
+		auto const confirmation_height_info1 = store->confirmation_height.get (transaction, account1);
+		ASSERT_TRUE (confirmation_height_info1);
+		ASSERT_EQ (confirmation_height_info1.value ().height, 500);
+		ASSERT_EQ (confirmation_height_info1.value ().frontier, cemented_frontier1);
+		auto const confirmation_height_info2 = store->confirmation_height.get (transaction, account2);
+		ASSERT_TRUE (confirmation_height_info2);
+		ASSERT_EQ (confirmation_height_info2.value ().height, std::numeric_limits<uint64_t>::max ());
+		ASSERT_EQ (confirmation_height_info2.value ().frontier, cemented_frontier2);
+		auto const confirmation_height_info3 = store->confirmation_height.get (transaction, account3);
+		ASSERT_TRUE (confirmation_height_info3);
+		ASSERT_EQ (confirmation_height_info3.value ().height, 10);
+		ASSERT_EQ (confirmation_height_info3.value ().frontier, cemented_frontier3);
 	}
 
 	// Check clearing of confirmation heights
@@ -1256,10 +1259,9 @@ TEST (block_store, confirmation_height)
 
 	auto transaction (store->tx_begin_read ());
 	ASSERT_TRUE (store->confirmation_height.empty (transaction));
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_TRUE (store->confirmation_height.get (transaction, account1, confirmation_height_info));
-	ASSERT_TRUE (store->confirmation_height.get (transaction, account2, confirmation_height_info));
-	ASSERT_TRUE (store->confirmation_height.get (transaction, account3, confirmation_height_info));
+	ASSERT_FALSE (store->confirmation_height.get (transaction, account1));
+	ASSERT_FALSE (store->confirmation_height.get (transaction, account2));
+	ASSERT_FALSE (store->confirmation_height.get (transaction, account3));
 }
 
 // Test various final vote values as well as clearing them

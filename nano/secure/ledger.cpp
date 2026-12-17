@@ -671,8 +671,7 @@ bool nano::ledger::rollback (secure::write_transaction const & transaction_a, na
 	auto error (false);
 	while (!error && any.block_exists (transaction_a, block_a))
 	{
-		nano::confirmation_height_info confirmation_height_info;
-		store.confirmation_height.get (transaction_a, account_l, confirmation_height_info);
+		auto const confirmation_height_info = store.confirmation_height.get (transaction_a, account_l).value_or (nano::confirmation_height_info{});
 		if (block_account_height > confirmation_height_info.height)
 		{
 			auto info = any.account_get (transaction_a, account_l);
@@ -820,12 +819,12 @@ std::shared_ptr<nano::block> nano::ledger::find_receive_block_by_send_hash (secu
 	}
 
 	// get the cemented frontier
-	nano::confirmation_height_info info;
-	if (store.confirmation_height.get (transaction, destination, info))
+	auto const info = store.confirmation_height.get (transaction, destination);
+	if (!info)
 	{
 		return nullptr;
 	}
-	auto possible_receive_block = any.block_get (transaction, info.frontier);
+	auto possible_receive_block = any.block_get (transaction, info.value ().frontier);
 
 	// walk down the chain until the source field of a receive block matches the send block hash
 	while (possible_receive_block != nullptr)

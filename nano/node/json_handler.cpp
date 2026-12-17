@@ -648,8 +648,7 @@ void nano::json_handler::account_info ()
 		bool const include_confirmed = request.get<bool> ("include_confirmed", false);
 		auto transaction = node.ledger.tx_begin_read ();
 		auto info (account_info_impl (transaction, account));
-		nano::confirmation_height_info confirmation_height_info;
-		node.store.confirmation_height.get (transaction, account, confirmation_height_info);
+		auto const confirmation_height_info = node.store.confirmation_height.get (transaction, account).value_or (nano::confirmation_height_info{});
 		if (!ec)
 		{
 			response_l.put ("frontier", info.head.to_string ());
@@ -4736,10 +4735,9 @@ void nano::json_handler::wallet_info ()
 				balance += account_info->balance.number ();
 			}
 
-			nano::confirmation_height_info confirmation_info{};
-			if (!node.store.confirmation_height.get (block_transaction, account, confirmation_info))
+			if (auto const confirmation_info = node.store.confirmation_height.get (block_transaction, account))
 			{
-				cemented_block_count += confirmation_info.height;
+				cemented_block_count += confirmation_info.value ().height;
 			}
 
 			receivable += node.ledger.account_receivable (block_transaction, account);

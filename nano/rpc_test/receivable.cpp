@@ -249,10 +249,10 @@ TEST (rpc, receivable_offset_and_sorting)
 	ASSERT_TIMELY_EQ (5s, node->ledger.account_receivable (node->ledger.tx_begin_read (), key1.pub, true), 1600);
 
 	// check confirmation height is as expected, there is no perfect clarity yet when confirmation height updates after a block get confirmed
-	nano::confirmation_height_info confirmation_height_info;
-	ASSERT_FALSE (node->store.confirmation_height.get (node->store.tx_begin_read (), nano::dev::genesis_key.pub, confirmation_height_info));
-	ASSERT_EQ (confirmation_height_info.height, 7);
-	ASSERT_EQ (confirmation_height_info.frontier, block6->hash ());
+	auto const confirmation_height_info = node->store.confirmation_height.get (node->store.tx_begin_read (), nano::dev::genesis_key.pub);
+	ASSERT_TRUE (confirmation_height_info);
+	ASSERT_EQ (confirmation_height_info.value ().height, 7);
+	ASSERT_EQ (confirmation_height_info.value ().frontier, block6->hash ());
 
 	// returns true if hash is found in node
 	// if match_first is set then the function looks for key (first item)

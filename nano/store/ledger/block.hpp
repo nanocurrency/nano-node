@@ -40,7 +40,7 @@ public:
 	}
 
 private:
-	void block_raw_get (nano::store::transaction const &, nano::block_hash const &, nano::store::db_val & value) const;
+	std::optional<nano::store::db_val> block_raw_get (nano::store::transaction const &, nano::block_hash const &) const;
 
 private:
 	nano::store::backend & backend;

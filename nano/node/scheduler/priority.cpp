@@ -118,8 +118,7 @@ bool nano::scheduler::priority::activate (secure::transaction const & transactio
 	debug_assert (!account.is_zero ());
 	if (auto info = ledger.any.account_get (transaction, account))
 	{
-		nano::confirmation_height_info conf_info;
-		ledger.store.confirmation_height.get (transaction, account, conf_info);
+		auto const conf_info = ledger.store.confirmation_height.get (transaction, account).value_or (nano::confirmation_height_info{});
 		if (conf_info.height < info->block_count)
 		{
 			return activate (transaction, account, *info, conf_info);
