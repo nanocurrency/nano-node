@@ -191,7 +191,8 @@ TEST (local_block_broadcaster, paces_floods_by_rate_limit)
 {
 	nano::test::system system;
 	auto config = system.default_config ();
-	config.local_block_broadcaster->broadcast_rate_limit = 1; // Three at once, after that one per second
+	config.local_block_broadcaster->broadcast_rate_limit = 1;
+	config.local_block_broadcaster->broadcast_rate_burst_ratio = 3; // Three at once, after that one per second
 	auto & node = *system.add_node (config, quiet_flags ());
 
 	auto sends = genesis_sends (system, nano::dev::genesis->hash (), nano::dev::constants.genesis_amount, nano::account{ 1 }, 5);
@@ -274,6 +275,7 @@ TEST (local_block_broadcaster, new_block_ahead_of_rebroadcasts)
 	auto config1 = system.default_config ();
 	config1.bootstrap->enable = false;
 	config1.local_block_broadcaster->broadcast_rate_limit = 2;
+	config1.local_block_broadcaster->broadcast_rate_burst_ratio = 3;
 	auto & node1 = *system.add_node (config1, flags);
 
 	// Node2 only receives
