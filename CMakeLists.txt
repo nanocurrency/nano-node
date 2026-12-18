@@ -916,6 +916,11 @@ if(NANO_GUI OR RAIBLOCKS_GUI)
         "qt5-default | qtbase5-dev, qtchooser, qt5-qmake, qtbase5-dev-tools")
     set(CPACK_DEBIAN_PACKAGE_MAINTAINER "russel@nano.org")
     install(TARGETS nano_wallet RUNTIME DESTINATION ./bin)
+    install(FILES nano_wallet.desktop DESTINATION ./share/applications)
+    install(
+      FILES icon.png
+      DESTINATION ./share/icons/hicolor/512x512/apps
+      RENAME nano.png)
     set(DEBIAN_POSTINST postinst.in)
     set(DEBIAN_POSTRM postrm.in)
 
