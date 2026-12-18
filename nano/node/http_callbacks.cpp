@@ -4,6 +4,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
+#include <nano/lib/tomlconfig.hpp>
 #include <nano/node/http_callbacks.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/node_observers.hpp>
@@ -14,9 +15,9 @@
 
 #include <boost/property_tree/json_parser.hpp>
 
-nano::http_callbacks::http_callbacks (nano::node & node_a) :
+nano::http_callbacks::http_callbacks (nano::http_callbacks_config const & config_a, nano::node & node_a) :
+	config{ config_a },
 	node{ node_a },
-	config{ node_a.config },
 	observers{ node_a.observers },
 	ledger{ node_a.ledger },
 	logger{ node_a.logger },
@@ -24,9 +25,9 @@ nano::http_callbacks::http_callbacks (nano::node & node_a) :
 	workers{ 1, nano::thread_role::name::http_callbacks }
 {
 	// Only set up callbacks if a callback address is configured
-	if (!config.callback_address.empty ())
+	if (!config.address.empty ())
 	{
-		logger.info (nano::log::type::http_callbacks, "Callbacks enabled on {}:{}", config.callback_address, config.callback_port);
+		logger.info (nano::log::type::http_callbacks, "Callbacks enabled on {}:{}", config.address, config.port);
 		setup_callbacks ();
 	}
 }
@@ -105,9 +106,9 @@ void nano::http_callbacks::setup_callbacks ()
 
 				// Prepare callback request parameters
 				auto body = std::make_shared<std::string> (ostream.str ());
-				auto address = config.callback_address;
-				auto port = config.callback_port;
-				auto target = std::make_shared<std::string> (config.callback_target);
+				auto address = config.address;
+				auto port = config.port;
+				auto target = std::make_shared<std::string> (config.target);
 				auto resolver = std::make_shared<boost::asio::ip::tcp::resolver> (node.io_ctx);
 
 				// Resolve the callback address
@@ -229,4 +230,26 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 			}
 		});
 	}
+}
+
+/*
+ * http_callbacks_config
+ */
+
+nano::error nano::http_callbacks_config::serialize (nano::tomlconfig & toml) const
+{
+	toml.put ("address", address, "Callback address.\ntype:string,ip");
+	toml.put ("port", port, "Callback port number.\ntype:uint16");
+	toml.put ("target", target, "Callback target path.\ntype:string,uri");
+
+	return toml.get_error ();
+}
+
+nano::error nano::http_callbacks_config::deserialize (nano::tomlconfig & toml)
+{
+	toml.get ("address", address);
+	toml.get ("port", port);
+	toml.get ("target", target);
+
+	return toml.get_error ();
 }

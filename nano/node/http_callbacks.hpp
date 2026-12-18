@@ -4,12 +4,26 @@
 #include <nano/lib/thread_pool.hpp>
 #include <nano/node/fwd.hpp>
 
+#include <string>
+
 namespace nano
 {
+class http_callbacks_config final
+{
+public:
+	nano::error deserialize (nano::tomlconfig &);
+	nano::error serialize (nano::tomlconfig &) const;
+
+public:
+	std::string address; // Host that receives an HTTP POST for each confirmed block, empty disables the callbacks
+	uint16_t port{ 0 }; // Port of the callback host
+	std::string target; // Path the callbacks are posted to
+};
+
 class http_callbacks
 {
 public:
-	explicit http_callbacks (nano::node &);
+	http_callbacks (nano::http_callbacks_config const &, nano::node &);
 
 	void start ();
 	void stop ();
@@ -17,7 +31,7 @@ public:
 	nano::container_info container_info () const;
 
 private: // Dependencies
-	nano::node_config const & config;
+	nano::http_callbacks_config const & config;
 	nano::node & node;
 	nano::node_observers & observers;
 	nano::ledger & ledger;

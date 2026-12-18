@@ -63,9 +63,6 @@ public:
 	bool enable_voting{ false };
 	unsigned bootstrap_serving_threads{ 1 };
 	uint32_t bootstrap_frontier_request_count{ 1024 * 1024 };
-	std::string callback_address;
-	uint16_t callback_port{ 0 };
-	std::string callback_target;
 	bool allow_local_peers{ !(network_params.network.is_live_network () || network_params.network.is_test_network ()) };
 	std::string external_address;
 	uint16_t external_port{ 0 };
@@ -128,6 +125,7 @@ public: // Subsystem configs
 	nano::indirect<nano::block_rebroadcaster_config> block_rebroadcaster;
 	nano::indirect<nano::fork_cache_config> fork_cache;
 	nano::indirect<nano::wallet::wallets_config> wallets;
+	nano::indirect<nano::http_callbacks_config> http_callbacks;
 
 public:
 	/** Entry is ignored if it cannot be parsed as a valid address:port */

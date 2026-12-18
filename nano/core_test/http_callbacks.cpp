@@ -6,6 +6,7 @@
 #include <nano/node/active_elections.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/fork_cache.hpp>
+#include <nano/node/http_callbacks.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/transport/inproc.hpp>
 #include <nano/node/vote_processor.hpp>
@@ -38,9 +39,9 @@ TEST (http_callbacks, confirmation_fork_cache_change)
 	boost::asio::ip::tcp::acceptor acceptor{ io_ctx, boost::asio::ip::tcp::endpoint{ boost::asio::ip::address_v6::loopback (), 0 } };
 
 	nano::node_config config = system.default_config ();
-	config.callback_address = "::1";
-	config.callback_port = acceptor.local_endpoint ().port ();
-	config.callback_target = "/";
+	config.http_callbacks->address = "::1";
+	config.http_callbacks->port = acceptor.local_endpoint ().port ();
+	config.http_callbacks->target = "/";
 	auto & node = *system.add_node (config);
 
 	// Answers the first callback with OK and returns its body, or nothing if none arrives in time
