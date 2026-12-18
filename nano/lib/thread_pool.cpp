@@ -29,10 +29,9 @@ void nano::thread_pool::start ()
 void nano::thread_pool::stop ()
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
-	if (!stopped && thread_pool_impl)
+	auto const was_stopped = stopped.exchange (true);
+	if (!was_stopped && thread_pool_impl)
 	{
-		stopped = true;
-
 		// TODO: Is this still needed?
 #if defined(BOOST_ASIO_HAS_IOCP)
 		// A hack needed for Windows to prevent deadlock during destruction, described here: https://github.com/chriskohlhoff/asio/issues/431
@@ -65,12 +64,37 @@ uint64_t nano::thread_pool::delayed_tasks () const
 	return num_delayed;
 }
 
+uint64_t nano::thread_pool::dropped_tasks () const
+{
+	return num_dropped;
+}
+
 nano::container_info nano::thread_pool::container_info () const
 {
 	nano::container_info info;
 	info.put ("tasks", num_tasks);
 	info.put ("delayed", num_delayed);
+	info.put ("dropped", num_dropped);
 	return info;
+}
+
+bool nano::thread_pool::running () const
+{
+	debug_assert (!mutex.try_lock ());
+
+	// A stopped pool takes no more tasks
+	if (stopped)
+	{
+		return false;
+	}
+
+	// A pool that has not started has no threads to run tasks on
+	if (!thread_pool_impl)
+	{
+		return false;
+	}
+
+	return true;
 }
 
 void nano::thread_pool::set_thread_names ()
