@@ -26,17 +26,18 @@ std::shared_ptr<std::vector<uint8_t>> message::to_bytes () const
 {
 	auto const message_size = message_header::size + payload_size ();
 	auto bytes = std::make_shared<std::vector<uint8_t>> ();
-	// The exact message size is known up front, so the vector is allocated once even when the stream flushes a large message into it in several 4 KB chunks
-	bytes->reserve (message_size);
 	{
-		nano::vectorstream stream (*bytes);
+		nano::stream_writer stream;
+		// The exact message size is known up front, so the bytes are allocated once even when the stream appends a large message in several 4 KB chunks
+		stream.reserve (message_size);
 		serialize (stream);
+		*bytes = stream.release ();
 	}
 	debug_assert (bytes->size () == message_size); // The receiver reads as many bytes as the header declares
 	return bytes;
 }
 
-void message::serialize_header (nano::stream & stream, std::size_t payload_length) const
+void message::serialize_header (nano::stream_writer & stream, std::size_t payload_length) const
 {
 	debug_assert (payload_length <= std::numeric_limits<uint16_t>::max ()); // Max uint16 for storing size
 	auto header_with_length = header;

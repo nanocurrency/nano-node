@@ -64,8 +64,9 @@ std::vector<uint8_t> serialize_header (nano::messages::message_header const & he
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		header.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -715,13 +716,14 @@ TEST (tcp_server, same_payload_passes_duplicate_filter)
 	auto const receive = make_detached_receive (system);
 	std::vector<uint8_t> block_bytes;
 	{
-		nano::vectorstream stream{ block_bytes };
+		nano::stream_writer stream;
 		receive->serialize (stream);
+		block_bytes = stream.release ();
 	}
 
 	// The same bytes read as a vote with one hash
 	bool error = false;
-	nano::bufferstream stream{ block_bytes.data (), block_bytes.size () };
+	nano::stream_reader stream{ block_bytes };
 	auto const vote = std::make_shared<nano::vote> (error, stream, /* count */ 1, nano::vote_version::v1);
 	ASSERT_FALSE (error);
 	ASSERT_EQ (1, vote->hashes.size ());

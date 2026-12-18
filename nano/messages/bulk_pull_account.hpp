@@ -18,9 +18,9 @@ class bulk_pull_account final : public message
 {
 public:
 	explicit bulk_pull_account (nano::network_constants const & constants);
-	bulk_pull_account (bool &, nano::stream &, message_header const &);
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	bulk_pull_account (bool &, nano::stream_reader &, message_header const &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 	nano::account account;
 	nano::amount minimum_amount;

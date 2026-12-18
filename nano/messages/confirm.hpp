@@ -37,12 +37,12 @@ public:
 	static uint8_t constexpr include_non_final_flag = 3; // 0x0008
 
 public:
-	confirm_req (bool & error, nano::stream &, message_header const &);
+	confirm_req (bool & error, nano::stream_reader &, message_header const &);
 	confirm_req (nano::network_constants const & constants, std::vector<std::pair<nano::block_hash, nano::root>> const &, nano::vote_finality = nano::vote_finality::final);
 	confirm_req (nano::network_constants const & constants, nano::block_hash const &, nano::root const &);
 
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 	bool operator== (confirm_req const &) const;
 	std::string roots_string () const;
@@ -81,10 +81,10 @@ public: // Logging
 class confirm_ack final : public message
 {
 public:
-	confirm_ack (bool & error, nano::stream &, message_header const &, nano::filter_digest const & digest = 0, nano::vote_uniquer * = nullptr);
+	confirm_ack (bool & error, nano::stream_reader &, message_header const &, nano::filter_digest const & digest = 0, nano::vote_uniquer * = nullptr);
 	confirm_ack (nano::network_constants const & constants, std::shared_ptr<nano::vote> const &, bool rebroadcasted = false);
 
-	void serialize (nano::stream &) const override;
+	void serialize (nano::stream_writer &) const override;
 	void visit (message_visitor &) const override;
 	bool operator== (confirm_ack const &) const;
 

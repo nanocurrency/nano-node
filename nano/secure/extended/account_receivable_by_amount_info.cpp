@@ -7,19 +7,19 @@ nano::account_receivable_by_amount_info::account_receivable_by_amount_info (nano
 {
 }
 
-void nano::account_receivable_by_amount_info::serialize (nano::stream & stream_a) const
+void nano::account_receivable_by_amount_info::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream_a, source.bytes);
-	nano::write (stream_a, epoch);
+	stream.write (source.bytes);
+	stream.write (epoch);
 }
 
-bool nano::account_receivable_by_amount_info::deserialize (nano::stream & stream_a)
+bool nano::account_receivable_by_amount_info::deserialize (nano::stream_reader & stream)
 {
 	auto error{ false };
 	try
 	{
-		nano::read (stream_a, source.bytes);
-		nano::read (stream_a, epoch);
+		stream.read (source.bytes);
+		stream.read (epoch);
 	}
 	catch (std::runtime_error const &)
 	{

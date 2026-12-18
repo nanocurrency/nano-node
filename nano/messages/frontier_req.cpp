@@ -11,7 +11,7 @@ frontier_req::frontier_req (nano::network_constants const & constants) :
 {
 }
 
-frontier_req::frontier_req (bool & error_a, nano::stream & stream_a, message_header const & header_a) :
+frontier_req::frontier_req (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
 	if (!error_a)
@@ -20,23 +20,23 @@ frontier_req::frontier_req (bool & error_a, nano::stream & stream_a, message_hea
 	}
 }
 
-void frontier_req::serialize (nano::stream & stream_a) const
+void frontier_req::serialize (nano::stream_writer & stream) const
 {
-	header.serialize (stream_a);
-	write (stream_a, start.bytes);
-	write (stream_a, age);
-	write (stream_a, count);
+	header.serialize (stream);
+	stream.write (start.bytes);
+	stream.write (age, std::endian::little);
+	stream.write (count, std::endian::little);
 }
 
-bool frontier_req::deserialize (nano::stream & stream_a)
+bool frontier_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::frontier_req);
 	auto error (false);
 	try
 	{
-		nano::read (stream_a, start.bytes);
-		nano::read (stream_a, age);
-		nano::read (stream_a, count);
+		stream.read (start.bytes);
+		stream.read (age, std::endian::little);
+		stream.read (count, std::endian::little);
 	}
 	catch (std::runtime_error const &)
 	{

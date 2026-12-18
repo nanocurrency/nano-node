@@ -148,6 +148,7 @@ add_library(
   stats_enums.cpp
   stats_sinks.hpp
   stream.hpp
+  stream.cpp
   thread_pool.hpp
   thread_pool.cpp
   thread_roles.hpp

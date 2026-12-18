@@ -633,9 +633,10 @@ public:
 
 		std::vector<uint8_t> data;
 		{
-			nano::vectorstream stream{ data };
+			nano::stream_writer stream;
 			nano::serialize_block (stream, block);
 			sideband_v25.serialize (stream, block.type ());
+			data = stream.release ();
 		}
 
 		nano::store::db_val value{ data.size (), data.data () };
@@ -756,9 +757,10 @@ public:
 
 		std::vector<uint8_t> data;
 		{
-			nano::vectorstream stream{ data };
+			nano::stream_writer stream;
 			nano::serialize_block (stream, block);
 			sideband_v25.serialize (stream, block.type ());
+			data = stream.release ();
 		}
 
 		nano::store::db_val value{ data.size (), data.data () };
@@ -780,9 +782,10 @@ public:
 
 		std::vector<uint8_t> data;
 		{
-			nano::vectorstream stream{ data };
+			nano::stream_writer stream;
 			nano::serialize_block (stream, block);
 			block.sideband ().serialize (stream, block.type ());
+			data = stream.release ();
 		}
 
 		nano::store::db_val value{ data.size (), data.data () };

@@ -11,14 +11,14 @@ nano::pending_info::pending_info (nano::account const & source_a, nano::amount c
 {
 }
 
-bool nano::pending_info::deserialize (nano::stream & stream_a)
+bool nano::pending_info::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		nano::read (stream_a, source.bytes);
-		nano::read (stream_a, amount.bytes);
-		nano::read (stream_a, epoch);
+		stream.read (source.bytes);
+		stream.read (amount.bytes);
+		stream.read (epoch);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -39,13 +39,13 @@ nano::pending_key::pending_key (nano::account const & account_a, nano::block_has
 {
 }
 
-bool nano::pending_key::deserialize (nano::stream & stream_a)
+bool nano::pending_key::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		nano::read (stream_a, account.bytes);
-		nano::read (stream_a, hash.bytes);
+		stream.read (account.bytes);
+		stream.read (hash.bytes);
 	}
 	catch (std::runtime_error const &)
 	{

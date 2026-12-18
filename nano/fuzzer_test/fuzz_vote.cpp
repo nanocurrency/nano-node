@@ -24,8 +24,9 @@ std::vector<uint8_t> framed_bytes (nano::vote const & vote)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		vote.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -35,8 +36,9 @@ std::vector<uint8_t> body_bytes (nano::vote const & vote)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		vote.serialize_body (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -72,7 +74,7 @@ void check_vote (nano::vote const & vote)
 void fuzz_framed_vote (std::span<uint8_t const> bytes)
 {
 	bool error = false;
-	nano::bufferstream stream{ bytes.data (), bytes.size () };
+	nano::stream_reader stream{ bytes };
 	nano::vote const vote{ error, stream };
 
 	// A version this node cannot read is refused before anything could hash the vote
@@ -87,7 +89,7 @@ void fuzz_framed_vote (std::span<uint8_t const> bytes)
 	auto const size = frame_size + nano::vote::body_size (count, vote.version);
 	release_assert (vote.hashes.size () == count, "a vote holds another number of hashes than its frame counts");
 	release_assert (bytes.size () >= size, "a vote parsed from fewer bytes than its frame describes");
-	release_assert (static_cast<std::size_t> (stream.in_avail ()) == bytes.size () - size, "a vote took other bytes than its frame describes");
+	release_assert (stream.remaining () == bytes.size () - size, "a vote took other bytes than its frame describes");
 	bool const same_bytes = std::ranges::equal (framed_bytes (vote), bytes.first (size));
 	release_assert (same_bytes, "a vote does not serialize back to the bytes it was read from");
 	release_assert (vote.serialized_size () == size, "serialized_size differs from the bytes the vote was read from");
@@ -114,7 +116,7 @@ void fuzz_vote_body (std::span<uint8_t const> bytes)
 	auto const version = static_cast<nano::vote_version> (bytes[1]);
 	auto const body = bytes.subspan (frame_size);
 	bool error = false;
-	nano::bufferstream stream{ body.data (), body.size () };
+	nano::stream_reader stream{ body };
 	nano::vote const vote{ error, stream, count, version };
 
 	// A version this node cannot read is refused before anything could hash the vote
@@ -127,7 +129,7 @@ void fuzz_vote_body (std::span<uint8_t const> bytes)
 	auto const size = nano::vote::body_size (count, version);
 	release_assert (vote.hashes.size () == count, "a vote holds another number of hashes than it was read with");
 	release_assert (body.size () >= size, "a vote parsed from fewer bytes than its body size");
-	release_assert (static_cast<std::size_t> (stream.in_avail ()) == body.size () - size, "a vote took other bytes than its body size");
+	release_assert (stream.remaining () == body.size () - size, "a vote took other bytes than its body size");
 	bool const same_bytes = std::ranges::equal (body_bytes (vote), body.first (size));
 	release_assert (same_bytes, "a vote body does not serialize back to the bytes it was read from");
 
@@ -138,7 +140,7 @@ void fuzz_vote_body (std::span<uint8_t const> bytes)
 void fuzz_qualified_hash (std::span<uint8_t const> bytes)
 {
 	nano::qualified_hash qual_hash{};
-	nano::bufferstream stream{ bytes.data (), bytes.size () };
+	nano::stream_reader stream{ bytes };
 	if (qual_hash.deserialize (stream))
 	{
 		return;
@@ -146,8 +148,9 @@ void fuzz_qualified_hash (std::span<uint8_t const> bytes)
 
 	std::vector<uint8_t> written;
 	{
-		nano::vectorstream out{ written };
+		nano::stream_writer out;
 		qual_hash.serialize (out);
+		written = out.release ();
 	}
 	bool const same_bytes = std::ranges::equal (written, bytes.first (nano::qualified_hash::size));
 	release_assert (same_bytes, "a qualified hash does not serialize back to the bytes it was read from");
@@ -158,13 +161,14 @@ void fuzz_compact_root (std::span<uint8_t const> bytes)
 {
 	// The bytes read as a compact form
 	nano::compact_root compact{};
-	nano::bufferstream stream{ bytes.data (), bytes.size () };
+	nano::stream_reader stream{ bytes };
 	if (!compact.deserialize (stream))
 	{
 		std::vector<uint8_t> written;
 		{
-			nano::vectorstream out{ written };
+			nano::stream_writer out;
 			compact.serialize (out);
+			written = out.release ();
 		}
 		bool const same_bytes = std::ranges::equal (written, bytes.first (nano::compact_root::size));
 		release_assert (same_bytes, "a compact root does not serialize back to the bytes it was read from");
@@ -182,11 +186,12 @@ void fuzz_compact_root (std::span<uint8_t const> bytes)
 		nano::qualified_root const qualified{ root, first_block ? nano::block_hash{ 0 } : root.as_block_hash () };
 		std::vector<uint8_t> written;
 		{
-			nano::vectorstream out{ written };
+			nano::stream_writer out;
 			qualified.compact ().serialize (out);
+			written = out.release ();
 		}
 		nano::compact_root read{};
-		nano::bufferstream in{ written.data (), written.size () };
+		nano::stream_reader in{ written };
 		bool const refused = read.deserialize (in);
 		release_assert (!refused, "a compact form this node writes is refused when read");
 		release_assert (nano::qualified_root{ read } == qualified, "a qualified root reads back from its compact form as another root");

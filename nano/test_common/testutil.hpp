@@ -7,6 +7,7 @@
 #include <nano/node/transport/test_channel.hpp>
 #include <nano/secure/account_info.hpp>
 #include <nano/store/fwd.hpp>
+#include <nano/test_common/hex.hpp>
 #include <nano/test_common/scoped_start.hpp>
 #include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/signatures.hpp>

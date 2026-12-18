@@ -29,7 +29,7 @@ auto pending_view::get (nano::store::transaction const & txn, nano::pending_key 
 	if (backend.success (status))
 	{
 		// TODO: Use db_val serialization operators
-		nano::bufferstream stream{ reinterpret_cast<uint8_t const *> (value.data ()), value.size () };
+		nano::stream_reader stream{ value.span_view };
 		result = nano::pending_info{};
 		auto error = result.value ().deserialize (stream);
 		release_assert (!error);

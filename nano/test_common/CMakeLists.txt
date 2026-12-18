@@ -4,6 +4,8 @@ add_library(
   chains.cpp
   common.hpp
   common.cpp
+  hex.hpp
+  hex.cpp
   hooked_backend.hpp
   hooked_backend.cpp
   hooked_wallets_backend.hpp

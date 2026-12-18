@@ -20,7 +20,7 @@ public:
 	explicit unchecked_key (nano::hash_or_account const & dependency);
 	unchecked_key (nano::hash_or_account const &, nano::block_hash const &);
 	unchecked_key (nano::uint512_union const &);
-	bool deserialize (nano::stream &);
+	bool deserialize (nano::stream_reader &);
 	bool operator== (nano::unchecked_key const &) const;
 	bool operator< (nano::unchecked_key const &) const;
 	nano::block_hash const & key () const;
@@ -40,8 +40,8 @@ public:
 
 	auto operator<=> (topo_key const &) const = default;
 
-	void serialize (nano::stream &) const;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const;
+	bool deserialize (nano::stream_reader &);
 
 public:
 	uint64_t topo_height{ 0 };
@@ -64,9 +64,9 @@ struct qualified_hash final
 	nano::qualified_root root; // Root the block sits at
 
 	// Writes the wire form
-	void serialize (nano::stream &) const;
+	void serialize (nano::stream_writer &) const;
 	// Reads the wire form, returns true on error
-	bool deserialize (nano::stream &);
+	bool deserialize (nano::stream_reader &);
 
 	bool operator== (nano::qualified_hash const &) const = default;
 };
@@ -79,8 +79,8 @@ class unchecked_info final
 public:
 	unchecked_info () = default;
 	unchecked_info (std::shared_ptr<nano::block> const &);
-	void serialize (nano::stream &) const;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const;
+	bool deserialize (nano::stream_reader &);
 	nano::seconds_t modified () const;
 	std::shared_ptr<nano::block> block;
 
@@ -106,8 +106,8 @@ public:
 
 	auto operator<=> (confirmation_height_info const &) const = default;
 
-	void serialize (nano::stream &) const;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const;
+	bool deserialize (nano::stream_reader &);
 
 	/** height of the cemented frontier */
 	uint64_t height{};

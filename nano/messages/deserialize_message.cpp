@@ -59,7 +59,7 @@ nano::deserialize_message_status vote_message_failure (nano::buffer_view payload
 
 auto nano::deserialize_message_header (nano::buffer_view buffer, nano::network_constants const & network_constants) -> deserialize_message_header_result
 {
-	nano::bufferstream stream{ buffer.data (), buffer.size () };
+	nano::stream_reader stream{ buffer };
 
 	bool error = false;
 	nano::messages::message_header header{ error, stream };
@@ -101,7 +101,7 @@ nano::block_uniquer * block_uniquer,
 nano::vote_uniquer * vote_uniquer)
 -> deserialize_message_result
 {
-	nano::bufferstream stream{ buffer.data (), buffer.size () };
+	nano::stream_reader stream{ buffer };
 
 	switch (header.type)
 	{
@@ -109,7 +109,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::keepalive> (error, stream, header);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -120,7 +120,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::publish> (error, stream, header, digest, block_uniquer);
-			if (!error && at_end (stream) && message->block)
+			if (!error && stream.at_end () && message->block)
 			{
 				if (!network_constants.work.validate_entry (*message->block))
 				{
@@ -138,7 +138,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::confirm_req> (error, stream, header);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -149,7 +149,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::confirm_ack> (error, stream, header, digest, vote_uniquer);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -160,7 +160,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::node_id_handshake> (error, stream, header);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -187,7 +187,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::bulk_pull> (error, stream, header);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -198,7 +198,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::bulk_pull_account> (error, stream, header);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}
@@ -214,7 +214,7 @@ nano::vote_uniquer * vote_uniquer)
 		{
 			bool error = false;
 			auto message = std::make_unique<nano::messages::frontier_req> (error, stream, header);
-			if (!error && at_end (stream))
+			if (!error && stream.at_end ())
 			{
 				return { std::move (message), deserialize_message_status::success };
 			}

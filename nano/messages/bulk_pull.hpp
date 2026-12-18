@@ -24,9 +24,9 @@ class bulk_pull final : public message
 public:
 	using count_t = uint32_t;
 	explicit bulk_pull (nano::network_constants const & constants);
-	bulk_pull (bool &, nano::stream &, message_header const &);
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	bulk_pull (bool &, nano::stream_reader &, message_header const &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 	nano::hash_or_account start{ 0 };
 	nano::block_hash end{ 0 };

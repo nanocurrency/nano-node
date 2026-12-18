@@ -1,3 +1,4 @@
+#include <nano/lib/assert.hpp>
 #include <nano/store/backend.hpp>
 #include <nano/store/db_val.hpp>
 #include <nano/store/db_val_templ.hpp>

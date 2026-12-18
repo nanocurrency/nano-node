@@ -1,3 +1,4 @@
+#include <nano/lib/assert.hpp>
 #include <nano/lib/block_sideband.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/object_stream.hpp>
@@ -38,18 +39,18 @@ void nano::block_details::unpack (uint8_t details_a)
 	epoch = static_cast<nano::epoch> ((as_bitset & epoch_mask).to_ulong ());
 }
 
-void nano::block_details::serialize (nano::stream & stream_a) const
+void nano::block_details::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream_a, packed ());
+	stream.write (packed ());
 }
 
-bool nano::block_details::deserialize (nano::stream & stream_a)
+bool nano::block_details::deserialize (nano::stream_reader & stream)
 {
 	bool result (false);
 	try
 	{
 		uint8_t packed{ 0 };
-		nano::read (stream_a, packed);
+		stream.read (packed);
 		unpack (packed);
 	}
 	catch (std::runtime_error &)
@@ -160,37 +161,37 @@ size_t nano::block_sideband::size (nano::block_type type)
 	return result;
 }
 
-void nano::block_sideband::serialize (nano::stream & stream_a, nano::block_type type) const
+void nano::block_sideband::serialize (nano::stream_writer & stream, nano::block_type type) const
 {
 	if (includes_account (type))
 	{
-		nano::write (stream_a, account.bytes);
+		stream.write (account.bytes);
 	}
 	if (includes_height (type))
 	{
-		nano::write (stream_a, boost::endian::native_to_big (height));
+		stream.write (height, std::endian::big);
 	}
 	if (includes_balance (type))
 	{
-		nano::write (stream_a, balance.bytes);
+		stream.write (balance.bytes);
 	}
-	nano::write (stream_a, boost::endian::native_to_big (topo_height));
-	nano::write (stream_a, boost::endian::native_to_big (timestamp));
+	stream.write (topo_height, std::endian::big);
+	stream.write (timestamp, std::endian::big);
 	if (includes_details (type))
 	{
-		details.serialize (stream_a);
-		nano::write (stream_a, static_cast<uint8_t> (source_epoch));
+		details.serialize (stream);
+		stream.write (static_cast<uint8_t> (source_epoch));
 	}
 }
 
-bool nano::block_sideband::deserialize (nano::stream & stream_a, nano::block_type type)
+bool nano::block_sideband::deserialize (nano::stream_reader & stream, nano::block_type type)
 {
 	bool result (false);
 	try
 	{
 		if (includes_account (type))
 		{
-			nano::read (stream_a, account.bytes);
+			stream.read (account.bytes);
 		}
 		else
 		{
@@ -198,8 +199,7 @@ bool nano::block_sideband::deserialize (nano::stream & stream_a, nano::block_typ
 		}
 		if (includes_height (type))
 		{
-			nano::read (stream_a, height);
-			boost::endian::big_to_native_inplace (height);
+			stream.read (height, std::endian::big);
 		}
 		else
 		{
@@ -207,21 +207,19 @@ bool nano::block_sideband::deserialize (nano::stream & stream_a, nano::block_typ
 		}
 		if (includes_balance (type))
 		{
-			nano::read (stream_a, balance.bytes);
+			stream.read (balance.bytes);
 		}
 		else
 		{
 			balance.clear ();
 		}
-		nano::read (stream_a, topo_height);
-		boost::endian::big_to_native_inplace (topo_height);
-		nano::read (stream_a, timestamp);
-		boost::endian::big_to_native_inplace (timestamp);
+		stream.read (topo_height, std::endian::big);
+		stream.read (timestamp, std::endian::big);
 		if (includes_details (type))
 		{
-			result = details.deserialize (stream_a);
+			result = details.deserialize (stream);
 			uint8_t source_epoch_uint8_t{ 0 };
-			nano::read (stream_a, source_epoch_uint8_t);
+			stream.read (source_epoch_uint8_t);
 			source_epoch = static_cast<nano::epoch> (source_epoch_uint8_t);
 		}
 		else
@@ -276,38 +274,38 @@ size_t nano::block_sideband_v25::size (nano::block_type type)
 	return result;
 }
 
-void nano::block_sideband_v25::serialize (nano::stream & stream_a, nano::block_type type) const
+void nano::block_sideband_v25::serialize (nano::stream_writer & stream, nano::block_type type) const
 {
-	nano::write (stream_a, successor.bytes);
+	stream.write (successor.bytes);
 	if (nano::block_sideband::includes_account (type))
 	{
-		nano::write (stream_a, account.bytes);
+		stream.write (account.bytes);
 	}
 	if (nano::block_sideband::includes_height (type))
 	{
-		nano::write (stream_a, boost::endian::native_to_big (height));
+		stream.write (height, std::endian::big);
 	}
 	if (nano::block_sideband::includes_balance (type))
 	{
-		nano::write (stream_a, balance.bytes);
+		stream.write (balance.bytes);
 	}
-	nano::write (stream_a, boost::endian::native_to_big (timestamp));
+	stream.write (timestamp, std::endian::big);
 	if (nano::block_sideband::includes_details (type))
 	{
-		details.serialize (stream_a);
-		nano::write (stream_a, static_cast<uint8_t> (source_epoch));
+		details.serialize (stream);
+		stream.write (static_cast<uint8_t> (source_epoch));
 	}
 }
 
-bool nano::block_sideband_v25::deserialize (nano::stream & stream_a, nano::block_type type)
+bool nano::block_sideband_v25::deserialize (nano::stream_reader & stream, nano::block_type type)
 {
 	bool result (false);
 	try
 	{
-		nano::read (stream_a, successor.bytes);
+		stream.read (successor.bytes);
 		if (nano::block_sideband::includes_account (type))
 		{
-			nano::read (stream_a, account.bytes);
+			stream.read (account.bytes);
 		}
 		else
 		{
@@ -315,8 +313,7 @@ bool nano::block_sideband_v25::deserialize (nano::stream & stream_a, nano::block
 		}
 		if (nano::block_sideband::includes_height (type))
 		{
-			nano::read (stream_a, height);
-			boost::endian::big_to_native_inplace (height);
+			stream.read (height, std::endian::big);
 		}
 		else
 		{
@@ -324,19 +321,18 @@ bool nano::block_sideband_v25::deserialize (nano::stream & stream_a, nano::block
 		}
 		if (nano::block_sideband::includes_balance (type))
 		{
-			nano::read (stream_a, balance.bytes);
+			stream.read (balance.bytes);
 		}
 		else
 		{
 			balance.clear ();
 		}
-		nano::read (stream_a, timestamp);
-		boost::endian::big_to_native_inplace (timestamp);
+		stream.read (timestamp, std::endian::big);
 		if (nano::block_sideband::includes_details (type))
 		{
-			result = details.deserialize (stream_a);
+			result = details.deserialize (stream);
 			uint8_t source_epoch_uint8_t{ 0 };
-			nano::read (stream_a, source_epoch_uint8_t);
+			stream.read (source_epoch_uint8_t);
 			source_epoch = static_cast<nano::epoch> (source_epoch_uint8_t);
 		}
 		else

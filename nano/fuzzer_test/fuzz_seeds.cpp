@@ -97,8 +97,9 @@ std::vector<uint8_t> framed_bytes (nano::vote const & vote)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		vote.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -108,8 +109,9 @@ std::vector<uint8_t> qualified_hash_bytes (nano::qualified_hash const & qual_has
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		qual_hash.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -119,8 +121,9 @@ std::vector<uint8_t> compact_root_bytes (nano::compact_root const & compact)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		compact.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -148,14 +151,15 @@ template <typename Change>
 std::vector<uint8_t> with_header (std::vector<uint8_t> bytes, Change const & change)
 {
 	bool error = false;
-	nano::bufferstream in{ bytes.data (), header_size };
+	nano::stream_reader in{ std::span{ bytes }.first (header_size) };
 	nano::messages::message_header header{ error, in };
 	change (header);
 
 	std::vector<uint8_t> written;
 	{
-		nano::vectorstream out{ written };
+		nano::stream_writer out;
 		header.serialize (out);
+		written = out.release ();
 	}
 	std::ranges::copy (written, bytes.begin ());
 	return bytes;
