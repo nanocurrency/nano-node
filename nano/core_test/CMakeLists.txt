@@ -4,6 +4,7 @@ add_executable(
   fakes/rpc_handler.hpp
   fakes/websocket_client.hpp
   fakes/work_peer.hpp
+  accept_loop.cpp
   active_elections.cpp
   active_elections_index.cpp
   assert.cpp
