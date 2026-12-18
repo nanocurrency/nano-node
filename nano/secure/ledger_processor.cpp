@@ -353,9 +353,9 @@ void nano::ledger_processor::state_block_impl (nano::state_block & block_a)
 				bool is_receive = false;
 				bool follows_head = true;
 				std::optional<nano::pending_info> pending;
-				auto const entry = ledger.store.account.get (transaction, block_a.hashables.account);
-				auto const info = entry.value_or (nano::account_info{}); // An account that is not open yet starts from an empty entry
-				if (entry)
+				auto const stored_info = ledger.store.account.get (transaction, block_a.hashables.account);
+				auto const info = stored_info.value_or (nano::account_info{}); // An account that is not open yet starts from empty info
+				if (stored_info)
 				{
 					// Account already exists, the block starts from the balance and epoch its predecessor left, or from an unopened account without one
 					follows_head = block_a.hashables.previous == info.head; // Is the previous block the account's head block? (Ambiguous)
@@ -543,9 +543,9 @@ void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 				auto epoch = ledger.constants.epochs.epoch (block_a.hashables.link);
 				nano::block_details block_details (epoch, false, false, true);
 				bool const sufficient_work = ledger.work.difficulty (block_a) >= ledger.work.threshold (block_a.work_version (), block_details);
-				auto const entry = ledger.store.account.get (transaction, block_a.hashables.account);
-				auto const info = entry.value_or (nano::account_info{}); // An account that is not open yet starts from an empty entry
-				if (entry)
+				auto const stored_info = ledger.store.account.get (transaction, block_a.hashables.account);
+				auto const info = stored_info.value_or (nano::account_info{}); // An account that is not open yet starts from empty info
+				if (stored_info)
 				{
 					// Account already exists
 					result = block_a.hashables.previous.is_zero () ? nano::block_status::fork : nano::block_status::progress; // Has this account already been opened? (Ambiguous)
@@ -580,7 +580,7 @@ void nano::ledger_processor::epoch_block_impl (nano::state_block & block_a)
 				if (result == nano::block_status::progress)
 				{
 					// Must be an epoch for an unopened account or the epoch upgrade must be sequential
-					auto is_valid_epoch_upgrade = entry ? nano::epochs::is_sequential (info.epoch (), epoch) : static_cast<std::underlying_type_t<nano::epoch>> (epoch) > 0;
+					auto is_valid_epoch_upgrade = stored_info ? nano::epochs::is_sequential (info.epoch (), epoch) : static_cast<std::underlying_type_t<nano::epoch>> (epoch) > 0;
 					result = is_valid_epoch_upgrade ? nano::block_status::progress : nano::block_status::block_position;
 					if (result == nano::block_status::progress)
 					{

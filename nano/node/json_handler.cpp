@@ -3198,13 +3198,13 @@ void nano::json_handler::ledger ()
 			std::reverse (ledger_l.begin (), ledger_l.end ());
 			for (auto i (ledger_l.begin ()), n (ledger_l.end ()); i != n && accounts.size () < count; ++i)
 			{
-				auto const entry = node.store.account.get (transaction, i->second);
-				if (!entry)
+				auto const stored_info = node.store.account.get (transaction, i->second);
+				if (!stored_info)
 				{
 					continue;
 				}
 
-				auto const & info = entry.value ();
+				auto const & info = stored_info.value ();
 				if (receivable || info.balance.number () >= threshold.number ())
 				{
 					nano::account const & account (i->second);
