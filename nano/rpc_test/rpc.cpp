@@ -34,6 +34,7 @@
 #include <nano/node/unchecked_map.hpp>
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/wallet.hpp>
+#include <nano/node/work_generator.hpp>
 #include <nano/rpc/rpc_host.hpp>
 #include <nano/rpc/rpc_request_processor.hpp>
 #include <nano/rpc_test/common.hpp>
@@ -2345,45 +2346,71 @@ TEST (rpc, work_cancel)
 	}
 }
 
+/*
+ * A node whose only work peer cannot be connected to.
+ * The request falls back to the node's own work generation and still delivers
+ */
 TEST (rpc, work_peer_bad)
 {
 	nano::test::system system;
 	auto node1 = add_ipc_enabled_node (system);
 	auto & node2 = *system.add_node ();
-	node2.config.work_peers.emplace_back (boost::asio::ip::address_v6::any ().to_string (), 0);
 	auto const rpc_ctx = add_rpc (system, node1);
+
+	// An address nothing can be connected to
+	node2.work_generator.add_peer (nano::work_peer{ boost::asio::ip::address_v6::any ().to_string (), /* port */ 0 });
+
+	// Ask for work
 	nano::block_hash hash1 (1);
-	std::atomic<uint64_t> work (0);
-	node2.work_generate (nano::work_version::work_1, hash1, node2.network_params.work.base, [&work] (std::optional<uint64_t> work_a) {
-		ASSERT_TRUE (work_a.has_value ());
-		work = work_a.value ();
+	nano::test::shared_result<nano::work_result> result;
+	node2.work_generator.generate (nano::work_request{ .root = hash1, .difficulty = node2.network_params.work.base }, [result] (nano::work_result const & generated) {
+		result.set (generated);
 	});
-	ASSERT_TIMELY (5s, nano::dev::network_params.work.difficulty (nano::work_version::work_1, hash1, work) >= nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
+
+	// The work arrives and reaches the difficulty
+	ASSERT_TIMELY (5s, result.is_set ());
+	auto const [generated] = result.get ();
+	ASSERT_EQ (nano::work_status::success, generated.status);
+	ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, hash1, generated.work), nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
 }
 
-// Test disabled because it's failing intermittently.
-// PR in which it got disabled: https://github.com/nanocurrency/nano-node/pull/3629
-// Issue for investigating it: https://github.com/nanocurrency/nano-node/issues/3639
-TEST (rpc, DISABLED_work_peer_one)
+/*
+ * A node with another node's RPC as its work peer.
+ * The request is answered with work that reaches the difficulty
+ */
+TEST (rpc, work_peer_one)
 {
 	nano::test::system system;
 	auto node1 = add_ipc_enabled_node (system);
 	auto & node2 = *system.add_node ();
 	auto const rpc_ctx = add_rpc (system, node1);
-	node2.config.work_peers.emplace_back (node1->network.endpoint ().address ().to_string (), rpc_ctx.host->listening_port ());
+
+	// The first node's RPC is the second node's work peer
+	node2.work_generator.add_peer (nano::work_peer{ node1->network.endpoint ().address ().to_string (), rpc_ctx.host->listening_port () });
+
+	// Ask for work
 	nano::keypair key1;
-	std::atomic<uint64_t> work (0);
-	node2.work_generate (nano::work_version::work_1, key1.pub, node1->network_params.work.base, [&work] (std::optional<uint64_t> work_a) {
-		ASSERT_TRUE (work_a.has_value ());
-		work = work_a.value ();
+	nano::test::shared_result<nano::work_result> result;
+	node2.work_generator.generate (nano::work_request{ .root = key1.pub, .difficulty = node1->network_params.work.base }, [result] (nano::work_result const & generated) {
+		result.set (generated);
 	});
-	ASSERT_TIMELY (5s, nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, work) >= nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
+
+	// The work arrives and reaches the difficulty
+	ASSERT_TIMELY (5s, result.is_set ());
+	auto const [generated] = result.get ();
+	ASSERT_EQ (nano::work_status::success, generated.status);
+	ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, generated.work), nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
+
+	// The work peer delivered it, the node did not generate it itself
+	ASSERT_EQ (1, node2.stats.count (nano::stat::type::work_generator_peer, nano::stat::detail::success));
+	ASSERT_EQ (0, node2.stats.count (nano::stat::type::work_generator, nano::stat::detail::local));
 }
 
-// Test disabled because it's failing intermittently.
-// PR in which it got disabled: https://github.com/nanocurrency/nano-node/pull/3629
-// Issue for investigating it: https://github.com/nanocurrency/nano-node/issues/3636
-TEST (rpc, DISABLED_work_peer_many)
+/*
+ * A node with the RPC of three other nodes as its work peers, asked for work ten times in a row.
+ * Every request is answered with work that reaches the difficulty, whichever peer delivers first
+ */
+TEST (rpc, work_peer_many)
 {
 	nano::test::system system1 (1);
 	nano::test::system system2;
@@ -2396,25 +2423,38 @@ TEST (rpc, DISABLED_work_peer_many)
 	const auto rpc_ctx_2 = add_rpc (system2, node2);
 	const auto rpc_ctx_3 = add_rpc (system3, node3);
 	const auto rpc_ctx_4 = add_rpc (system4, node4);
-	node1.config.work_peers.emplace_back (node2->network.endpoint ().address ().to_string (), rpc_ctx_2.host->listening_port ());
-	node1.config.work_peers.emplace_back (node3->network.endpoint ().address ().to_string (), rpc_ctx_3.host->listening_port ());
-	node1.config.work_peers.emplace_back (node4->network.endpoint ().address ().to_string (), rpc_ctx_4.host->listening_port ());
 
-	std::array<std::atomic<uint64_t>, 10> works{};
-	for (auto & work : works)
+	// The other three nodes are the first node's work peers
+	node1.work_generator.add_peer (nano::work_peer{ node2->network.endpoint ().address ().to_string (), rpc_ctx_2.host->listening_port () });
+	node1.work_generator.add_peer (nano::work_peer{ node3->network.endpoint ().address ().to_string (), rpc_ctx_3.host->listening_port () });
+	node1.work_generator.add_peer (nano::work_peer{ node4->network.endpoint ().address ().to_string (), rpc_ctx_4.host->listening_port () });
+
+	// Ask for work for ten different roots, one after the other
+	for (int request = 0; request < 10; ++request)
 	{
 		nano::keypair key1;
-		node1.work_generate (nano::work_version::work_1, key1.pub, node1.network_params.work.base, [&work] (std::optional<uint64_t> work_a) {
-			work = *work_a;
+		nano::test::shared_result<nano::work_result> result;
+		node1.work_generator.generate (nano::work_request{ .root = key1.pub, .difficulty = node1.network_params.work.base }, [result] (nano::work_result const & generated) {
+			result.set (generated);
 		});
-		while (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, work) < nano::dev::network_params.work.threshold_base (nano::work_version::work_1))
+
+		// The work arrives and reaches the difficulty
+		system1.deadline_set (10s);
+		while (!result.is_set ())
 		{
-			system1.poll ();
+			ASSERT_NO_ERROR (system1.poll ());
 			system2.poll ();
 			system3.poll ();
 			system4.poll ();
 		}
+		auto const [generated] = result.get ();
+		ASSERT_EQ (nano::work_status::success, generated.status);
+		ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, key1.pub, generated.work), nano::dev::network_params.work.threshold_base (nano::work_version::work_1));
 	}
+
+	// The work peers delivered every one of them, the node did not generate any itself
+	ASSERT_GE (node1.stats.count (nano::stat::type::work_generator_peer, nano::stat::detail::success), 10);
+	ASSERT_EQ (0, node1.stats.count (nano::stat::type::work_generator, nano::stat::detail::local));
 	node1.stop ();
 }
 
@@ -9061,4 +9101,54 @@ TEST (rpc, block_create_wallet_zero_account)
 		ASSERT_NE (nullptr, block);
 		ASSERT_EQ (key.pub, block->representative_field ().value ());
 	}
+}
+
+/*
+ * A node that generates no work itself and whose only work peer cannot be connected to, asked for work.
+ * The request fails once its time is over, and the error is the answer
+ */
+TEST (rpc, work_generate_failure)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.work_threads = 0;
+	config.work_peers.emplace_back (boost::asio::ip::address_v6::any ().to_string (), /* port */ 0);
+	config.work_generator->work_timeout = 1s;
+	auto node = add_ipc_enabled_node (system, config);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	boost::property_tree::ptree request;
+	request.put ("action", "work_generate");
+	request.put ("hash", nano::block_hash{ 1 }.to_string ());
+	auto response (wait_response (system, rpc_ctx, request));
+	ASSERT_EQ (std::error_code (nano::error_common::failure_work_generation).message (), response.get<std::string> ("error"));
+}
+
+/*
+ * A node that generates no work itself and whose only work peer cannot be connected to, asked to create a block without work.
+ * Creating the block waits for the work, which fails once its time is over, and the error is the answer
+ */
+TEST (rpc, block_create_work_failure)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.work_threads = 0;
+	config.work_peers.emplace_back (boost::asio::ip::address_v6::any ().to_string (), /* port */ 0);
+	config.work_generator->work_timeout = 1s;
+	auto node = add_ipc_enabled_node (system, config);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// A send from the genesis account, without work
+	nano::keypair key;
+	boost::property_tree::ptree request;
+	request.put ("action", "block_create");
+	request.put ("type", "state");
+	request.put ("key", nano::dev::genesis_key.prv.to_string ());
+	request.put ("account", nano::dev::genesis_key.pub.to_account ());
+	request.put ("previous", nano::dev::genesis->hash ().to_string ());
+	request.put ("representative", nano::dev::genesis_key.pub.to_account ());
+	request.put ("balance", (nano::dev::constants.genesis_amount - nano::Knano_ratio).convert_to<std::string> ());
+	request.put ("link", key.pub.to_account ());
+	auto response (wait_response (system, rpc_ctx, request));
+	ASSERT_EQ (std::error_code (nano::error_common::failure_work_generation).message (), response.get<std::string> ("error"));
 }
