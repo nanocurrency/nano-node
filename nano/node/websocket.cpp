@@ -647,6 +647,7 @@ void nano::websocket::listener::stop ()
 {
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
 	stopped = true;
+	port.reset ();
 	acceptor.close ();
 	accept_timer.cancel ();
 
@@ -700,6 +701,7 @@ void nano::websocket::listener::run ()
 
 		acceptor.bind (endpoint);
 		acceptor.listen (boost::asio::socket_base::max_listen_connections);
+		port = acceptor.local_endpoint ().port ();
 
 		logger.info (nano::log::type::websocket, "Listening for incoming websocket connections on: {}", nano::util::to_str (acceptor.local_endpoint ()));
 	}
@@ -767,10 +769,10 @@ void nano::websocket::listener::on_accept (boost::system::error_code ec)
 	}
 }
 
-std::uint16_t nano::websocket::listener::listening_port ()
+std::optional<std::uint16_t> nano::websocket::listener::listening_port () const
 {
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
-	return acceptor.local_endpoint ().port ();
+	return port;
 }
 
 void nano::websocket::listener::broadcast_confirmation (nano::block_confirmation_info const & confirmation, std::string const & subtype)

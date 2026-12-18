@@ -14,6 +14,7 @@
 
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -356,8 +357,8 @@ namespace websocket
 		/** Broadcast \p message to all session subscribing to the message topic. */
 		void broadcast (nano::websocket::message message_a);
 
-		/** Port the listener accepts connections on */
-		std::uint16_t listening_port ();
+		// Port the listener accepts connections on, none while it is not listening
+		std::optional<std::uint16_t> listening_port () const;
 
 		nano::wallet::wallets & get_wallets () const
 		{
@@ -406,6 +407,9 @@ namespace websocket
 
 		boost::asio::ip::tcp::acceptor acceptor;
 		socket_type socket;
+
+		// Port the acceptor listens on, none while it is not listening
+		std::optional<std::uint16_t> port;
 
 		/** Holds back the next accept after a failed one */
 		boost::asio::steady_timer accept_timer;
