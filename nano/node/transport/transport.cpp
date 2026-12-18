@@ -1,3 +1,4 @@
+#include <nano/boost/beast/core.hpp>
 #include <nano/node/endpoint.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/transport/transport.hpp>
@@ -168,6 +169,12 @@ bool nano::transport::reserved_address (nano::endpoint const & endpoint_a, bool 
 
 nano::stat::detail nano::to_stat_detail (boost::system::error_code const & ec)
 {
+	// Beast streams report their own timeout in Beast's error category, apart from the system's timed_out
+	if (ec == boost::beast::error::timeout)
+	{
+		return nano::stat::detail::timeout;
+	}
+
 	switch (ec.value ())
 	{
 		case boost::system::errc::success:
