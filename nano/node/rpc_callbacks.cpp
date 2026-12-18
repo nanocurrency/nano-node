@@ -1,4 +1,5 @@
-#include <nano/boost/beast/core/flat_buffer.hpp>
+#include <nano/boost/asio/strand.hpp>
+#include <nano/boost/beast/core.hpp>
 #include <nano/boost/beast/http.hpp>
 #include <nano/lib/block_type.hpp>
 #include <nano/lib/blocks.hpp>
@@ -42,6 +43,25 @@ void nano::http_callbacks::stop ()
 	workers.stop ();
 }
 
+std::size_t nano::http_callbacks::in_flight () const
+{
+	return in_flight_count->load ();
+}
+
+bool nano::http_callbacks::admit ()
+{
+	// The count only grows while it is below the limit, so a refused callback never holds a place even briefly
+	auto taken = in_flight_count->load ();
+	while (taken < config.max_in_flight)
+	{
+		if (in_flight_count->compare_exchange_weak (taken, taken + 1))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 nano::container_info nano::http_callbacks::container_info () const
 {
 	return workers.container_info ();
@@ -56,6 +76,19 @@ void nano::http_callbacks::setup_callbacks ()
 		{
 			stats.inc (nano::stat::type::http_callbacks_notified, nano::stat::detail::block_confirmed);
 
+			// A callback past the limit of callbacks in flight is dropped
+			if (!admit ())
+			{
+				stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::overfill);
+				logger.paced (15s).warn (nano::log::type::http_callbacks, "Dropped a callback, the limit of {} callbacks in flight is reached", config.max_in_flight);
+				return;
+			}
+
+			// The place goes back once the last step of the callback lets go of its slot
+			auto slot = std::shared_ptr<void> (nullptr, [count = in_flight_count] (void *) {
+				count->fetch_sub (1);
+			});
+
 			if (workers.queued_tasks () > nano::queue_warning_threshold ())
 			{
 				stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::large_backlog);
@@ -64,7 +97,7 @@ void nano::http_callbacks::setup_callbacks ()
 
 			// Post callback processing to worker thread
 			// Safe to capture 'this' by reference as workers are stopped before this component destruction
-			workers.post ([this, block = confirmation.status.winner, account = confirmation.account, amount = confirmation.amount, is_state_send = confirmation.is_state_send, is_state_epoch = confirmation.is_state_epoch] () {
+			workers.post ([this, slot, block = confirmation.status.winner, account = confirmation.account, amount = confirmation.amount, is_state_send = confirmation.is_state_send, is_state_epoch = confirmation.is_state_epoch] () {
 				// Construct the callback payload as a property tree
 				boost::property_tree::ptree event;
 				event.add ("account", account.to_account ());
@@ -109,24 +142,25 @@ void nano::http_callbacks::setup_callbacks ()
 				auto address = config.address;
 				auto port = config.port;
 				auto target = std::make_shared<std::string> (config.target);
-				auto resolver = std::make_shared<boost::asio::ip::tcp::resolver> (node.io_ctx);
+				// Every step of the callback runs on one strand, which keeps a stream's timeout handler from running alongside the operations it closes
+				auto resolver = std::make_shared<boost::asio::ip::tcp::resolver> (boost::asio::make_strand (node.io_ctx));
 
 				// Resolve the callback address
 				// Safe to capture 'this' as io_context is stopped before node destruction
 				resolver->async_resolve (address, std::to_string (port),
-				[this, address, port, target, body, resolver] (boost::system::error_code const & ec,
+				[this, address, port, target, body, resolver, slot] (boost::system::error_code const & ec,
 				boost::asio::ip::tcp::resolver::results_type results) {
 					if (!ec)
 					{
 						auto results_ptr = std::make_shared<boost::asio::ip::tcp::resolver::results_type> (std::move (results));
-						do_rpc_callback (results_ptr->begin (), results_ptr->end (), address, port, target, body, resolver, results_ptr);
+						do_rpc_callback (results_ptr->begin (), results_ptr->end (), address, port, target, body, resolver, results_ptr, slot);
 					}
 					else
 					{
 						stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::error_resolving);
 						stats.inc (nano::stat::type::http_callbacks_ec, to_stat_detail (ec));
 
-						logger.error (nano::log::type::http_callbacks, "Error resolving callback: {}:{} ({})", address, port, ec.message ());
+						logger.paced (15s).error (nano::log::type::http_callbacks, "Error resolving callback: {}:{} ({})", address, port, ec.message ());
 					}
 				});
 			});
@@ -146,17 +180,23 @@ uint16_t port,
 std::shared_ptr<std::string> const & target,
 std::shared_ptr<std::string> const & body,
 std::shared_ptr<boost::asio::ip::tcp::resolver> const & resolver,
-std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
+std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results,
+std::shared_ptr<void> const & slot)
 {
 	// Check if we have more endpoints to try
 	if (i_a != end_a)
 	{
 		stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::initiate);
 
-		// Create socket and attempt connection
-		auto sock = std::make_shared<boost::asio::ip::tcp::socket> (node.io_ctx);
+		// Create socket on the callback's strand and attempt connection, one timeout covers the connect, the request and the response unless it is 0
+		auto sock = std::make_shared<boost::beast::tcp_stream> (resolver->get_executor ());
+		if (config.timeout.count () > 0)
+		{
+			sock->expires_after (config.timeout);
+		}
+
 		sock->async_connect (i_a->endpoint (),
-		[this, target, body, sock, address, port, i_a, end_a, resolver, results] (boost::system::error_code const & ec) mutable {
+		[this, target, body, sock, address, port, i_a, end_a, resolver, results, slot] (boost::system::error_code const & ec) mutable {
 			if (!ec)
 			{
 				// Connection successful, prepare and send HTTP request
@@ -171,7 +211,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 
 				// Send the HTTP request
 				boost::beast::http::async_write (*sock, *req,
-				[this, sock, address, port, req, i_a, end_a, target, body, resolver, results] (
+				[this, sock, address, port, req, i_a, end_a, target, body, resolver, results, slot] (
 				boost::system::error_code const & ec, std::size_t bytes_transferred) mutable {
 					if (!ec)
 					{
@@ -181,7 +221,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 
 						// Read the HTTP response
 						boost::beast::http::async_read (*sock, *sb, *resp,
-						[this, sb, resp, sock, address, port, i_a, end_a, target, body, resolver, results] (
+						[this, sb, resp, sock, address, port, i_a, end_a, target, body, resolver, results, slot] (
 						boost::system::error_code const & ec, std::size_t bytes_transferred) mutable {
 							if (!ec)
 							{
@@ -194,7 +234,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 								{
 									stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::bad_status);
 
-									logger.error (nano::log::type::http_callbacks, "Callback to {}:{} failed [status: {}]",
+									logger.paced (15s).error (nano::log::type::http_callbacks, "Callback to {}:{} failed [status: {}]",
 									address, port, nano::util::to_str (resp->result ()));
 								}
 							}
@@ -203,7 +243,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 								stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::error_completing);
 								stats.inc (nano::stat::type::http_callbacks_ec, to_stat_detail (ec));
 
-								logger.error (nano::log::type::http_callbacks, "Unable to complete callback: {}:{} ({})",
+								logger.paced (15s).error (nano::log::type::http_callbacks, "Unable to complete callback: {}:{} ({})",
 								address, port, ec.message ());
 							}
 						});
@@ -213,7 +253,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 						stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::error_sending);
 						stats.inc (nano::stat::type::http_callbacks_ec, to_stat_detail (ec));
 
-						logger.error (nano::log::type::http_callbacks, "Unable to send callback: {}:{} ({})", address, port, ec.message ());
+						logger.paced (15s).error (nano::log::type::http_callbacks, "Unable to send callback: {}:{} ({})", address, port, ec.message ());
 					}
 				});
 			}
@@ -222,11 +262,11 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 				stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::error_connecting);
 				stats.inc (nano::stat::type::http_callbacks_ec, to_stat_detail (ec));
 
-				logger.error (nano::log::type::http_callbacks, "Unable to connect to callback address({}): {}:{} ({})",
+				logger.paced (15s).error (nano::log::type::http_callbacks, "Unable to connect to callback address({}): {}:{} ({})",
 				address, i_a->endpoint ().address ().to_string (), port, ec.message ());
 
 				++i_a;
-				do_rpc_callback (i_a, end_a, address, port, target, body, resolver, results);
+				do_rpc_callback (i_a, end_a, address, port, target, body, resolver, results, slot);
 			}
 		});
 	}
@@ -241,6 +281,8 @@ nano::error nano::http_callbacks_config::serialize (nano::tomlconfig & toml) con
 	toml.put ("address", address, "Callback address.\ntype:string,ip");
 	toml.put ("port", port, "Callback port number.\ntype:uint16");
 	toml.put ("target", target, "Callback target path.\ntype:string,uri");
+	toml.put ("timeout", timeout.count (), "Time in milliseconds a callback may take to connect, send its request and receive the response, for each address it tries. Use 0 to disable.\ntype:milliseconds");
+	toml.put ("max_in_flight", max_in_flight, "Maximum number of callbacks under way at once. A confirmation past the limit sends no callback.\ntype:uint64");
 
 	return toml.get_error ();
 }
@@ -250,6 +292,8 @@ nano::error nano::http_callbacks_config::deserialize (nano::tomlconfig & toml)
 	toml.get ("address", address);
 	toml.get ("port", port);
 	toml.get ("target", target);
+	toml.get_duration ("timeout", timeout);
+	toml.get ("max_in_flight", max_in_flight);
 
 	return toml.get_error ();
 }

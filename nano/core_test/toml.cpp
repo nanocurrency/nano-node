@@ -197,6 +197,8 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.http_callbacks->address, defaults.node.http_callbacks->address);
 	ASSERT_EQ (conf.node.http_callbacks->port, defaults.node.http_callbacks->port);
 	ASSERT_EQ (conf.node.http_callbacks->target, defaults.node.http_callbacks->target);
+	ASSERT_EQ (conf.node.http_callbacks->timeout, defaults.node.http_callbacks->timeout);
+	ASSERT_EQ (conf.node.http_callbacks->max_in_flight, defaults.node.http_callbacks->max_in_flight);
 
 	ASSERT_EQ (conf.node.ipc_config->transport_domain.allow_unsafe, defaults.node.ipc_config->transport_domain.allow_unsafe);
 	ASSERT_EQ (conf.node.ipc_config->transport_domain.enabled, defaults.node.ipc_config->transport_domain.enabled);
@@ -401,6 +403,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	address = "dev.org"
 	port = 999
 	target = "/dev"
+	timeout = 999
+	max_in_flight = 999
 
 	[node.ipc.local]
 	allow_unsafe = true
@@ -677,6 +681,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.http_callbacks->address, defaults.node.http_callbacks->address);
 	ASSERT_NE (conf.node.http_callbacks->port, defaults.node.http_callbacks->port);
 	ASSERT_NE (conf.node.http_callbacks->target, defaults.node.http_callbacks->target);
+	ASSERT_NE (conf.node.http_callbacks->timeout, defaults.node.http_callbacks->timeout);
+	ASSERT_NE (conf.node.http_callbacks->max_in_flight, defaults.node.http_callbacks->max_in_flight);
 
 	ASSERT_NE (conf.node.ipc_config->transport_domain.allow_unsafe, defaults.node.ipc_config->transport_domain.allow_unsafe);
 	ASSERT_NE (conf.node.ipc_config->transport_domain.enabled, defaults.node.ipc_config->transport_domain.enabled);
