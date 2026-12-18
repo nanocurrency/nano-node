@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nano/boost/beast/core/error.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/node/bandwidth_limiter.hpp>
@@ -27,5 +28,8 @@ bool reserved_address (nano::endpoint const &, bool allow_local_peers = false);
 
 namespace nano
 {
+// Reads the code by its category: system and generic codes by their portable errno value, Beast's by its own errors, others as other
 nano::stat::detail to_stat_detail (boost::system::error_code const &);
+nano::stat::detail to_stat_detail (boost::system::error_condition const &);
+nano::stat::detail to_stat_detail (boost::beast::error);
 }

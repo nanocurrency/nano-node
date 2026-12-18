@@ -1,4 +1,3 @@
-#include <nano/boost/beast/core.hpp>
 #include <nano/node/endpoint.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/transport/transport.hpp>
@@ -169,13 +168,40 @@ bool nano::transport::reserved_address (nano::endpoint const & endpoint_a, bool 
 
 nano::stat::detail nano::to_stat_detail (boost::system::error_code const & ec)
 {
-	// Beast streams report their own timeout in Beast's error category, apart from the system's timed_out
-	if (ec == boost::beast::error::timeout)
+	auto const & category = ec.category ();
+
+	// Beast hands out its category only with the codes it makes, any of its values gives it
+	auto const & beast_category = boost::beast::make_error_code (boost::beast::error{}).category ();
+	if (category == beast_category)
 	{
-		return nano::stat::detail::timeout;
+		return to_stat_detail (static_cast<boost::beast::error> (ec.value ()));
 	}
 
-	switch (ec.value ())
+	// System and generic codes go through their default condition, which holds the portable errno value, Windows socket errors included
+	if (category == boost::system::system_category () || category == boost::system::generic_category ())
+	{
+		return to_stat_detail (ec.default_error_condition ());
+	}
+
+	// No other category's values have a detail here
+	return nano::stat::detail::other;
+}
+
+nano::stat::detail nano::to_stat_detail (boost::system::error_condition const & condition)
+{
+	// Only generic conditions carry errno values
+	if (condition.category () != boost::system::generic_category ())
+	{
+		return nano::stat::detail::other;
+	}
+
+	// EOPNOTSUPP is ENOTSUP on Linux but a value of its own elsewhere, so it cannot be a case below
+	if (condition == boost::system::errc::operation_not_supported)
+	{
+		return nano::stat::detail::not_supported;
+	}
+
+	switch (condition.value ())
 	{
 		case boost::system::errc::success:
 			return nano::stat::detail::success;
@@ -198,4 +224,14 @@ nano::stat::detail nano::to_stat_detail (boost::system::error_code const & ec)
 		default:
 			return nano::stat::detail::other;
 	}
+}
+
+nano::stat::detail nano::to_stat_detail (boost::beast::error error)
+{
+	switch (error)
+	{
+		case boost::beast::error::timeout:
+			return nano::stat::detail::timeout;
+	}
+	return nano::stat::detail::other;
 }
