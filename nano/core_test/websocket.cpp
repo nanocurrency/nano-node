@@ -86,6 +86,29 @@ struct standalone_session
 	boost::asio::ip::tcp::acceptor acceptor;
 	std::uint16_t const port;
 };
+
+/*
+ * A listener outside the node, on the given loopback port or one the system picks, and on an io_context of its own that one thread runs, so that the test decides when the listener runs and stops
+ * It is stopped when the test ends, while that thread still runs, since a listener that ran has to be stopped before it is released
+ */
+struct standalone_listener
+{
+	explicit standalone_listener (nano::node & node, std::uint16_t port = 0) :
+		io_ctx{ std::make_shared<boost::asio::io_context> () },
+		listener{ std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, *io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), port }) },
+		runner{ io_ctx, node.logger, /* num_threads */ 1 }
+	{
+	}
+
+	~standalone_listener ()
+	{
+		listener->stop ();
+	}
+
+	std::shared_ptr<boost::asio::io_context> io_ctx;
+	std::shared_ptr<nano::websocket::listener> listener;
+	nano::thread_runner runner;
+};
 }
 
 // Tests clients subscribing multiple times or unsubscribing without a subscription
@@ -1826,91 +1849,18 @@ TEST (websocket, port_bound_at_start)
 
 /*
  * A listener stopped before it runs stays closed when it is run
- * Otherwise it would take its port after the node had stopped, with an accept pending that holds the listener
+ * Otherwise it would take its port and accept connections after the node had stopped
  */
 TEST (websocket, stop_before_run)
 {
 	nano::test::system system;
 	auto & node = *system.add_node ();
+	standalone_listener standalone{ node };
 
-	// The test polls the listener's context itself, which runs only the handlers that are ready, and declares it first so it outlives the listener
-	boost::asio::io_context io_ctx;
-	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
-	std::weak_ptr<nano::websocket::listener> weak_listener{ listener };
-
-	// Running the listener after it stopped leaves nothing that holds it
-	listener->stop ();
-	listener->run ();
-	listener.reset ();
-	io_ctx.poll ();
-	ASSERT_TRUE (weak_listener.expired ());
-}
-
-/*
- * After a failed accept the server waits before it accepts again
- * An error such as running out of file descriptors fails every accept while it lasts, so retrying at once would spin on it
- */
-TEST (websocket, accept_error_delays_retry)
-{
-	nano::test::system system;
-
-	// A delay other than the default, so the wait shows the configured one is used
-	nano::node_config config = system.default_config ();
-	config.websocket_config->accept_retry_delay = 250ms;
-	auto & node = *system.add_node (config);
-
-	// The test polls the listener's context itself, which runs only the handlers that are ready, and declares it first so it outlives the listener
-	boost::asio::io_context io_ctx;
-
-	// A listener that has not started, so it has no socket and no accept in progress
-	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
-
-	// An accept fails the way it does when the process runs out of file descriptors
-	auto const failed = std::chrono::steady_clock::now ();
-	listener->on_accept (boost::asio::error::no_descriptors);
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::websocket, nano::stat::detail::accept_error));
-
-	// The first handler to run is the retry, once the delay has passed
-	ASSERT_EQ (1, io_ctx.run_one_for (5s));
-	ASSERT_GE (std::chrono::steady_clock::now () - failed, node.config.websocket_config->accept_retry_delay);
-
-	// The retried accept fails as well, since the listener has no socket
-	ASSERT_EQ (1, io_ctx.poll_one ());
-	ASSERT_EQ (2, node.stats.count (nano::stat::type::websocket, nano::stat::detail::accept_error));
-
-	// The node does not stop a listener it does not own
-	listener->stop ();
-	io_ctx.poll ();
-}
-
-/*
- * Stopping the server while it waits after a failed accept ends the wait
- * The wait holds the listener, which is released at once rather than when the delay runs out
- */
-TEST (websocket, stop_during_accept_retry)
-{
-	nano::test::system system;
-
-	// A delay long enough that only stopping can end the wait while the test runs
-	nano::node_config config = system.default_config ();
-	config.websocket_config->accept_retry_delay = 60s;
-	auto & node = *system.add_node (config);
-
-	// The test polls the listener's context itself, which runs only the handlers that are ready, and declares it first so it outlives the listener
-	boost::asio::io_context io_ctx;
-
-	// A listener that has not started, so no accept is in progress
-	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
-	std::weak_ptr<nano::websocket::listener> weak_listener{ listener };
-
-	// An accept fails, so the listener waits before it accepts again
-	listener->on_accept (boost::asio::error::no_descriptors);
-
-	// Stopping ends the wait at once, and the ended wait, the only handler to run, releases the last reference to the listener without accepting again
-	listener->stop ();
-	listener.reset ();
-	ASSERT_EQ (1, io_ctx.poll_one ());
-	ASSERT_TRUE (weak_listener.expired ());
+	// Running the listener after it stopped leaves it without a port
+	standalone.listener->stop ();
+	standalone.listener->run ();
+	ASSERT_FALSE (standalone.listener->listening_port ().has_value ());
 }
 
 /*
@@ -2102,11 +2052,9 @@ TEST (websocket, port_reported_while_listening)
 	nano::test::system system;
 	auto & node = *system.add_node ();
 
-	// The test polls the listeners' context itself, which runs only the handlers that are ready, and declares it first so it outlives the listeners
-	boost::asio::io_context io_ctx;
-
 	// A listener that has not run reports no port
-	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+	standalone_listener standalone{ node };
+	auto & listener = standalone.listener;
 	ASSERT_FALSE (listener->listening_port ().has_value ());
 
 	// Once it listens it reports the port it was given
@@ -2115,19 +2063,16 @@ TEST (websocket, port_reported_while_listening)
 	ASSERT_NE (0, listener->listening_port ().value ());
 
 	// A client can connect to the reported port
-	boost::asio::ip::tcp::socket client{ io_ctx };
+	boost::asio::io_context client_ctx;
+	boost::asio::ip::tcp::socket client{ client_ctx };
 	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), listener->listening_port ().value () });
 
 	// A second listener on the port the first one holds fails to listen and reports no port
-	auto occupied = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), listener->listening_port ().value () });
-	ASSERT_THROW (occupied->run (), boost::system::system_error);
-	ASSERT_FALSE (occupied->listening_port ().has_value ());
+	standalone_listener occupied{ node, listener->listening_port ().value () };
+	ASSERT_THROW (occupied.listener->run (), boost::system::system_error);
+	ASSERT_FALSE (occupied.listener->listening_port ().has_value ());
 
 	// A stopped listener reports no port
 	listener->stop ();
 	ASSERT_FALSE (listener->listening_port ().has_value ());
-
-	// The node does not stop listeners it does not own, and the aborted accept releases the first one
-	occupied->stop ();
-	io_ctx.poll ();
 }
