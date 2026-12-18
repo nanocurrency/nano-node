@@ -12,6 +12,8 @@ add_library(
   ledger_context.cpp
   make_store.hpp
   make_store.cpp
+  message_samples.hpp
+  message_samples.cpp
   network.hpp
   network.cpp
   peer.hpp

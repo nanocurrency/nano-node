@@ -1,0 +1,72 @@
+name: Fuzzers
+
+on: [ push, pull_request, workflow_dispatch ]
+
+env:
+  # Only the develop branch populates the cache.
+  SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/develop' && 'READ_WRITE' || 'READ_ONLY' }}
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: submodule.fetchJobs
+  GIT_CONFIG_VALUE_0: 8
+
+jobs:
+  linux_fuzzers:
+    name: Linux [${{ matrix.SANITIZER }} | ${{ matrix.COMPILER }}]
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # libFuzzer comes with clang only
+        COMPILER: [ clang ]
+        SANITIZER: [ ASAN ]
+    runs-on: ubuntu-24.04
+    env:
+      COMPILER: ${{ matrix.COMPILER }}
+      SANITIZER: ${{ matrix.SANITIZER }}
+      CMAKE_C_COMPILER_LAUNCHER: sccache
+      CMAKE_CXX_COMPILER_LAUNCHER: sccache
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_VERSION: linux-fuzzers-${{ matrix.SANITIZER }}-${{ matrix.COMPILER }}
+      SCCACHE_IDLE_TIMEOUT: "0"
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: "recursive"
+
+      - name: Prepare
+        run: sudo -E ci/prepare/linux/prepare.sh
+
+      - name: Setup sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - name: Build Fuzzers
+        id: build
+        run: ci/build-fuzzers.sh
+
+      - name: Build cache stats
+        if: always()
+        run: sccache --show-stats
+
+      - name: Run Fuzzers
+        # Sanitizer reports go to files of their own, which the Reports step prints whole; only here, so the build's own tools still report on stderr
+        env:
+          ASAN_OPTIONS: log_exe_name=1:log_path=sanitizer_report:suppressions=../asan_suppressions
+          UBSAN_OPTIONS: log_exe_name=1:log_path=sanitizer_report:print_stacktrace=1
+        run: timeout -sKILL 15m ../ci/run-fuzzers.sh
+        working-directory: build
+
+      - name: Reports
+        if: steps.build.outcome == 'success' && (success() || failure())
+        run: ../ci/show-sanitizer-reports.sh
+        working-directory: build
+
+      - name: Upload Reports
+        if: steps.build.outcome == 'success' && failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: fuzz-reports-${{ matrix.SANITIZER }}-${{ matrix.COMPILER }}
+          path: |
+            build/fuzz/reports
+            build/sanitizer_report*

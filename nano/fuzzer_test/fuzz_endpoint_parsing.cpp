@@ -1,4 +1,8 @@
-#include <nano/node/common.hpp>
+#include <nano/node/endpoint.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
 
 /** Fuzz endpoint parsing */
 void fuzz_endpoint_parsing (uint8_t const * Data, size_t Size)

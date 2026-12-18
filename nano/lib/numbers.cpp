@@ -179,7 +179,7 @@ char account_encode (uint8_t value)
 uint8_t account_decode (char value)
 {
 	debug_assert (value >= '0');
-	debug_assert (value <= '~');
+	debug_assert (value <= 0x7f); // The last character the table covers
 	auto result (account_reverse[value - 0x30]);
 	if (result != '~')
 	{

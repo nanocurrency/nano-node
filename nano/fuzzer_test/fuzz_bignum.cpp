@@ -1,4 +1,9 @@
-#include <nano/node/common.hpp>
+#include <nano/lib/numbers.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
 
 /** Fuzz decimal, hex and account parsing */
 void fuzz_bignum_parsers (uint8_t const * Data, size_t Size)
