@@ -560,6 +560,7 @@ void nano::node::start ()
 	block_processor.start ();
 	active.start ();
 	vote_generator.start ();
+	http_callbacks.start ();
 	cementing_set.start ();
 	scheduler.start ();
 	vote_replier.start ();
@@ -575,7 +576,6 @@ void nano::node::start ()
 	vote_router.start ();
 	online_reps.start ();
 	monitor.start ();
-	http_callbacks.start ();
 	pruning.start ();
 	vote_rebroadcaster.start ();
 	block_rebroadcaster.start ();
