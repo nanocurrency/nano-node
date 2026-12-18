@@ -100,7 +100,7 @@ TEST (websocket, subscription_edge)
 	ASSERT_EQ (0, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
 	auto task = ([config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
 		ASSERT_TRUE (client.await_ack ());
 		EXPECT_EQ (1, node1->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
@@ -131,7 +131,7 @@ TEST (websocket, confirmation)
 	std::atomic<bool> ack_ready{ false };
 	std::atomic<bool> unsubscribed{ false };
 	auto task = ([&ack_ready, &unsubscribed, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
 		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -206,7 +206,7 @@ TEST (websocket, started_election)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "started_election", "ack": "true"})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -254,7 +254,7 @@ TEST (websocket, stopped_election)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "stopped_election", "ack": "true"})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -304,7 +304,7 @@ TEST (websocket, confirmation_options)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task1 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "accounts": ["xrb_invalid"]}})json");
 		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -343,7 +343,7 @@ TEST (websocket, confirmation_options)
 
 	ack_ready = false;
 	auto task2 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "all_local_accounts": "true", "include_election_info": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -405,7 +405,7 @@ TEST (websocket, confirmation_options)
 
 	ack_ready = false;
 	auto task3 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "all_local_accounts": "true"}})json");
 		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -447,7 +447,7 @@ TEST (websocket, confirmation_options_votes)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task1 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_election_info_with_votes": "true", "include_block": "false"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -534,7 +534,7 @@ TEST (websocket, confirmation_options_linked_account)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task1 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -592,7 +592,7 @@ TEST (websocket, confirmation_options_linked_account)
 
 	ack_ready = false;
 	auto task2 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -645,7 +645,7 @@ TEST (websocket, confirmation_options_linked_account)
 
 	ack_ready = false;
 	auto task3 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -705,7 +705,7 @@ TEST (websocket, confirmation_options_sideband)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task1 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"confirmation_type": "active_quorum", "include_block": "false", "include_sideband_info": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -776,7 +776,7 @@ TEST (websocket, confirmation_options_update)
 	std::atomic<bool> added{ false };
 	std::atomic<bool> deleted{ false };
 	auto task = ([&added, &deleted, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		// Subscribe initially with empty options, everything will be filtered
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {}})json");
 		ASSERT_TRUE (client.await_ack ());
@@ -850,7 +850,7 @@ TEST (websocket, vote)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "vote", "ack": true})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -913,7 +913,7 @@ TEST (websocket, vote_options_type)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "vote", "ack": true, "options": {"include_replays": "true", "include_indeterminate": "false"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -954,7 +954,7 @@ TEST (websocket, vote_options_representatives)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task1 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		std::string message = boost::str (boost::format (R"json({"action": "subscribe", "topic": "vote", "ack": "true", "options": {"representatives": ["%1%"]}})json") % nano::dev::genesis_key.pub.to_account ());
 		client.send_message (message);
 		ASSERT_TRUE (client.await_ack ());
@@ -998,7 +998,7 @@ TEST (websocket, vote_options_representatives)
 
 	ack_ready = false;
 	auto task2 = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "vote", "ack": "true", "options": {"representatives": ["xrb_invalid"]}})json");
 		ASSERT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -1032,7 +1032,7 @@ TEST (websocket, work)
 	// Subscribe to work and wait for response asynchronously
 	std::atomic<bool> ack_ready{ false };
 	auto task = ([&ack_ready, config, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "work", "ack": true})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -1098,7 +1098,7 @@ TEST (websocket, ws_keepalive)
 	auto node1 (system.add_node (config));
 
 	auto task = ([&node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "ping"})json");
 		ASSERT_TRUE (client.await_ack ());
 	});
@@ -1123,7 +1123,7 @@ TEST (websocket, telemetry)
 
 	std::atomic<bool> done{ false };
 	auto task = ([config = node1->config, &node1, &done] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "telemetry", "ack": true})json");
 		EXPECT_TRUE (client.await_ack ());
 		done = true;
@@ -1177,7 +1177,7 @@ TEST (websocket, new_unconfirmed_block)
 
 	std::atomic<bool> ack_ready{ false };
 	auto task = ([&ack_ready, config, node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "new_unconfirmed_block", "ack": "true"})json");
 		EXPECT_TRUE (client.await_ack ());
 		ack_ready = true;
@@ -1256,7 +1256,7 @@ TEST (websocket, confirmation_options_independent)
 
 	// Client 1: Subscribe with include_block = true but no sideband
 	auto client1_task = ([&client1_done, &client1_response, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"include_block": "true", "include_sideband_info": "false"}})json");
 		ASSERT_TRUE (client.await_ack ());
 		auto response = client.get_response ();
@@ -1266,7 +1266,7 @@ TEST (websocket, confirmation_options_independent)
 
 	// Client 2: Subscribe with include_block = true AND include_sideband_info = true
 	auto client2_task = ([&client2_done, &client2_response, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": "true", "options": {"include_block": "true", "include_sideband_info": "true"}})json");
 		ASSERT_TRUE (client.await_ack ());
 		auto response = client.get_response ();
@@ -1337,7 +1337,7 @@ TEST (websocket, confirmation_resubscribe_during_broadcast)
 	// Client churns through confirmation subscriptions, then settles on the final options and waits for one confirmation
 	std::atomic<bool> subscribed{ false };
 	auto task = ([&subscribed, &node1] () {
-		fake_websocket_client client (node1->websocket.server->listening_port ());
+		fake_websocket_client client (node1->websocket.server->listening_port ().value ());
 
 		// Each round subscribes, swaps the options and unsubscribes again, these options only pass inactive confirmations
 		for (int i = 0; i < 200; ++i)
@@ -1449,7 +1449,7 @@ TEST (websocket, stop_with_unresponsive_client)
 	std::future<void> stop;
 
 	// The client subscribes and then reads nothing more
-	fake_websocket_client client (node->websocket.server->listening_port ());
+	fake_websocket_client client (node->websocket.server->listening_port ().value ());
 	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
 	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
@@ -1478,10 +1478,10 @@ TEST (websocket, stop_during_upgrade)
 	// A client connects but never sends the upgrade request
 	boost::asio::io_context client_ctx;
 	boost::asio::ip::tcp::socket client{ client_ctx };
-	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), node->websocket.server->listening_port () });
+	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), node->websocket.server->listening_port ().value () });
 
 	// Connections are accepted in order, so once a later client has upgraded, the first connection is waiting for its own upgrade
-	fake_websocket_client later_client (node->websocket.server->listening_port ());
+	fake_websocket_client later_client (node->websocket.server->listening_port ().value ());
 
 	// The server stops while the first connection waits for the upgrade
 	node->websocket.server->stop ();
@@ -1509,7 +1509,7 @@ TEST (websocket, stop_closes_sessions)
 	auto node = system.add_node (config);
 
 	// The client subscribes, so its session is open
-	fake_websocket_client client (node->websocket.server->listening_port ());
+	fake_websocket_client client (node->websocket.server->listening_port ().value ());
 	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
 	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
@@ -1541,7 +1541,7 @@ TEST (websocket, upgrade_timeout)
 	// A client connects but never sends the upgrade request
 	boost::asio::io_context client_ctx;
 	boost::asio::ip::tcp::socket client{ client_ctx };
-	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), node->websocket.server->listening_port () });
+	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), node->websocket.server->listening_port ().value () });
 
 	// Once the timeout passes, the connection ends without the server sending anything
 	std::optional<boost::system::error_code> result;
@@ -1567,7 +1567,7 @@ TEST (websocket, idle_timeout_unanswered)
 	auto node = system.add_node (config);
 
 	// The client subscribes and then reads nothing more, so it never answers a ping
-	fake_websocket_client client (node->websocket.server->listening_port ());
+	fake_websocket_client client (node->websocket.server->listening_port ().value ());
 	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
 	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
@@ -1588,7 +1588,7 @@ TEST (websocket, idle_timeout_answered)
 	auto node = system.add_node (config);
 
 	// The client subscribes and sends nothing more
-	fake_websocket_client client (node->websocket.server->listening_port ());
+	fake_websocket_client client (node->websocket.server->listening_port ().value ());
 	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
 	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
@@ -1612,7 +1612,7 @@ TEST (websocket, close_timeout)
 	auto node = system.add_node (config);
 
 	// The client subscribes and then reads nothing more
-	fake_websocket_client client (node->websocket.server->listening_port ());
+	fake_websocket_client client (node->websocket.server->listening_port ().value ());
 	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
 	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
@@ -1639,7 +1639,7 @@ TEST (websocket, close_without_timeout)
 	auto node = system.add_node (config);
 
 	// The client subscribes and then reads nothing more
-	fake_websocket_client client (node->websocket.server->listening_port ());
+	fake_websocket_client client (node->websocket.server->listening_port ().value ());
 	client.send_message (R"json({"action": "subscribe", "topic": "confirmation"})json");
 	ASSERT_TIMELY_EQ (5s, 1, node->websocket.server->subscriber_count (nano::websocket::topic::confirmation));
 
@@ -1668,7 +1668,7 @@ TEST (websocket, confirmation_fork_cache_send)
 	auto const deadline = std::chrono::duration_cast<std::chrono::seconds> (20s * nano::test::deadline_scaling_factor ());
 	std::atomic<bool> subscribed{ false };
 	auto task = ([&subscribed, &node, deadline] () {
-		fake_websocket_client client (node.websocket.server->listening_port ());
+		fake_websocket_client client (node.websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true", "include_sideband_info": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		subscribed = true;
@@ -1735,7 +1735,7 @@ TEST (websocket, confirmation_fork_cache_change)
 	auto const deadline = std::chrono::duration_cast<std::chrono::seconds> (20s * nano::test::deadline_scaling_factor ());
 	std::atomic<bool> subscribed{ false };
 	auto task = ([&subscribed, &node, deadline] () {
-		fake_websocket_client client (node.websocket.server->listening_port ());
+		fake_websocket_client client (node.websocket.server->listening_port ().value ());
 		client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true, "options": {"confirmation_type": "active_quorum", "include_block": "true", "include_linked_account": "true", "include_sideband_info": "true"}})json");
 		EXPECT_TRUE (client.await_ack ());
 		subscribed = true;
@@ -1817,11 +1817,11 @@ TEST (websocket, port_bound_at_start)
 
 	// A node that is built but not started has no socket for the server, so it reports no port
 	nano::node_scope_guard node{ std::make_shared<nano::node> (nano::unique_path (), config, system.work, nano::node_flags{}) };
-	ASSERT_THROW (node->websocket.server->listening_port (), boost::system::system_error);
+	ASSERT_FALSE (node->websocket.server->listening_port ().has_value ());
 
 	// Starting the node takes a port
 	node->start ();
-	ASSERT_NE (0, node->websocket.server->listening_port ());
+	ASSERT_NE (0, node->websocket.server->listening_port ().value ());
 }
 
 /*
@@ -2053,7 +2053,7 @@ TEST (websocket, subscribe_ack_precedes_confirmations)
 		int out_of_order = 0;
 		for (int round = 0; round < 25; ++round)
 		{
-			fake_websocket_client client (node->websocket.server->listening_port ());
+			fake_websocket_client client (node->websocket.server->listening_port ().value ());
 			client.send_message (R"json({"action": "subscribe", "topic": "confirmation", "ack": true})json");
 			auto acked = client.await_ack ();
 			auto next = client.get_response ();
@@ -2091,4 +2091,43 @@ TEST (websocket, subscribe_ack_precedes_confirmations)
 	auto out_of_order = future.get ();
 	ASSERT_TRUE (out_of_order.has_value ());
 	ASSERT_EQ (0, out_of_order.value ());
+}
+
+/*
+ * The server reports a port only while it listens: not before it runs, not after it failed to listen and not after it stops
+ * A caller can ask at any time, and a port it gets is one the server accepts connections on
+ */
+TEST (websocket, port_reported_while_listening)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// The test polls the listeners' context itself, which runs only the handlers that are ready, and declares it first so it outlives the listeners
+	boost::asio::io_context io_ctx;
+
+	// A listener that has not run reports no port
+	auto listener = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 });
+	ASSERT_FALSE (listener->listening_port ().has_value ());
+
+	// Once it listens it reports the port it was given
+	listener->run ();
+	ASSERT_TRUE (listener->listening_port ().has_value ());
+	ASSERT_NE (0, listener->listening_port ().value ());
+
+	// A client can connect to the reported port
+	boost::asio::ip::tcp::socket client{ io_ctx };
+	client.connect (nano::endpoint{ boost::asio::ip::address_v6::loopback (), listener->listening_port ().value () });
+
+	// A second listener on the port the first one holds fails to listen and reports no port
+	auto occupied = std::make_shared<nano::websocket::listener> (*node.config.websocket_config, node.logger, node, node.wallets, io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), listener->listening_port ().value () });
+	ASSERT_THROW (occupied->run (), boost::system::system_error);
+	ASSERT_FALSE (occupied->listening_port ().has_value ());
+
+	// A stopped listener reports no port
+	listener->stop ();
+	ASSERT_FALSE (listener->listening_port ().has_value ());
+
+	// The node does not stop listeners it does not own, and the aborted accept releases the first one
+	occupied->stop ();
+	io_ctx.poll ();
 }
