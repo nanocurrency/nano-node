@@ -1025,3 +1025,54 @@ TEST (vote, serialize_known_answer_version_2)
 	ASSERT_EQ (nano::vote_version::v2, parsed.version);
 	ASSERT_EQ (hashes, parsed.hashes);
 }
+
+/*
+ * A version 2 vote cut short anywhere does not read, framed or as a bare body, while the whole of either reads
+ */
+TEST (vote, deserialize_truncated_version_2)
+{
+	// A valid version 2 vote over two hashes at roots of both shapes, framed and bare
+	nano::keypair key;
+	std::vector<nano::qualified_hash> const hashes{ { nano::block_hash{ 1 }, nano::qualified_root{ nano::root{ 7 }, nano::block_hash{ 7 } } }, { nano::block_hash{ 2 }, nano::qualified_root{ nano::root{ 8 }, nano::block_hash{ 0 } } } };
+	nano::vote const vote{ key.pub, key.prv, 0x1230, 0, hashes, nano::vote_version::v2 };
+	std::vector<uint8_t> framed;
+	{
+		nano::vectorstream stream (framed);
+		vote.serialize (stream);
+	}
+	std::vector<uint8_t> body;
+	{
+		nano::vectorstream stream (body);
+		vote.serialize_body (stream);
+	}
+
+	// Every length short of the whole frame fails to read
+	for (std::size_t length = 0; length < framed.size (); ++length)
+	{
+		bool error = false;
+		nano::bufferstream stream (framed.data (), length);
+		nano::vote const read{ error, stream };
+		ASSERT_TRUE (error) << length;
+	}
+
+	// So does every length short of the whole body
+	for (std::size_t length = 0; length < body.size (); ++length)
+	{
+		bool error = false;
+		nano::bufferstream stream (body.data (), length);
+		nano::vote const read{ error, stream, /* count */ 2, nano::vote_version::v2 };
+		ASSERT_TRUE (error) << length;
+	}
+
+	// The whole frame and the whole body read as the same vote
+	bool framed_error = false;
+	nano::bufferstream framed_stream (framed.data (), framed.size ());
+	nano::vote const framed_read{ framed_error, framed_stream };
+	ASSERT_FALSE (framed_error);
+	ASSERT_EQ (vote, framed_read);
+	bool body_error = false;
+	nano::bufferstream body_stream (body.data (), body.size ());
+	nano::vote const body_read{ body_error, body_stream, /* count */ 2, nano::vote_version::v2 };
+	ASSERT_FALSE (body_error);
+	ASSERT_EQ (vote, body_read);
+}

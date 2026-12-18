@@ -1140,3 +1140,39 @@ TEST (block, state_known_answer)
 	ASSERT_NE (nullptr, parsed);
 	ASSERT_EQ (*block, *parsed);
 }
+
+/*
+ * A block body cut short anywhere does not read, for every block type, while the whole body does
+ */
+TEST (block, deserialize_truncated)
+{
+	// One block of each type
+	nano::block_builder builder;
+	std::vector<std::shared_ptr<nano::block>> const blocks{
+		builder.send ().previous (1).destination (2).balance (3).sign_zero ().work (4).build (),
+		builder.receive ().previous (1).source (2).sign_zero ().work (3).build (),
+		builder.open ().source (1).representative (2).account (3).sign_zero ().work (4).build (),
+		builder.change ().previous (1).representative (2).sign_zero ().work (3).build (),
+		builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ()
+	};
+	for (auto const & block : blocks)
+	{
+		SCOPED_TRACE (nano::to_string (block->type ()));
+		std::vector<uint8_t> bytes;
+		{
+			nano::vectorstream stream (bytes);
+			block->serialize (stream);
+		}
+
+		// Every length short of the whole body fails to read
+		for (std::size_t length = 0; length < bytes.size (); ++length)
+		{
+			nano::bufferstream stream (bytes.data (), length);
+			ASSERT_EQ (nullptr, nano::deserialize_block (stream, block->type ())) << length;
+		}
+
+		// The whole body reads
+		nano::bufferstream stream (bytes.data (), bytes.size ());
+		ASSERT_NE (nullptr, nano::deserialize_block (stream, block->type ()));
+	}
+}

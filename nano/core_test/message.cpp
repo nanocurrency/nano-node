@@ -2979,6 +2979,23 @@ TEST (message, bulk_pull_known_answer)
 }
 
 /*
+ * A bulk_pull whose count block does not start with a zero byte is refused
+ */
+TEST (message, bulk_pull_count_leading_byte)
+{
+	// A bulk_pull with a count, its count block starting with 01 where a zero byte belongs
+	auto const bytes = header_hex (nano::messages::message_type::bulk_pull, "0100")
+	+ std::string (64, '1') // start
+	+ std::string (64, '2') // end
+	+ "01" // not zero
+	+ "04030201" // count, low byte first
+	+ "000000"; // unused
+
+	// The message does not parse
+	ASSERT_EQ (nano::to_string (nano::deserialize_message_status::invalid_bulk_pull_message), reserialized_hex (bytes));
+}
+
+/*
  * A bulk_pull_account keeps its bytes on the wire: the account, the minimum amount in big endian and the flags
  */
 TEST (message, bulk_pull_account_known_answer)
