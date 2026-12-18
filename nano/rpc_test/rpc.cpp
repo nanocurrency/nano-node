@@ -26,6 +26,7 @@
 #include <nano/node/node_rpc_config.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
+#include <nano/node/rpc_callbacks.hpp>
 #include <nano/node/scheduler/component.hpp>
 #include <nano/node/scheduler/manual.hpp>
 #include <nano/node/scheduler/priority.hpp>
@@ -6151,9 +6152,9 @@ TEST (rpc, block_confirm_confirmed)
 	auto path (nano::unique_path ());
 	nano::node_config config;
 	config.peering_port = system.get_available_port ();
-	config.callback_address = "localhost";
-	config.callback_port = system.get_available_port ();
-	config.callback_target = "/";
+	config.http_callbacks->address = "localhost";
+	config.http_callbacks->port = system.get_available_port ();
+	config.http_callbacks->target = "/";
 	auto node = add_ipc_enabled_node (system, config);
 	{
 		auto transaction = node->ledger.tx_begin_read ();

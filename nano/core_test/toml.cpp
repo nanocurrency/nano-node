@@ -24,6 +24,7 @@
 #include <nano/node/network.hpp>
 #include <nano/node/peer_history.hpp>
 #include <nano/node/repcrawler.hpp>
+#include <nano/node/rpc_callbacks.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/optimistic.hpp>
 #include <nano/node/scheduler/priority.hpp>
@@ -193,9 +194,9 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.websocket_config->idle_timeout, defaults.node.websocket_config->idle_timeout);
 	ASSERT_EQ (conf.node.websocket_config->accept_retry_delay, defaults.node.websocket_config->accept_retry_delay);
 
-	ASSERT_EQ (conf.node.callback_address, defaults.node.callback_address);
-	ASSERT_EQ (conf.node.callback_port, defaults.node.callback_port);
-	ASSERT_EQ (conf.node.callback_target, defaults.node.callback_target);
+	ASSERT_EQ (conf.node.http_callbacks->address, defaults.node.http_callbacks->address);
+	ASSERT_EQ (conf.node.http_callbacks->port, defaults.node.http_callbacks->port);
+	ASSERT_EQ (conf.node.http_callbacks->target, defaults.node.http_callbacks->target);
 
 	ASSERT_EQ (conf.node.ipc_config->transport_domain.allow_unsafe, defaults.node.ipc_config->transport_domain.allow_unsafe);
 	ASSERT_EQ (conf.node.ipc_config->transport_domain.enabled, defaults.node.ipc_config->transport_domain.enabled);
@@ -673,9 +674,9 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.websocket_config->idle_timeout, defaults.node.websocket_config->idle_timeout);
 	ASSERT_NE (conf.node.websocket_config->accept_retry_delay, defaults.node.websocket_config->accept_retry_delay);
 
-	ASSERT_NE (conf.node.callback_address, defaults.node.callback_address);
-	ASSERT_NE (conf.node.callback_port, defaults.node.callback_port);
-	ASSERT_NE (conf.node.callback_target, defaults.node.callback_target);
+	ASSERT_NE (conf.node.http_callbacks->address, defaults.node.http_callbacks->address);
+	ASSERT_NE (conf.node.http_callbacks->port, defaults.node.http_callbacks->port);
+	ASSERT_NE (conf.node.http_callbacks->target, defaults.node.http_callbacks->target);
 
 	ASSERT_NE (conf.node.ipc_config->transport_domain.allow_unsafe, defaults.node.ipc_config->transport_domain.allow_unsafe);
 	ASSERT_NE (conf.node.ipc_config->transport_domain.enabled, defaults.node.ipc_config->transport_domain.enabled);
