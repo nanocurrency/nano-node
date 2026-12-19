@@ -374,9 +374,9 @@ TEST (block_store, genesis)
 	auto store = nano::test::make_store ();
 	auto transaction (store->tx_begin_write ());
 	nano::ledger::seed_genesis (*store, transaction, nano::dev::constants);
-	auto const entry = store->account.get (transaction, nano::dev::genesis_key.pub);
-	ASSERT_TRUE (entry);
-	auto const & info = entry.value ();
+	auto const stored_info = store->account.get (transaction, nano::dev::genesis_key.pub);
+	ASSERT_TRUE (stored_info);
+	auto const & info = stored_info.value ();
 	ASSERT_EQ (nano::dev::genesis->hash (), info.head);
 	auto block1 (store->block.get (transaction, info.head));
 	ASSERT_NE (nullptr, block1);

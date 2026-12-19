@@ -898,3 +898,88 @@ TEST (block_processor, forced_rollback_in_batch)
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
 	ASSERT_EQ (node.ledger.block_count (), 2);
 }
+
+/*
+ * A state block of an account that is not open yet, on top of another account's block, has nothing to wait for: its previous block is in the ledger already
+ * It is refused over its position instead of being kept in unchecked, while a block whose previous block has not arrived is kept there and lands once it does
+ * The block processor counts a batch as notified after its results were handled, so unchecked is looked at once the block's batch is counted
+ */
+TEST (block_processor, predecessor_other_account_not_kept)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// Two sends to an account that is not open yet
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send1 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 1)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	auto send2 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send1->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 3)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (send1->hash ()))
+				 .build ();
+	ASSERT_EQ (nano::block_status::progress, node.process (send1));
+	ASSERT_EQ (nano::block_status::progress, node.process (send2));
+
+	// A block of that account on top of the other account's head is refused over its position, and unchecked does not keep it
+	auto misplaced = builder
+					 .state ()
+					 .account (key.pub)
+					 .previous (send2->hash ())
+					 .representative (key.pub)
+					 .balance (2)
+					 .link (send2->hash ())
+					 .sign (key.prv, key.pub)
+					 .work (*system.work.generate (send2->hash ()))
+					 .build ();
+	node.block_processor.add (misplaced, nano::block_source::live);
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::notify_processed));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::block_position));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::gap_previous));
+	ASSERT_EQ (0, node.unchecked.count ());
+
+	// The account's own second block, whose first has not arrived, is kept
+	auto open = builder
+				.state ()
+				.account (key.pub)
+				.previous (0)
+				.representative (key.pub)
+				.balance (1)
+				.link (send1->hash ())
+				.sign (key.prv, key.pub)
+				.work (*system.work.generate (key.pub))
+				.build ();
+	auto receive = builder
+				   .state ()
+				   .account (key.pub)
+				   .previous (open->hash ())
+				   .representative (key.pub)
+				   .balance (3)
+				   .link (send2->hash ())
+				   .sign (key.prv, key.pub)
+				   .work (*system.work.generate (open->hash ()))
+				   .build ();
+	node.block_processor.add (receive, nano::block_source::live);
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::notify_processed));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::gap_previous));
+	ASSERT_TRUE (node.unchecked.exists (nano::unchecked_key{ open->hash (), receive->hash () }));
+
+	// Once the first block arrives the second lands after it
+	node.block_processor.add (open, nano::block_source::live);
+	ASSERT_TIMELY (5s, node.block_or_pruned_exists (receive->hash ()));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::block_position));
+}
