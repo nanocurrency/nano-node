@@ -30,7 +30,7 @@ TEST (tcp_channels, no_self_incoming)
 	ASSERT_FALSE (node.network.merge_peer (node.network.endpoint ()));
 
 	// A connection forced to its own endpoint is dropped once the handshake shows its own node id, leaving no channel
-	ASSERT_TRUE (node.network.tcp_channels.start_tcp (node.network.endpoint ()));
+	node.network.tcp_channels.start_tcp (node.network.endpoint ());
 	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::handshake, nano::stat::detail::invalid_node_id) >= 1);
 	ASSERT_TIMELY (5s, node.tcp_listener.all_sockets ().empty ());
 	ASSERT_TRUE (node.network.empty ());
@@ -250,7 +250,7 @@ TEST (tcp_channels, keepalive_idle)
 }
 
 /*
- * A channel at an endpoint the registry already holds is a duplicate under any node id, whether the registered channel is alive or dead, until a purge removes the old one
+ * A channel at an endpoint the registry already holds is refused as occupied under any other node id, whether the registered channel is alive or dead, until a purge removes the old one
  */
 TEST (tcp_channels, create_endpoint_in_use)
 {
@@ -269,23 +269,23 @@ TEST (tcp_channels, create_endpoint_in_use)
 		nano::transport::peer_info const peer{ .node_id = nano::keypair{}.pub, .protocol_version = node.network_params.network.protocol_version };
 		return node.network.tcp_channels.create (socket, std::make_shared<nano::transport::tcp_server> (node, socket), peer);
 	};
-	using channel_result = nano::transport::tcp_channels::channel_result;
+	using admission_result = nano::transport::admission_result;
 
 	// The first channel at the endpoint is admitted
 	auto const first = connect ();
-	ASSERT_EQ (channel_result::accepted, first.result);
+	ASSERT_EQ (admission_result::accepted, first.result);
 	ASSERT_EQ (first.channel, node.network.tcp_channels.find_channel (remote));
 
-	// Another node id at the same endpoint is a duplicate while the first channel is alive
+	// Another node id at the same endpoint finds it occupied while the first channel is alive
 	auto const second = connect ();
-	ASSERT_EQ (channel_result::duplicate, second.result);
+	ASSERT_EQ (admission_result::occupied, second.result);
 	ASSERT_EQ (nullptr, second.channel);
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_channels_rejected, nano::stat::detail::channel_duplicate_endpoint));
 
 	// A dead channel keeps its endpoint until a purge
 	first.channel->close ();
 	auto const third = connect ();
-	ASSERT_EQ (channel_result::duplicate, third.result);
+	ASSERT_EQ (admission_result::occupied, third.result);
 	ASSERT_EQ (nullptr, third.channel);
 	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp_channels_rejected, nano::stat::detail::channel_duplicate_endpoint));
 	ASSERT_EQ (first.channel, node.network.tcp_channels.find_channel (remote));
@@ -294,7 +294,53 @@ TEST (tcp_channels, create_endpoint_in_use)
 	node.network.tcp_channels.purge (std::chrono::steady_clock::now ());
 	ASSERT_EQ (nullptr, node.network.tcp_channels.find_channel (remote));
 	auto const fourth = connect ();
-	ASSERT_EQ (channel_result::accepted, fourth.result);
+	ASSERT_EQ (admission_result::accepted, fourth.result);
 	ASSERT_EQ (fourth.channel, node.network.tcp_channels.find_channel (remote));
 	ASSERT_EQ (1, node.network.tcp_channels.size ());
+}
+
+/*
+ * A second channel to a node id from the same IP is a duplicate only while the first one lives.
+ * Once the first has closed it just keeps its place until a purge, and the second is refused as occupied
+ */
+TEST (tcp_channels, create_duplicate_node_id)
+{
+	nano::test::system system;
+	// Without the maintenance purge a dead channel stays registered until the test purges it
+	nano::node_flags flags;
+	flags.disable_connection_purge = true;
+	auto & node = *system.add_node (flags);
+
+	// A listener that never accepts, so nothing closes the sockets connected to it from the far side
+	boost::asio::ip::tcp::acceptor acceptor{ node.io_ctx, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 0 } };
+	auto const remote = acceptor.local_endpoint ();
+	auto const node_id = nano::keypair{}.pub;
+	auto const connect = [&node, &remote, &node_id] () {
+		auto socket = std::make_shared<nano::transport::tcp_socket> (node);
+		EXPECT_FALSE (socket->blocking_connect (remote));
+		nano::transport::peer_info const peer{ .node_id = node_id, .protocol_version = node.network_params.network.protocol_version };
+		return node.network.tcp_channels.create (socket, std::make_shared<nano::transport::tcp_server> (node, socket), peer);
+	};
+	using admission_result = nano::transport::admission_result;
+
+	// The first channel to the node is admitted
+	auto const first = connect ();
+	ASSERT_EQ (admission_result::accepted, first.result);
+
+	// While it lives a second one is a duplicate
+	auto const second = connect ();
+	ASSERT_EQ (admission_result::duplicate, second.result);
+	ASSERT_EQ (nullptr, second.channel);
+
+	// Once it has closed the node is no longer connected, and its place stays occupied until a purge
+	first.channel->close ();
+	auto const third = connect ();
+	ASSERT_EQ (admission_result::occupied, third.result);
+	ASSERT_EQ (nullptr, third.channel);
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::tcp_channels_rejected, nano::stat::detail::channel_duplicate));
+
+	// After the purge a new channel to the node is admitted
+	node.network.tcp_channels.purge (std::chrono::steady_clock::now ());
+	auto const fourth = connect ();
+	ASSERT_EQ (admission_result::accepted, fourth.result);
 }

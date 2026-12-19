@@ -38,9 +38,9 @@ void nano::transport::tcp_channel::close ()
 	socket->close ();
 }
 
-void nano::transport::tcp_channel::close_async ()
+void nano::transport::tcp_channel::async_close (std::function<void (boost::system::error_code const &)> callback)
 {
-	socket->close_async ();
+	socket->async_close (std::move (callback));
 }
 
 void nano::transport::tcp_channel::start ()
@@ -57,9 +57,9 @@ asio::awaitable<void> nano::transport::tcp_channel::start_sending (nano::async::
 	auto const ended = co_await nano::async::settle (run_sending (condition));
 	debug_assert (strand.running_in_this_thread ());
 
-	if (ended.ec)
+	if (!ended.result)
 	{
-		node.logger.debug (nano::log::type::channel, "Sending stopped: {} ({})", ended.ec, get_remote_endpoint ());
+		node.logger.debug (nano::log::type::channel, "Sending stopped: {} ({})", ended.result.error (), get_remote_endpoint ());
 	}
 
 	// A bug in one connection must not take the node down, so it only closes that connection
@@ -70,7 +70,7 @@ asio::awaitable<void> nano::transport::tcp_channel::start_sending (nano::async::
 	}
 
 	// Ensure socket gets closed if task is stopped
-	close_async ();
+	async_close ();
 }
 
 void nano::transport::tcp_channel::stop ()

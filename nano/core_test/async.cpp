@@ -25,7 +25,7 @@ public:
 
 // Runs a coroutine through settle on a context of its own until it ends
 template <typename Result>
-nano::async::settled run_settled (asio::awaitable<Result> body)
+auto run_settled (asio::awaitable<Result> body)
 {
 	asio::io_context io_ctx;
 	auto fut = asio::co_spawn (io_ctx, nano::async::settle (std::move (body)), asio::use_future);
@@ -408,7 +408,7 @@ TEST (async, task_join_completed_on_io_thread)
 }
 
 /*
- * A coroutine that ends on its own settles with the error it returned, empty on success, and nothing unexpected
+ * A coroutine that ends on its own settles with what it returned, a value or an error, and nothing unexpected
  */
 TEST (async, settle_returned)
 {
@@ -416,21 +416,28 @@ TEST (async, settle_returned)
 	auto const succeeded = run_settled ([] () -> asio::awaitable<nano::io_result<void>> {
 		co_return nano::io_success ();
 	}());
-	ASSERT_FALSE (succeeded.ec);
+	ASSERT_FALSE (succeeded.result.error ());
 	ASSERT_FALSE (succeeded.unexpected);
+
+	// A body that succeeds with a value settles with that value
+	auto const valued = run_settled ([] () -> asio::awaitable<nano::io_result<int>> {
+		co_return 42;
+	}());
+	ASSERT_EQ (42, valued.result.value ());
+	ASSERT_FALSE (valued.unexpected);
 
 	// A body that fails settles with the code it returned
 	auto const failed = run_settled ([] () -> asio::awaitable<nano::io_result<void>> {
 		co_return boost::system::error_code{ asio::error::connection_reset };
 	}());
-	ASSERT_EQ (asio::error::connection_reset, failed.ec);
+	ASSERT_EQ (asio::error::connection_reset, failed.result.error ());
 	ASSERT_FALSE (failed.unexpected);
 
 	// A body without a result settles with an empty code
 	auto const finished = run_settled ([] () -> asio::awaitable<void> {
 		co_return;
 	}());
-	ASSERT_FALSE (finished.ec);
+	ASSERT_FALSE (finished.result.error ());
 	ASSERT_FALSE (finished.unexpected);
 }
 
@@ -452,7 +459,7 @@ TEST (async, settle_cancelled)
 
 	// The cancellation is reported as operation_aborted
 	auto const ended = fut.get ();
-	ASSERT_EQ (asio::error::operation_aborted, ended.ec);
+	ASSERT_EQ (asio::error::operation_aborted, ended.result.error ());
 	ASSERT_FALSE (ended.unexpected);
 }
 
@@ -466,7 +473,7 @@ TEST (async, settle_unexpected)
 		throw std::runtime_error ("test exception");
 		co_return nano::io_success ();
 	}());
-	ASSERT_EQ (std::error_code{ nano::error_common::exception }, thrown.ec);
+	ASSERT_EQ (std::error_code{ nano::error_common::exception }, thrown.result.error ());
 	ASSERT_EQ ("test exception", thrown.unexpected);
 
 	// A system error keeps its own code
@@ -474,7 +481,7 @@ TEST (async, settle_unexpected)
 		throw boost::system::system_error{ asio::error::connection_reset };
 		co_return;
 	}());
-	ASSERT_EQ (asio::error::connection_reset, system_error.ec);
+	ASSERT_EQ (asio::error::connection_reset, system_error.result.error ());
 	ASSERT_TRUE (system_error.unexpected);
 
 	// A thrown cancellation is unexpected like any other error, since a cancelled wait returns it
@@ -482,7 +489,7 @@ TEST (async, settle_unexpected)
 		throw boost::system::system_error{ asio::error::operation_aborted };
 		co_return;
 	}());
-	ASSERT_EQ (asio::error::operation_aborted, cancellation.ec);
+	ASSERT_EQ (asio::error::operation_aborted, cancellation.result.error ());
 	ASSERT_TRUE (cancellation.unexpected);
 
 	// So does a standard library system error, which is not the type asio throws
@@ -490,7 +497,7 @@ TEST (async, settle_unexpected)
 		throw std::system_error{ std::make_error_code (std::errc::timed_out) };
 		co_return;
 	}());
-	ASSERT_EQ (std::make_error_code (std::errc::timed_out), std_system_error.ec);
+	ASSERT_EQ (std::make_error_code (std::errc::timed_out), std_system_error.result.error ());
 	ASSERT_TRUE (std_system_error.unexpected);
 
 	// A thrown value that is not an exception class is caught as well
@@ -498,7 +505,7 @@ TEST (async, settle_unexpected)
 		throw 42;
 		co_return;
 	}());
-	ASSERT_EQ (std::error_code{ nano::error_common::exception }, unknown.ec);
+	ASSERT_EQ (std::error_code{ nano::error_common::exception }, unknown.result.error ());
 	ASSERT_EQ ("unknown exception", unknown.unexpected);
 }
 

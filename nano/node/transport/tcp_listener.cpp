@@ -142,6 +142,9 @@ void nano::transport::tcp_listener::stop ()
 	}
 	condition.notify_all ();
 
+	// Refused connects still waiting for the strand are reported here, nothing may be left to run it later
+	report_refused ();
+
 	if (task.joinable ())
 	{
 		task.cancel ();
@@ -263,50 +266,112 @@ void nano::transport::tcp_listener::timeout ()
 			connection.endpoint,
 			nano::log::seconds_delta (connection.socket->get_time_connected ()));
 
-			connection.socket->close_async (); // Schedule socket close, this is non-blocking, safe to call under lock
+			connection.socket->async_close (); // Schedule socket close, this is non-blocking, safe to call under lock
 		}
 	}
 }
 
-bool nano::transport::tcp_listener::connect (asio::ip::address ip, uint16_t port, nano::transport::connect_callback callback)
+void nano::transport::tcp_listener::connect (asio::ip::address ip, uint16_t port, nano::transport::connect_callback callback)
 {
-	nano::unique_lock<nano::mutex> lock{ mutex };
-
-	if (stopped)
-	{
-		return false; // Rejected
-	}
-
 	if (port == 0)
 	{
 		port = node.network_params.network.default_node_port;
 	}
 
+	nano::tcp_endpoint const endpoint{ ip, port };
+
+	nano::unique_lock<nano::mutex> lock{ mutex };
+
+	// Start the attempt unless a limit refuses it
+	auto const result = check_attempt (ip);
+	if (result == accept_result::accepted)
+	{
+		stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_initiate, nano::stat::dir::out);
+		logger.debug (nano::log::type::tcp_listener, "Initiating outgoing connection to: {}", endpoint);
+
+		auto task = std::make_shared<nano::async::task> (strand, connect_guarded (endpoint, std::move (callback)));
+		index.insert_attempt (endpoint, task, std::chrono::steady_clock::now ());
+
+		return; // Attempt started, the task reports its outcome
+	}
+
+	if (!callback)
+	{
+		return; // Refused with nobody to tell
+	}
+
+	// A stopped listener has nothing left to run the callback, so it is told here
+	if (stopped)
+	{
+		lock.unlock ();
+		callback (endpoint, to_error_code (result));
+
+		return;
+	}
+
+	// A refusal reaches the callback the way every other outcome does, on the strand once this call has returned
+	refused.push_back ({ endpoint, to_error_code (result), std::move (callback) });
+	lock.unlock ();
+
+	asio::post (strand, [this] () {
+		report_refused ();
+	});
+}
+
+void nano::transport::tcp_listener::report_refused ()
+{
+	std::deque<refused_connect> pending;
+	{
+		nano::lock_guard<nano::mutex> lock{ mutex };
+		pending.swap (refused);
+	}
+
+	// The callbacks run outside the lock, and one that throws against its contract does not cost the others their report
+	for (auto const & entry : pending)
+	{
+		try
+		{
+			entry.callback (entry.endpoint, entry.error);
+		}
+		catch (std::exception const & ex)
+		{
+			logger.error (nano::log::type::tcp_listener, "Connect callback threw an exception: {} ({})", ex.what (), entry.endpoint);
+		}
+		catch (...)
+		{
+			logger.error (nano::log::type::tcp_listener, "Connect callback threw an unknown exception ({})", entry.endpoint);
+		}
+	}
+}
+
+auto nano::transport::tcp_listener::check_attempt (asio::ip::address const & ip) const -> accept_result
+{
+	debug_assert (!mutex.try_lock ());
+
+	if (stopped)
+	{
+		return accept_result::rejected;
+	}
+
+	// Connects in flight, overall and to this IP
 	if (auto result = index.check_attempt (ip); result != tcp_listener_index::result::accepted)
 	{
 		stats.inc (nano::stat::type::tcp_listener_rejected, to_stat_detail (result), nano::stat::dir::out);
 		logger.debug (nano::log::type::tcp_listener, "Attempt limit reached: {}, rejected connection attempt: {}", to_string (result), ip);
 
-		return false; // Rejected
+		return to_accept_result (result);
 	}
 
+	// Blocklist, exclusions and the connection limits the new connection would count against
 	if (auto result = check_limits (ip, connection_type::outbound); result != accept_result::accepted)
 	{
 		stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_rejected, nano::stat::dir::out);
 		// Refusal reason should be logged earlier
 
-		return false; // Rejected
+		return result;
 	}
 
-	nano::tcp_endpoint const endpoint{ ip, port };
-
-	stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_initiate, nano::stat::dir::out);
-	logger.debug (nano::log::type::tcp_listener, "Initiating outgoing connection to: {}", endpoint);
-
-	auto task = std::make_shared<nano::async::task> (strand, connect_guarded (endpoint, std::move (callback)));
-	index.insert_attempt (endpoint, task, std::chrono::steady_clock::now ());
-
-	return true; // Attempt started
+	return accept_result::accepted;
 }
 
 auto nano::transport::tcp_listener::connect_guarded (asio::ip::tcp::endpoint endpoint, nano::transport::connect_callback callback) -> asio::awaitable<void>
@@ -326,27 +391,22 @@ auto nano::transport::tcp_listener::connect_guarded (asio::ip::tcp::endpoint end
 auto nano::transport::tcp_listener::connect_impl (asio::ip::tcp::endpoint endpoint, nano::transport::connect_callback callback) -> asio::awaitable<void>
 {
 	debug_assert (strand.running_in_this_thread ());
-	debug_assert (callback);
 
 	auto connected = co_await connect_socket (endpoint);
 	debug_assert (strand.running_in_this_thread ());
 
 	if (connected)
 	{
-		auto result = accept_guarded (std::move (connected->socket), connected->remote_endpoint, connection_type::outbound);
+		// The callback goes along: the connection's server reports how the handshake ended, a refusal is reported at once
+		auto result = accept_guarded (std::move (connected.value ().socket), connected.value ().remote_endpoint, connection_type::outbound, std::move (callback));
 		if (result.result == accept_result::accepted)
 		{
 			stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_success, nano::stat::dir::out);
 			logger.debug (nano::log::type::tcp_listener, "Successfully connected to: {}", endpoint);
-
-			callback (endpoint, {}); // No error
 		}
 		else
 		{
 			stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_failure, nano::stat::dir::out);
-
-			// Report the specific local-rejection reason to the callback
-			callback (endpoint, to_error_code (result.result));
 		}
 	}
 	else
@@ -355,7 +415,10 @@ auto nano::transport::tcp_listener::connect_impl (asio::ip::tcp::endpoint endpoi
 		stats.inc (nano::stat::type::tcp_listener_connect_ec, nano::to_stat_detail (connected.error ()));
 		logger.log (nano::log::level::debug, nano::log::type::tcp_listener, "Error connecting to: {} ({})", endpoint, connected.error ());
 
-		callback (endpoint, connected.error ());
+		if (callback)
+		{
+			callback (endpoint, connected.error ());
+		}
 	}
 }
 
@@ -381,7 +444,8 @@ asio::awaitable<void> nano::transport::tcp_listener::run ()
 
 		if (accepted)
 		{
-			auto result = accept_guarded (std::move (accepted->socket), accepted->remote_endpoint, connection_type::inbound);
+			// Nobody waits to hear how an inbound connection's handshake ended
+			auto result = accept_guarded (std::move (accepted.value ().socket), accepted.value ().remote_endpoint, connection_type::inbound, nullptr);
 			if (result.result != accept_result::accepted)
 			{
 				stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::accept_failure, nano::stat::dir::in);
@@ -478,7 +542,7 @@ auto nano::transport::tcp_listener::wait_available_slots () const -> asio::await
 	co_return nano::io_success ();
 }
 
-auto nano::transport::tcp_listener::accept_guarded (asio::ip::tcp::socket raw_socket, nano::tcp_endpoint const & remote_endpoint, connection_type type) -> accept_return
+auto nano::transport::tcp_listener::accept_guarded (asio::ip::tcp::socket raw_socket, nano::tcp_endpoint const & remote_endpoint, connection_type type, nano::transport::connect_callback callback) -> accept_return
 {
 	accept_return result{ accept_result::error };
 	std::optional<std::string> unexpected;
@@ -486,7 +550,7 @@ auto nano::transport::tcp_listener::accept_guarded (asio::ip::tcp::socket raw_so
 	// Admit the connection and tell the observers, keeping an exception from either in here
 	try
 	{
-		result = admit (std::move (raw_socket), remote_endpoint, type);
+		result = admit (std::move (raw_socket), remote_endpoint, type, std::move (callback));
 		if (result.result == accept_result::accepted)
 		{
 			connection_accepted.notify (result.socket, result.server);
@@ -510,7 +574,7 @@ auto nano::transport::tcp_listener::accept_guarded (asio::ip::tcp::socket raw_so
 		// A connection whose observer threw is already tracked, closing it lets the cleanup evict it
 		if (result.socket)
 		{
-			result.socket->close_async ();
+			result.socket->async_close ();
 		}
 
 		return { accept_result::error };
@@ -522,12 +586,19 @@ auto nano::transport::tcp_listener::accept_guarded (asio::ip::tcp::socket raw_so
 	}
 }
 
-auto nano::transport::tcp_listener::admit (asio::ip::tcp::socket raw_socket, nano::tcp_endpoint const & remote_endpoint, connection_type type) -> accept_return
+auto nano::transport::tcp_listener::admit (asio::ip::tcp::socket raw_socket, nano::tcp_endpoint const & remote_endpoint, connection_type type, nano::transport::connect_callback callback) -> accept_return
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
 
 	if (stopped)
 	{
+		lock.unlock ();
+
+		if (callback)
+		{
+			callback (remote_endpoint, to_error_code (accept_result::rejected));
+		}
+
 		return { accept_result::rejected };
 	}
 
@@ -553,6 +624,13 @@ auto nano::transport::tcp_listener::admit (asio::ip::tcp::socket raw_socket, nan
 			ex.code (), to_string (type));
 		}
 
+		lock.unlock ();
+
+		if (callback)
+		{
+			callback (remote_endpoint, to_error_code (result));
+		}
+
 		return { result };
 	}
 
@@ -561,7 +639,7 @@ auto nano::transport::tcp_listener::admit (asio::ip::tcp::socket raw_socket, nan
 
 	auto socket = std::make_shared<nano::transport::tcp_socket> (node, std::move (raw_socket), remote_endpoint, to_socket_endpoint (type));
 	auto server = std::make_shared<nano::transport::tcp_server> (node, socket);
-	server->start ();
+	server->start (std::move (callback));
 
 	index.insert (type, remote_endpoint, socket, server);
 
@@ -711,8 +789,9 @@ nano::transport::tcp_listener::accept_result nano::transport::to_accept_result (
 		case tcp_listener_index::result::max_outbound:
 			return accept_result::rejected_max_outbound;
 		case tcp_listener_index::result::max_attempts:
+			return accept_result::rejected_max_attempts;
 		case tcp_listener_index::result::max_attempts_per_ip:
-			break; // Attempt limits are settled before a connection is attempted
+			return accept_result::rejected_max_attempts_per_ip;
 	}
 	debug_assert (false);
 	return accept_result::rejected;
@@ -769,6 +848,10 @@ std::error_code nano::transport::to_error_code (nano::transport::tcp_listener::a
 			return nano::error_network::max_inbound_connections;
 		case accept_result::rejected_max_outbound:
 			return nano::error_network::max_outbound_connections;
+		case accept_result::rejected_max_attempts:
+			return nano::error_network::max_attempts;
+		case accept_result::rejected_max_attempts_per_ip:
+			return nano::error_network::max_attempts_per_ip;
 		case accept_result::error:
 			return nano::error_common::exception;
 		case accept_result::invalid:

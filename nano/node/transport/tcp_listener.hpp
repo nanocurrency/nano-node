@@ -184,15 +184,17 @@ class tcp_listener final
 public:
 	enum class accept_result
 	{
-		invalid,
-		accepted,
-		rejected,
-		rejected_excluded,
-		rejected_blocklisted,
-		rejected_max_per_ip,
-		rejected_max_per_subnetwork,
-		rejected_max_inbound,
-		rejected_max_outbound,
+		invalid, // Zero value of an unset result, never a verdict
+		accepted, // Within the limits, the connection or the connect may go ahead
+		rejected, // The listener has stopped
+		rejected_excluded, // The peer is on the exclusion list
+		rejected_blocklisted, // The peer is blocklisted
+		rejected_max_per_ip, // Too many connections with the IP
+		rejected_max_per_subnetwork, // Too many connections with the subnetwork
+		rejected_max_inbound, // Too many inbound connections
+		rejected_max_outbound, // Too many outbound connections
+		rejected_max_attempts, // Too many outbound connects in flight
+		rejected_max_attempts_per_ip, // Too many outbound connects in flight to the IP
 		error, // Dropped after an unexpected exception
 	};
 
@@ -204,14 +206,15 @@ public:
 	void stop ();
 
 	/**
+	 * Starts an outbound connection and reports how the attempt ended to the callback exactly once, a node shutdown included.
+	 * The callback never runs inside this call, except on a stopped listener, which has nothing else left to run it
 	 * @param port is optional, if 0 then default peering port is used
-	 * @param callback is optional, invoked with the final outcome of the connection attempt
-	 * @return true if connection attempt was initiated
+	 * @param callback is optional, receives an empty error code once the handshake made a channel, a nano::error_network code when this node refused the attempt, or the error that ended it otherwise
 	 */
-	bool connect (
+	void connect (
 	asio::ip::address ip,
 	uint16_t port = 0,
-	nano::transport::connect_callback callback = noop<nano::transport::connect_callback> ());
+	nano::transport::connect_callback callback = nullptr);
 
 	nano::tcp_endpoint endpoint () const;
 
@@ -267,10 +270,25 @@ private:
 	};
 
 	// Admits a connected socket and tells the observers; an exception on the way drops that connection and returns `error`
-	accept_return accept_guarded (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint, connection_type);
-	// Starts a server on a connected socket and tracks the connection, unless it is refused
-	accept_return admit (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint, connection_type);
+	accept_return accept_guarded (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint, connection_type, nano::transport::connect_callback callback);
+	// Starts a server with `callback` on a connected socket and tracks the connection, unless it is refused, which `callback` hears at once
+	accept_return admit (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint, connection_type, nano::transport::connect_callback callback);
 	accept_result check_limits (asio::ip::address const & ip, connection_type) const;
+
+	// Whether an outbound connect to the address may start, or why it would be refused
+	accept_result check_attempt (asio::ip::address const & ip) const;
+
+	// A connect refused before it started, whose callback has not run yet
+	struct refused_connect
+	{
+		nano::tcp_endpoint endpoint;
+		std::error_code error;
+		nano::transport::connect_callback callback;
+	};
+
+	// Runs the callbacks of the refused connects queued so far
+	void report_refused ();
+
 	// Waits for the next incoming connection
 	asio::awaitable<nano::io_result<connected_socket>> accept_socket ();
 
@@ -281,6 +299,7 @@ private:
 	uint16_t const port;
 
 	tcp_listener_index index; // Connections, attempts and cooldowns with their limits, every access under `mutex`
+	std::deque<refused_connect> refused; // Refused connects waiting to be reported on the strand, or by `stop` if it comes first, under `mutex`
 
 	nano::async::strand strand;
 

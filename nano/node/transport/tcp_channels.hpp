@@ -32,15 +32,6 @@ class tcp_channels final
 	friend class tcp_channel;
 
 public:
-	// Outcome of checking a new channel against the container
-	enum class channel_result
-	{
-		accepted,
-		rejected,
-		duplicate
-	};
-
-public:
 	explicit tcp_channels (nano::node &);
 	~tcp_channels ();
 
@@ -50,8 +41,8 @@ public:
 	// Outcome of `create`, with the channel when it was accepted
 	struct create_result
 	{
-		channel_result result;
-		std::shared_ptr<nano::transport::tcp_channel> channel;
+		nano::transport::admission_result result; // Whether the channel was admitted, or why not
+		std::shared_ptr<nano::transport::tcp_channel> channel; // The registered channel when admitted, null otherwise
 	};
 
 	// Admits a channel for a socket whose handshake completed unless the peer is invalid, blocklisted, already connected from the same IP or its endpoint is already registered, and clears its reachout attempt
@@ -94,10 +85,10 @@ public:
 	// Takes the last keepalive received on a randomly picked channel, or nothing when the picks find none
 	std::optional<nano::messages::keepalive> sample_keepalive ();
 
-	// Connection start
-	bool start_tcp (
+	// Starts an outbound connection to the endpoint, the callback receives its outcome
+	void start_tcp (
 	nano::endpoint const & endpoint,
-	nano::transport::connect_callback callback = noop<nano::transport::connect_callback> ());
+	nano::transport::connect_callback callback = nullptr);
 
 	std::deque<std::shared_ptr<tcp_socket>> all_sockets () const;
 	std::deque<std::shared_ptr<tcp_server>> all_servers () const;
@@ -112,7 +103,7 @@ private:
 	// Closes and removes every channel
 	void close ();
 	// Whether a channel to the endpoint and node id may be admitted, called with the mutex held
-	channel_result check (nano::tcp_endpoint const &, nano::account const & node_id) const;
+	nano::transport::admission_result check (nano::tcp_endpoint const &, nano::account const & node_id) const;
 
 private:
 	// A channel with the socket and server it runs on

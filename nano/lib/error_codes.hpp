@@ -187,14 +187,35 @@ enum class error_config
 /** Peer connection related errors */
 enum class error_network
 {
-	generic = 1,
-	connection_rejected_locally,
-	peer_excluded,
-	peer_blocklisted,
-	max_connections_per_ip,
-	max_connections_per_subnetwork,
-	max_inbound_connections,
-	max_outbound_connections
+	generic = 1, // Unknown error
+	connection_rejected_locally, // This node refused the connection for no more specific reason, such as having stopped
+	peer_excluded, // The peer is on the exclusion list
+	peer_blocklisted, // The peer is blocklisted
+	max_connections_per_ip, // Too many connections with the IP
+	max_connections_per_subnetwork, // Too many connections with the subnetwork
+	max_inbound_connections, // Too many inbound connections
+	max_outbound_connections, // Too many outbound connections
+	max_attempts, // Too many outbound connects in flight
+	max_attempts_per_ip // Too many outbound connects in flight to the IP
+};
+
+/** Reasons a connection's handshake ended without a channel */
+enum class error_handshake
+{
+	generic = 1, // Unknown error
+	invalid_message, // A message that is unreadable, no handshake, empty or a second query
+	wrong_network, // The peer is on another network
+	outdated_version, // The peer's protocol version is below the minimum
+	unsupported_version, // A query or response in a handshake version this node does not accept
+	own_node_id, // The response carries this node's own id
+	genesis_mismatch, // The response names another genesis
+	missing_cookie, // A response arrived with no query of this node awaiting one
+	invalid_signature, // The response does not sign the cookie sent on its connection
+	realtime_disabled, // This node takes no realtime connections
+	channel_rejected, // The channels refused the peer
+	channel_duplicate, // A live channel to the same node from the same IP exists
+	channel_occupied, // The endpoint, or a dead channel to the node waiting for purge, is still registered
+	incomplete // Two messages went by without completing it
 };
 
 /** Wallet related errors */
@@ -220,4 +241,5 @@ REGISTER_ERROR_CODES (nano, error_rpc);
 REGISTER_ERROR_CODES (nano, error_process);
 REGISTER_ERROR_CODES (nano, error_config);
 REGISTER_ERROR_CODES (nano, error_network);
+REGISTER_ERROR_CODES (nano, error_handshake);
 REGISTER_ERROR_CODES (nano, error_wallet);
