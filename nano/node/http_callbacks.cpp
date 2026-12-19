@@ -4,10 +4,10 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
+#include <nano/node/http_callbacks.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
-#include <nano/node/rpc_callbacks.hpp>
 #include <nano/secure/election_ballot.hpp>
 #include <nano/secure/election_status.hpp>
 #include <nano/secure/ledger.hpp>
@@ -118,7 +118,7 @@ void nano::http_callbacks::setup_callbacks ()
 					if (!ec)
 					{
 						auto results_ptr = std::make_shared<boost::asio::ip::tcp::resolver::results_type> (std::move (results));
-						do_rpc_callback (results_ptr->begin (), results_ptr->end (), address, port, target, body, resolver, results_ptr);
+						do_http_callback (results_ptr->begin (), results_ptr->end (), address, port, target, body, resolver, results_ptr);
 					}
 					else
 					{
@@ -134,12 +134,12 @@ void nano::http_callbacks::setup_callbacks ()
 }
 
 /**
- * Performs the actual RPC callback HTTP request
+ * Performs the actual HTTP callback request
  * Handles connection establishment, request sending, and response processing
  * Includes retry logic for failed connection attempts
  */
-void nano::http_callbacks::do_rpc_callback (boost::asio::ip::tcp::resolver::results_type::iterator i_a,
-boost::asio::ip::tcp::resolver::results_type::iterator end_a,
+void nano::http_callbacks::do_http_callback (boost::asio::ip::tcp::resolver::results_type::iterator current,
+boost::asio::ip::tcp::resolver::results_type::iterator end,
 std::string const & address,
 uint16_t port,
 std::shared_ptr<std::string> const & target,
@@ -148,14 +148,14 @@ std::shared_ptr<boost::asio::ip::tcp::resolver> const & resolver,
 std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 {
 	// Check if we have more endpoints to try
-	if (i_a != end_a)
+	if (current != end)
 	{
 		stats.inc (nano::stat::type::http_callbacks, nano::stat::detail::initiate);
 
 		// Create socket and attempt connection
 		auto sock = std::make_shared<boost::asio::ip::tcp::socket> (node.io_ctx);
-		sock->async_connect (i_a->endpoint (),
-		[this, target, body, sock, address, port, i_a, end_a, resolver, results] (boost::system::error_code const & ec) mutable {
+		sock->async_connect (current->endpoint (),
+		[this, target, body, sock, address, port, current, end, resolver, results] (boost::system::error_code const & ec) mutable {
 			if (!ec)
 			{
 				// Connection successful, prepare and send HTTP request
@@ -170,7 +170,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 
 				// Send the HTTP request
 				boost::beast::http::async_write (*sock, *req,
-				[this, sock, address, port, req, i_a, end_a, target, body, resolver, results] (
+				[this, sock, address, port, req, current, end, target, body, resolver, results] (
 				boost::system::error_code const & ec, std::size_t bytes_transferred) mutable {
 					if (!ec)
 					{
@@ -180,7 +180,7 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 
 						// Read the HTTP response
 						boost::beast::http::async_read (*sock, *sb, *resp,
-						[this, sb, resp, sock, address, port, i_a, end_a, target, body, resolver, results] (
+						[this, sb, resp, sock, address, port, current, end, target, body, resolver, results] (
 						boost::system::error_code const & ec, std::size_t bytes_transferred) mutable {
 							if (!ec)
 							{
@@ -222,10 +222,10 @@ std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results)
 				stats.inc (nano::stat::type::http_callbacks_ec, to_stat_detail (ec));
 
 				logger.error (nano::log::type::http_callbacks, "Unable to connect to callback address({}): {}:{} ({})",
-				address, i_a->endpoint ().address ().to_string (), port, ec.message ());
+				address, current->endpoint ().address ().to_string (), port, ec.message ());
 
-				++i_a;
-				do_rpc_callback (i_a, end_a, address, port, target, body, resolver, results);
+				++current;
+				do_http_callback (current, end, address, port, target, body, resolver, results);
 			}
 		});
 	}

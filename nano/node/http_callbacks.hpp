@@ -26,7 +26,8 @@ private: // Dependencies
 
 private:
 	void setup_callbacks ();
-	void do_rpc_callback (boost::asio::ip::tcp::resolver::results_type::iterator i_a, boost::asio::ip::tcp::resolver::results_type::iterator end_a, std::string const &, uint16_t, std::shared_ptr<std::string> const &, std::shared_ptr<std::string> const &, std::shared_ptr<boost::asio::ip::tcp::resolver> const &, std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results);
+	// Sends the callback to the resolved endpoints in turn
+	void do_http_callback (boost::asio::ip::tcp::resolver::results_type::iterator current, boost::asio::ip::tcp::resolver::results_type::iterator end, std::string const & address, uint16_t port, std::shared_ptr<std::string> const & target, std::shared_ptr<std::string> const & body, std::shared_ptr<boost::asio::ip::tcp::resolver> const & resolver, std::shared_ptr<boost::asio::ip::tcp::resolver::results_type> const & results);
 
 	nano::thread_pool workers;
 };

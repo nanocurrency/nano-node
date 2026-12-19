@@ -30,6 +30,7 @@
 #include <nano/node/endpoint.hpp>
 #include <nano/node/epoch_upgrader.hpp>
 #include <nano/node/fork_cache.hpp>
+#include <nano/node/http_callbacks.hpp>
 #include <nano/node/ledger_notifications.hpp>
 #include <nano/node/local_block_broadcaster.hpp>
 #include <nano/node/make_store.hpp>
@@ -48,7 +49,6 @@
 #include <nano/node/pruning.hpp>
 #include <nano/node/rep_tiers.hpp>
 #include <nano/node/repcrawler.hpp>
-#include <nano/node/rpc_callbacks.hpp>
 #include <nano/node/scheduler/component.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/manual.hpp>
