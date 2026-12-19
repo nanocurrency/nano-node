@@ -22,119 +22,37 @@ class thread_pool final
 {
 public:
 	// TODO: Auto start should be removed once the node is refactored to start the thread pool explicitly
-	thread_pool (unsigned num_threads, nano::thread_role::name thread_name, bool auto_start = false) :
-		num_threads{ num_threads },
-		thread_name{ thread_name },
-		thread_names_latch{ num_threads }
-	{
-		if (auto_start)
-		{
-			start ();
-		}
-	}
+	thread_pool (unsigned num_threads, nano::thread_role::name thread_name, bool auto_start = false);
+	~thread_pool ();
 
-	~thread_pool ()
-	{
-		// Must be stopped before destruction to avoid running takss when node components are being destroyed
-		debug_assert (!thread_pool_impl);
-	}
+	void start ();
+	void stop ();
 
-	void start ()
-	{
-		debug_assert (!stopped);
-		debug_assert (!thread_pool_impl);
-		thread_pool_impl = std::make_unique<boost::asio::thread_pool> (num_threads);
-		set_thread_names ();
-	}
-
-	void stop ()
-	{
-		nano::unique_lock<nano::mutex> lock{ mutex };
-		if (!stopped && thread_pool_impl)
-		{
-			stopped = true;
-
-			// TODO: Is this still needed?
-#if defined(BOOST_ASIO_HAS_IOCP)
-			// A hack needed for Windows to prevent deadlock during destruction, described here: https://github.com/chriskohlhoff/asio/issues/431
-			boost::asio::use_service<boost::asio::detail::win_iocp_io_context> (*thread_pool_impl).stop ();
-#endif
-
-			lock.unlock ();
-
-			thread_pool_impl->stop ();
-			thread_pool_impl->join ();
-
-			lock.lock ();
-			thread_pool_impl = nullptr;
-		}
-	}
-
+	// Runs the task on the pool, or drops and counts it while the pool is not running
 	template <typename F>
-	void post (F && task)
-	{
-		nano::lock_guard<nano::mutex> guard{ mutex };
-		if (!stopped)
-		{
-			++num_tasks;
-			release_assert (thread_pool_impl);
-			boost::asio::post (*thread_pool_impl, [this, t = std::forward<F> (task)] () mutable {
-				t ();
-				--num_tasks;
-			});
-		}
-	}
-
+	void post (F && task);
+	// Runs the task on the pool once the delay passes, or drops and counts it while the pool is not running
 	template <typename F>
-	void post_delayed (std::chrono::steady_clock::duration const & delay, F && task)
-	{
-		nano::lock_guard<nano::mutex> guard{ mutex };
-		if (!stopped)
-		{
-			++num_delayed;
-			release_assert (thread_pool_impl);
-			auto timer = std::make_shared<boost::asio::steady_timer> (thread_pool_impl->get_executor ());
-			timer->expires_after (delay);
-			timer->async_wait ([this, t = std::forward<F> (task), /* preserve lifetime */ timer] (boost::system::error_code const & ec) mutable {
-				if (!ec)
-				{
-					--num_delayed;
-					post (std::move (t));
-				}
-			});
-		}
-	}
+	void post_delayed (std::chrono::steady_clock::duration const & delay, F && task);
 
-	bool alive () const
-	{
-		nano::lock_guard<nano::mutex> guard{ mutex };
-		return thread_pool_impl != nullptr;
-	}
+	// Whether the pool's threads exist, from start until stop has joined them
+	bool alive () const;
 
-	uint64_t queued_tasks () const
-	{
-		return num_tasks;
-	}
-
-	uint64_t delayed_tasks () const
-	{
-		return num_delayed;
-	}
+	// Tasks posted and not finished yet
+	uint64_t queued_tasks () const;
+	// Delayed tasks whose delay has not passed yet
+	uint64_t delayed_tasks () const;
+	// Tasks dropped because the pool was not running, before start or after stop
+	uint64_t dropped_tasks () const;
 
 	nano::container_info container_info () const;
 
 private:
-	void set_thread_names ()
-	{
-		for (auto i = 0u; i < num_threads; ++i)
-		{
-			boost::asio::post (*thread_pool_impl, [this] () {
-				nano::thread_role::set (thread_name);
-				thread_names_latch.arrive_and_wait ();
-			});
-		}
-		thread_names_latch.wait ();
-	}
+	// Whether posted tasks run: the pool has started and has not stopped; expects the mutex held
+	bool running () const;
+
+	// Names every thread of the pool with the pool's thread role, and waits until all are named
+	void set_thread_names ();
 
 private:
 	unsigned const num_threads;
@@ -146,5 +64,53 @@ private:
 	std::unique_ptr<boost::asio::thread_pool> thread_pool_impl;
 	std::atomic<uint64_t> num_tasks{ 0 };
 	std::atomic<uint64_t> num_delayed{ 0 };
+	std::atomic<uint64_t> num_dropped{ 0 };
 };
+}
+
+template <typename F>
+void nano::thread_pool::post (F && task)
+{
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	debug_assert (stopped || thread_pool_impl);
+	if (running ())
+	{
+		// The task runs on one of the pool's threads
+		++num_tasks;
+		boost::asio::post (*thread_pool_impl, [this, t = std::forward<F> (task)] () mutable {
+			t ();
+			--num_tasks;
+		});
+	}
+	else
+	{
+		// The pool has not started or has stopped, so the task is dropped
+		++num_dropped;
+	}
+}
+
+template <typename F>
+void nano::thread_pool::post_delayed (std::chrono::steady_clock::duration const & delay, F && task)
+{
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	debug_assert (stopped || thread_pool_impl);
+	if (running ())
+	{
+		// A timer on the pool posts the task when the delay passes
+		++num_delayed;
+		auto timer = std::make_shared<boost::asio::steady_timer> (thread_pool_impl->get_executor ());
+		timer->expires_after (delay);
+		timer->async_wait ([this, t = std::forward<F> (task), /* preserve lifetime */ timer] (boost::system::error_code const & ec) mutable {
+			if (!ec)
+			{
+				--num_delayed;
+				post (std::move (t));
+			}
+		});
+	}
+	else
+	{
+		// The pool has not started or has stopped, so the task is dropped
+		++num_dropped;
+	}
 }
