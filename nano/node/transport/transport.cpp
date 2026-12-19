@@ -168,7 +168,32 @@ bool nano::transport::reserved_address (nano::endpoint const & endpoint_a, bool 
 
 nano::stat::detail nano::to_stat_detail (boost::system::error_code const & ec)
 {
-	switch (ec.value ())
+	// Beast hands out its category only with the codes it makes, any of its values gives it
+	auto const & beast_category = boost::beast::make_error_code (boost::beast::error{}).category ();
+	if (ec.category () == beast_category)
+	{
+		return to_stat_detail (static_cast<boost::beast::error> (ec.value ()));
+	}
+
+	// System codes are the platform's own, socket errors on Windows among them, and their default condition holds the portable errno value
+	return to_stat_detail (ec.default_error_condition ());
+}
+
+nano::stat::detail nano::to_stat_detail (boost::system::error_condition const & condition)
+{
+	// Only generic conditions carry errno values
+	if (condition.category () != boost::system::generic_category ())
+	{
+		return nano::stat::detail::other;
+	}
+
+	// EOPNOTSUPP is ENOTSUP on Linux but a value of its own elsewhere, so it cannot be a case below
+	if (condition == boost::system::errc::operation_not_supported)
+	{
+		return nano::stat::detail::not_supported;
+	}
+
+	switch (condition.value ())
 	{
 		case boost::system::errc::success:
 			return nano::stat::detail::success;
@@ -191,4 +216,14 @@ nano::stat::detail nano::to_stat_detail (boost::system::error_code const & ec)
 		default:
 			return nano::stat::detail::other;
 	}
+}
+
+nano::stat::detail nano::to_stat_detail (boost::beast::error error)
+{
+	switch (error)
+	{
+		case boost::beast::error::timeout:
+			return nano::stat::detail::timeout;
+	}
+	return nano::stat::detail::other;
 }

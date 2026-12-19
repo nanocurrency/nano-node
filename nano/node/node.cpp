@@ -240,7 +240,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	peer_history{ *peer_history_impl },
 	monitor_impl{ std::make_unique<nano::monitor> (config.monitor, *this) },
 	monitor{ *monitor_impl },
-	http_callbacks_impl{ std::make_unique<nano::http_callbacks> (*this) },
+	http_callbacks_impl{ std::make_unique<nano::http_callbacks> (config.http_callbacks, *this) },
 	http_callbacks{ *http_callbacks_impl },
 	pruning_impl{ std::make_unique<nano::pruning> (config, flags, ledger, stats, logger) },
 	pruning{ *pruning_impl },

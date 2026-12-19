@@ -67,6 +67,7 @@ class rep_crawler;
 class rep_crawler_config;
 class rep_tiers;
 class http_callbacks;
+class http_callbacks_config;
 class telemetry;
 class unchecked_map;
 class stats;

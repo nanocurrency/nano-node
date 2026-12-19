@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <vector>
 
 TEST (network_functions, reserved_address)
@@ -231,4 +232,33 @@ TEST (network_functions, ipv6)
 	nano::bufferstream stream (bytes.data (), bytes.size ());
 	ASSERT_FALSE (nano::try_read (stream, read));
 	ASSERT_EQ (endpoint, nano::endpoint (boost::asio::ip::address_v6 (read), 16384));
+}
+
+/*
+ * An error code maps to a stat detail by its category, never by its bare value
+ * Socket errors go through their portable errno value on every platform, Beast's errors through Beast's own, and any other category is other even when its value equals a known errno
+ */
+TEST (network_functions, error_stat_detail)
+{
+	// No error is a success
+	ASSERT_EQ (nano::stat::detail::success, nano::to_stat_detail (boost::system::error_code{}));
+
+	// Socket errors as asio reports them on this platform, which on Windows are WSA codes rather than errno values
+	ASSERT_EQ (nano::stat::detail::timed_out, nano::to_stat_detail (boost::system::error_code{ boost::asio::error::timed_out }));
+	ASSERT_EQ (nano::stat::detail::connection_reset, nano::to_stat_detail (boost::system::error_code{ boost::asio::error::connection_reset }));
+	ASSERT_EQ (nano::stat::detail::host_unreachable, nano::to_stat_detail (boost::system::error_code{ boost::asio::error::host_unreachable }));
+	ASSERT_EQ (nano::stat::detail::not_supported, nano::to_stat_detail (boost::system::error_code{ boost::asio::error::operation_not_supported }));
+
+	// Generic codes carry the errno value itself
+	ASSERT_EQ (nano::stat::detail::broken_pipe, nano::to_stat_detail (boost::system::errc::make_error_code (boost::system::errc::broken_pipe)));
+
+	// Beast's stream timeout is a detail of its own, apart from the system's timed_out
+	ASSERT_EQ (nano::stat::detail::timeout, nano::to_stat_detail (boost::beast::make_error_code (boost::beast::error::timeout)));
+
+	// Codes of other categories are other, even one whose value equals ETIMEDOUT
+	ASSERT_EQ (nano::stat::detail::other, nano::to_stat_detail (boost::system::error_code{ ETIMEDOUT, boost::asio::error::get_misc_category () }));
+	ASSERT_EQ (nano::stat::detail::other, nano::to_stat_detail (boost::system::error_code{ boost::asio::error::eof }));
+
+	// A generic value no errno has is other too
+	ASSERT_EQ (nano::stat::detail::other, nano::to_stat_detail (boost::system::error_code{ -1, boost::system::generic_category () }));
 }

@@ -22,6 +22,7 @@
 #include <nano/node/portmapping.hpp>
 #include <nano/node/pruning.hpp>
 #include <nano/node/repcrawler.hpp>
+#include <nano/node/rpc_callbacks.hpp>
 #include <nano/node/scheduler/component.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/manual.hpp>
@@ -1656,9 +1657,9 @@ TEST (node, send_callback)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (0)->insert_adhoc (key2.prv);
-	node0.config.callback_address = "localhost";
-	node0.config.callback_port = 8010;
-	node0.config.callback_target = "/";
+	node0.config.http_callbacks->address = "localhost";
+	node0.config.http_callbacks->port = 8010;
+	node0.config.http_callbacks->target = "/";
 	ASSERT_NE (nullptr, system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node0.config.receive_minimum.number ()));
 	ASSERT_TIMELY (10s, node0.balance (key2.pub).is_zero ());
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - node0.config.receive_minimum.number (), node0.balance (nano::dev::genesis_key.pub));
