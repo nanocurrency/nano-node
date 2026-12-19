@@ -645,11 +645,23 @@ void nano::websocket::session::unsubscribe_all ()
 
 void nano::websocket::listener::stop ()
 {
-	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	nano::lock_guard<nano::mutex> lock (mutex);
 	stopped = true;
-	acceptor.close ();
-	accept_timer.cancel ();
 
+	// End the accept loop, so that nothing uses the acceptor or adds a session from here on
+	if (task.joinable ())
+	{
+		task.cancel ();
+		task.join ();
+	}
+
+	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+
+	// Stop listening
+	port.reset ();
+	acceptor.close ();
+
+	// Close the sessions
 	for (auto & weak_session : sessions)
 	{
 		auto session_ptr (weak_session.lock ());
@@ -667,9 +679,9 @@ nano::websocket::listener::listener (nano::websocket::config const & config_a, n
 	node (node_a),
 	wallets (wallets_a),
 	endpoint (endpoint_a),
-	acceptor (io_ctx_a),
-	socket (io_ctx_a),
-	accept_timer (io_ctx_a)
+	strand (io_ctx_a.get_executor ()),
+	acceptor (strand),
+	task (strand)
 {
 	for (std::atomic<std::size_t> & item : topic_subscriber_count)
 	{
@@ -679,13 +691,15 @@ nano::websocket::listener::listener (nano::websocket::config const & config_a, n
 
 void nano::websocket::listener::run ()
 {
-	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	nano::lock_guard<nano::mutex> lock (mutex);
 
 	// A listener stopped before it runs stays closed
 	if (stopped)
 	{
 		return;
 	}
+
+	debug_assert (!task.joinable ());
 
 	try
 	{
@@ -700,6 +714,10 @@ void nano::websocket::listener::run ()
 
 		acceptor.bind (endpoint);
 		acceptor.listen (boost::asio::socket_base::max_listen_connections);
+		{
+			nano::lock_guard<nano::mutex> lk (sessions_mutex);
+			port = acceptor.local_endpoint ().port ();
+		}
 
 		logger.info (nano::log::type::websocket, "Listening for incoming websocket connections on: {}", nano::util::to_str (acceptor.local_endpoint ()));
 	}
@@ -710,67 +728,71 @@ void nano::websocket::listener::run ()
 		throw;
 	}
 
-	accept ();
+	task = nano::async::task (strand, run_impl ());
 }
 
-void nano::websocket::listener::accept ()
+boost::asio::awaitable<void> nano::websocket::listener::run_impl ()
 {
-	debug_assert (!sessions_mutex.try_lock ());
+	debug_assert (strand.running_in_this_thread ());
 
-	auto this_l (shared_from_this ());
-	acceptor.async_accept (socket,
-	[this_l] (boost::system::error_code const & ec) {
-		this_l->on_accept (ec);
-	});
+	// The loop reaches the listener's private methods through the adapter
+	accept_handler handler{ *this };
+	nano::async::tcp_accept_loop accept_loop{ strand, acceptor, { .retry_delay = config.accept_retry_delay } };
+	auto const ended = co_await nano::async::settle (accept_loop.run (handler));
+	debug_assert (strand.running_in_this_thread ());
+
+	// Nothing accepts connections once the loop has ended, so an exception that ended it is reported
+	if (ended.unexpected)
+	{
+		logger.critical (nano::log::type::websocket, "Accept loop stopped by an unexpected exception: {}", *ended.unexpected);
+		debug_assert (false, "unexpected exception");
+	}
 }
 
-void nano::websocket::listener::on_accept (boost::system::error_code ec)
+void nano::websocket::listener::on_accept (nano::async::tcp_accept_loop::socket_type socket)
 {
-	// Holding the mutex keeps stop from closing the acceptor while the next accept starts
-	nano::lock_guard<nano::mutex> lk (sessions_mutex);
+	debug_assert (strand.running_in_this_thread ());
+
+	// A connection accepted as the listener stopped is dropped rather than served
 	if (stopped)
 	{
-		// A connection accepted as the listener stopped is dropped rather than served
-		boost::system::error_code ec_ignore;
-		socket.close (ec_ignore);
 		return;
 	}
 
-	if (ec)
+	// Create the session and initiate websocket handshake
+	auto session = std::make_shared<nano::websocket::session> (shared_from_this (), std::move (socket), logger);
 	{
-		node.stats.inc (nano::stat::type::websocket, nano::stat::detail::accept_error);
-		logger.error (nano::log::type::websocket, "Accept failed: {}", ec.message ());
-
-		// An error such as running out of file descriptors fails every accept while it lasts, so the next one waits rather than spin on it
-		accept_timer.expires_after (config.accept_retry_delay);
-		accept_timer.async_wait ([this_l = shared_from_this ()] (boost::system::error_code const & wait_ec) {
-			nano::lock_guard<nano::mutex> lk (this_l->sessions_mutex);
-			if (!wait_ec && !this_l->stopped)
-			{
-				this_l->accept ();
-			}
-		});
-	}
-	else
-	{
-		// Create the session and initiate websocket handshake
-		std::shared_ptr<nano::websocket::session> session;
-		session = std::make_shared<nano::websocket::session> (shared_from_this (), std::move (socket), logger);
-
+		nano::lock_guard<nano::mutex> lk (sessions_mutex);
 		sessions.push_back (session);
 		// Clean up expired sessions
 		sessions.erase (std::remove_if (sessions.begin (), sessions.end (), [] (auto & elem) { return elem.expired (); }), sessions.end ());
-
-		session->handshake ();
-
-		accept ();
 	}
+
+	session->handshake ();
 }
 
-std::uint16_t nano::websocket::listener::listening_port ()
+void nano::websocket::listener::on_accept_error (boost::system::error_code const & ec)
+{
+	debug_assert (strand.running_in_this_thread ());
+
+	node.stats.inc (nano::stat::type::websocket, nano::stat::detail::accept_error);
+	logger.error (nano::log::type::websocket, "Accept failed: {}", ec.message ());
+}
+
+void nano::websocket::listener::accept_handler::on_accept (nano::async::tcp_accept_loop::socket_type socket)
+{
+	owner.on_accept (std::move (socket));
+}
+
+void nano::websocket::listener::accept_handler::on_accept_error (boost::system::error_code const & ec)
+{
+	owner.on_accept_error (ec);
+}
+
+std::optional<std::uint16_t> nano::websocket::listener::listening_port () const
 {
 	nano::lock_guard<nano::mutex> lk (sessions_mutex);
-	return acceptor.local_endpoint ().port ();
+	return port;
 }
 
 void nano::websocket::listener::broadcast_confirmation (nano::block_confirmation_info const & confirmation, std::string const & subtype)
