@@ -11945,3 +11945,78 @@ TEST (ledger, rollback_counted_once)
 	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::rollback));
 	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::rollback_failed));
 }
+
+/*
+ * Processing counts every outcome under its own detail: a missing previous block, a missing source, a new block, a bad signature, a block already in the ledger and a fork
+ */
+TEST (ledger, process_outcomes_counted)
+{
+	auto ctx = nano::test::ledger_empty ();
+	auto & ledger = ctx.ledger ();
+	auto & pool = ctx.pool ();
+	auto & stats = ctx.stats ();
+	auto transaction = ledger.tx_begin_write ();
+
+	// Two sends from genesis, the open block receiving the first, and a fork of the first
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send1 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 1)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	auto send2 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send1->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 2)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (send1->hash ()))
+				 .build ();
+	auto open = builder
+				.state ()
+				.account (key.pub)
+				.previous (0)
+				.representative (key.pub)
+				.balance (1)
+				.link (send1->hash ())
+				.sign (key.prv, key.pub)
+				.work (*pool.generate (key.pub))
+				.build ();
+	auto fork = builder
+				.state ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.balance (nano::dev::constants.genesis_amount - 3)
+				.link (key.pub)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*pool.generate (nano::dev::genesis->hash ()))
+				.build ();
+
+	// Ahead of the first send, the second send misses its previous block and the open block its source
+	ASSERT_EQ (nano::block_status::gap_previous, ledger.process (transaction, send2));
+	ASSERT_EQ (nano::block_status::gap_source, ledger.process (transaction, open));
+
+	// Once the first send is in, the second send with a corrupted signature is refused, the first is old the second time, and another block on its predecessor is a fork
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send1));
+	send2->signature.bytes[0] ^= 1;
+	ASSERT_EQ (nano::block_status::bad_signature, ledger.process (transaction, send2));
+	ASSERT_EQ (nano::block_status::old, ledger.process (transaction, send1));
+	ASSERT_EQ (nano::block_status::fork, ledger.process (transaction, fork));
+
+	// Each outcome is counted once
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::gap_previous));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::gap_source));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::progress));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::bad_signature));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::old));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::fork));
+}

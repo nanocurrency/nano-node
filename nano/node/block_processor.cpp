@@ -578,19 +578,16 @@ nano::block_status nano::block_processor::process_one (secure::write_transaction
 		case nano::block_status::gap_previous:
 		{
 			unchecked.put (block->previous (), block);
-			stats.inc (nano::stat::type::ledger, nano::stat::detail::gap_previous);
 			break;
 		}
 		case nano::block_status::gap_source:
 		{
 			release_assert (block->source_field () || block->link_field ());
 			unchecked.put (block->source_field ().value_or (block->link_field ().value_or (0).as_block_hash ()), block);
-			stats.inc (nano::stat::type::ledger, nano::stat::detail::gap_source);
 			break;
 		}
 		case nano::block_status::old:
 		{
-			stats.inc (nano::stat::type::ledger, nano::stat::detail::old);
 			break;
 		}
 		// These are unexpected and indicate erroneous/malicious behavior, log debug info to highlight the issue
@@ -611,7 +608,6 @@ nano::block_status nano::block_processor::process_one (secure::write_transaction
 		}
 		case nano::block_status::fork:
 		{
-			stats.inc (nano::stat::type::ledger, nano::stat::detail::fork);
 			logger.debug (nano::log::type::block_processor, "Block is a fork: {}", hash);
 			break;
 		}

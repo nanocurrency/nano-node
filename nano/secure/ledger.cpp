@@ -470,11 +470,16 @@ nano::block_status nano::ledger::process (secure::write_transaction const & tran
 
 	ledger_processor processor (transaction, *this, verification);
 	block->visit (processor);
-	if (processor.result == nano::block_status::progress)
+	auto const result = processor.result;
+
+	if (result == nano::block_status::progress)
 	{
 		++cache.block_count;
 	}
-	return processor.result;
+
+	stats.inc (nano::stat::type::ledger, to_stat_detail (result));
+
+	return result;
 }
 
 namespace
