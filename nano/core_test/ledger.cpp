@@ -11891,3 +11891,57 @@ TEST (ledger, state_predecessor_other_account_open)
 	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, open));
 	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, receive));
 }
+
+/*
+ * A rollback is counted once, as rolled back or as failed, also when a dependent in another account is rolled back through a nested call
+ */
+TEST (ledger, rollback_counted_once)
+{
+	auto ctx = nano::test::ledger_empty ();
+	auto & ledger = ctx.ledger ();
+	auto & store = ctx.store ();
+	auto & pool = ctx.pool ();
+	auto & stats = ctx.stats ();
+	auto transaction = ledger.tx_begin_write ();
+
+	// A send received by an open block, so rolling back the send first rolls back the open block through a nested call
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send = builder
+				.state ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.balance (nano::dev::constants.genesis_amount - 1)
+				.link (key.pub)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*pool.generate (nano::dev::genesis->hash ()))
+				.build ();
+	auto open = builder
+				.state ()
+				.account (key.pub)
+				.previous (0)
+				.representative (key.pub)
+				.balance (1)
+				.link (send->hash ())
+				.sign (key.prv, key.pub)
+				.work (*pool.generate (key.pub))
+				.build ();
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send));
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, open));
+
+	// Both blocks go, counted as one rollback
+	std::deque<std::shared_ptr<nano::block>> list;
+	ASSERT_FALSE (ledger.rollback (transaction, send->hash (), list));
+	ASSERT_EQ (2, list.size ());
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::rollback));
+	ASSERT_EQ (0, stats.count (nano::stat::type::ledger, nano::stat::detail::rollback_failed));
+
+	// Processed again with the open block cemented through its account's confirmation height, the nested call fails and the rollback is counted once as failed
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send));
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, open));
+	store.confirmation_height.put (transaction, key.pub, { 1, open->hash () });
+	ASSERT_TRUE (ledger.rollback (transaction, send->hash ()));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::rollback));
+	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::rollback_failed));
+}

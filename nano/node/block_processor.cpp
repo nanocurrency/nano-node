@@ -304,12 +304,12 @@ void nano::block_processor::rollback_competitor (secure::write_transaction & tra
 		bool error = ledger.rollback (transaction, successor->hash (), rollback_list);
 		if (error)
 		{
-			stats.inc (nano::stat::type::ledger, nano::stat::detail::rollback_failed);
+			stats.inc (nano::stat::type::block_processor, nano::stat::detail::forced_rollback_failed);
 			logger.warn (nano::log::type::block_processor, "Failed to roll back: {} (succeeded with {} dependents)", successor->hash (), rollback_list.size ());
 		}
 		else
 		{
-			stats.inc (nano::stat::type::ledger, nano::stat::detail::rollback);
+			stats.inc (nano::stat::type::block_processor, nano::stat::detail::forced_rollback);
 			logger.debug (nano::log::type::block_processor, "Rolled back {} with {} dependents", successor->hash (), rollback_list.size ());
 		}
 

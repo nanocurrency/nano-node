@@ -691,6 +691,13 @@ bool nano::ledger::rollback (secure::write_transaction const & transaction_a, na
 			error = true;
 		}
 	}
+
+	// Dependents are rolled back by nested calls, only the outermost call counts the rollback
+	if (depth == 0)
+	{
+		stats.inc (nano::stat::type::ledger, error ? nano::stat::detail::rollback_failed : nano::stat::detail::rollback);
+	}
+
 	return error;
 }
 
