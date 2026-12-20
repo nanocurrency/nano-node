@@ -106,6 +106,8 @@ add_executable(
   signature_verifier.cpp
   socket.cpp
   stacktrace.cpp
+  stream_reader.cpp
+  stream_writer.cpp
   system.cpp
   tcp_channel.cpp
   tcp_channels.cpp

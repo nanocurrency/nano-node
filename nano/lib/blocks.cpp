@@ -12,7 +12,6 @@
 #include <nano/lib/work_version.hpp>
 #include <nano/secure/common.hpp>
 
-#include <boost/endian/conversion.hpp>
 #include <boost/property_tree/json_parser.hpp>
 
 #include <bitset>
@@ -36,10 +35,10 @@ bool blocks_equal (T const & first, nano::block const & second)
 }
 
 template <typename block>
-std::shared_ptr<block> deserialize_block (nano::stream & stream_a)
+std::shared_ptr<block> deserialize_block (nano::stream_reader & stream)
 {
 	auto error (false);
-	auto result = nano::make_shared<block> (error, stream_a);
+	auto result = nano::make_shared<block> (error, stream);
 	if (error)
 	{
 		result = nullptr;
@@ -397,13 +396,13 @@ nano::send_hashables::send_hashables (nano::block_hash const & previous_a, nano:
 {
 }
 
-nano::send_hashables::send_hashables (bool & error_a, nano::stream & stream_a)
+nano::send_hashables::send_hashables (bool & error_a, nano::stream_reader & stream_a)
 {
 	try
 	{
-		nano::read (stream_a, previous.bytes);
-		nano::read (stream_a, destination.bytes);
-		nano::read (stream_a, balance.bytes);
+		stream_a.read (previous.bytes);
+		stream_a.read (destination.bytes);
+		stream_a.read (balance.bytes);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -441,25 +440,25 @@ void nano::send_hashables::hash (nano::blake2b<32> & hasher) const
 	hasher.update (balance.bytes);
 }
 
-void nano::send_block::serialize (nano::stream & stream_a) const
+void nano::send_block::serialize (nano::stream_writer & stream) const
 {
-	write (stream_a, hashables.previous.bytes);
-	write (stream_a, hashables.destination.bytes);
-	write (stream_a, hashables.balance.bytes);
-	write (stream_a, signature.bytes);
-	write (stream_a, work);
+	stream.write (hashables.previous.bytes);
+	stream.write (hashables.destination.bytes);
+	stream.write (hashables.balance.bytes);
+	stream.write (signature.bytes);
+	stream.write (work, std::endian::little);
 }
 
-bool nano::send_block::deserialize (nano::stream & stream_a)
+bool nano::send_block::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		read (stream_a, hashables.previous.bytes);
-		read (stream_a, hashables.destination.bytes);
-		read (stream_a, hashables.balance.bytes);
-		read (stream_a, signature.bytes);
-		read (stream_a, work);
+		stream.read (hashables.previous.bytes);
+		stream.read (hashables.destination.bytes);
+		stream.read (hashables.balance.bytes);
+		stream.read (signature.bytes);
+		stream.read (work, std::endian::little);
 	}
 	catch (std::exception const &)
 	{
@@ -531,15 +530,15 @@ nano::send_block::send_block (nano::block_hash const & previous_a, nano::account
 {
 }
 
-nano::send_block::send_block (bool & error_a, nano::stream & stream_a) :
+nano::send_block::send_block (bool & error_a, nano::stream_reader & stream_a) :
 	hashables (error_a, stream_a)
 {
 	if (!error_a)
 	{
 		try
 		{
-			nano::read (stream_a, signature.bytes);
-			nano::read (stream_a, work);
+			stream_a.read (signature.bytes);
+			stream_a.read (work, std::endian::little);
 		}
 		catch (std::runtime_error const &)
 		{
@@ -661,13 +660,13 @@ nano::open_hashables::open_hashables (nano::block_hash const & source_a, nano::a
 {
 }
 
-nano::open_hashables::open_hashables (bool & error_a, nano::stream & stream_a)
+nano::open_hashables::open_hashables (bool & error_a, nano::stream_reader & stream_a)
 {
 	try
 	{
-		nano::read (stream_a, source.bytes);
-		nano::read (stream_a, representative.bytes);
-		nano::read (stream_a, account.bytes);
+		stream_a.read (source.bytes);
+		stream_a.read (representative.bytes);
+		stream_a.read (account.bytes);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -719,15 +718,15 @@ nano::open_block::open_block (nano::block_hash const & source_a, nano::account c
 	signature.clear ();
 }
 
-nano::open_block::open_block (bool & error_a, nano::stream & stream_a) :
+nano::open_block::open_block (bool & error_a, nano::stream_reader & stream_a) :
 	hashables (error_a, stream_a)
 {
 	if (!error_a)
 	{
 		try
 		{
-			nano::read (stream_a, signature);
-			nano::read (stream_a, work);
+			stream_a.read (signature);
+			stream_a.read (work, std::endian::little);
 		}
 		catch (std::runtime_error const &)
 		{
@@ -788,25 +787,25 @@ std::optional<nano::account> nano::open_block::account_field () const
 	return hashables.account;
 }
 
-void nano::open_block::serialize (nano::stream & stream_a) const
+void nano::open_block::serialize (nano::stream_writer & stream) const
 {
-	write (stream_a, hashables.source);
-	write (stream_a, hashables.representative);
-	write (stream_a, hashables.account);
-	write (stream_a, signature);
-	write (stream_a, work);
+	stream.write (hashables.source);
+	stream.write (hashables.representative);
+	stream.write (hashables.account);
+	stream.write (signature);
+	stream.write (work, std::endian::little);
 }
 
-bool nano::open_block::deserialize (nano::stream & stream_a)
+bool nano::open_block::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		read (stream_a, hashables.source);
-		read (stream_a, hashables.representative);
-		read (stream_a, hashables.account);
-		read (stream_a, signature);
-		read (stream_a, work);
+		stream.read (hashables.source);
+		stream.read (hashables.representative);
+		stream.read (hashables.account);
+		stream.read (signature);
+		stream.read (work, std::endian::little);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -947,12 +946,12 @@ nano::change_hashables::change_hashables (nano::block_hash const & previous_a, n
 {
 }
 
-nano::change_hashables::change_hashables (bool & error_a, nano::stream & stream_a)
+nano::change_hashables::change_hashables (bool & error_a, nano::stream_reader & stream_a)
 {
 	try
 	{
-		nano::read (stream_a, previous);
-		nano::read (stream_a, representative);
+		stream_a.read (previous);
+		stream_a.read (representative);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -991,15 +990,15 @@ nano::change_block::change_block (nano::block_hash const & previous_a, nano::acc
 {
 }
 
-nano::change_block::change_block (bool & error_a, nano::stream & stream_a) :
+nano::change_block::change_block (bool & error_a, nano::stream_reader & stream_a) :
 	hashables (error_a, stream_a)
 {
 	if (!error_a)
 	{
 		try
 		{
-			nano::read (stream_a, signature);
-			nano::read (stream_a, work);
+			stream_a.read (signature);
+			stream_a.read (work, std::endian::little);
 		}
 		catch (std::runtime_error const &)
 		{
@@ -1055,23 +1054,23 @@ std::optional<nano::block_hash> nano::change_block::previous_field () const
 	return hashables.previous;
 }
 
-void nano::change_block::serialize (nano::stream & stream_a) const
+void nano::change_block::serialize (nano::stream_writer & stream) const
 {
-	write (stream_a, hashables.previous);
-	write (stream_a, hashables.representative);
-	write (stream_a, signature);
-	write (stream_a, work);
+	stream.write (hashables.previous);
+	stream.write (hashables.representative);
+	stream.write (signature);
+	stream.write (work, std::endian::little);
 }
 
-bool nano::change_block::deserialize (nano::stream & stream_a)
+bool nano::change_block::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		read (stream_a, hashables.previous);
-		read (stream_a, hashables.representative);
-		read (stream_a, signature);
-		read (stream_a, work);
+		stream.read (hashables.previous);
+		stream.read (hashables.representative);
+		stream.read (signature);
+		stream.read (work, std::endian::little);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -1216,15 +1215,15 @@ nano::state_hashables::state_hashables (nano::account const & account_a, nano::b
 {
 }
 
-nano::state_hashables::state_hashables (bool & error_a, nano::stream & stream_a)
+nano::state_hashables::state_hashables (bool & error_a, nano::stream_reader & stream_a)
 {
 	try
 	{
-		nano::read (stream_a, account);
-		nano::read (stream_a, previous);
-		nano::read (stream_a, representative);
-		nano::read (stream_a, balance);
-		nano::read (stream_a, link);
+		stream_a.read (account);
+		stream_a.read (previous);
+		stream_a.read (representative);
+		stream_a.read (balance);
+		stream_a.read (link);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -1281,16 +1280,15 @@ nano::state_block::state_block (nano::account const & account_a, nano::block_has
 {
 }
 
-nano::state_block::state_block (bool & error_a, nano::stream & stream_a) :
+nano::state_block::state_block (bool & error_a, nano::stream_reader & stream_a) :
 	hashables (error_a, stream_a)
 {
 	if (!error_a)
 	{
 		try
 		{
-			nano::read (stream_a, signature);
-			nano::read (stream_a, work);
-			boost::endian::big_to_native_inplace (work);
+			stream_a.read (signature);
+			stream_a.read (work, std::endian::big);
 		}
 		catch (std::runtime_error const &)
 		{
@@ -1358,30 +1356,29 @@ std::optional<nano::account> nano::state_block::account_field () const
 	return hashables.account;
 }
 
-void nano::state_block::serialize (nano::stream & stream_a) const
+void nano::state_block::serialize (nano::stream_writer & stream) const
 {
-	write (stream_a, hashables.account);
-	write (stream_a, hashables.previous);
-	write (stream_a, hashables.representative);
-	write (stream_a, hashables.balance);
-	write (stream_a, hashables.link);
-	write (stream_a, signature);
-	write (stream_a, boost::endian::native_to_big (work));
+	stream.write (hashables.account);
+	stream.write (hashables.previous);
+	stream.write (hashables.representative);
+	stream.write (hashables.balance);
+	stream.write (hashables.link);
+	stream.write (signature);
+	stream.write (work, std::endian::big);
 }
 
-bool nano::state_block::deserialize (nano::stream & stream_a)
+bool nano::state_block::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		read (stream_a, hashables.account);
-		read (stream_a, hashables.previous);
-		read (stream_a, hashables.representative);
-		read (stream_a, hashables.balance);
-		read (stream_a, hashables.link);
-		read (stream_a, signature);
-		read (stream_a, work);
-		boost::endian::big_to_native_inplace (work);
+		stream.read (hashables.account);
+		stream.read (hashables.previous);
+		stream.read (hashables.representative);
+		stream.read (hashables.balance);
+		stream.read (hashables.link);
+		stream.read (signature);
+		stream.read (work, std::endian::big);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -1587,52 +1584,51 @@ std::shared_ptr<nano::block> nano::deserialize_block_json (boost::property_tree:
 	return result;
 }
 
-void nano::serialize_block (nano::stream & stream_a, nano::block const & block_a)
+void nano::serialize_block (nano::stream_writer & stream, nano::block const & block)
 {
-	nano::write (stream_a, block_a.type ());
-	block_a.serialize (stream_a);
+	stream.write (block.type ());
+	block.serialize (stream);
 }
 
-std::shared_ptr<nano::block> nano::deserialize_block (nano::stream & stream_a)
+std::shared_ptr<nano::block> nano::deserialize_block (nano::stream_reader & stream)
 {
-	nano::block_type type;
-	auto error (try_read (stream_a, type));
+	auto const type = stream.try_read<nano::block_type> ();
 	std::shared_ptr<nano::block> result;
-	if (!error)
+	if (type)
 	{
-		result = nano::deserialize_block (stream_a, type);
+		result = nano::deserialize_block (stream, type.value ());
 	}
 	return result;
 }
 
-std::shared_ptr<nano::block> nano::deserialize_block (nano::stream & stream_a, nano::block_type type_a, nano::block_uniquer * uniquer_a)
+std::shared_ptr<nano::block> nano::deserialize_block (nano::stream_reader & stream, nano::block_type type, nano::block_uniquer * uniquer)
 {
 	std::shared_ptr<nano::block> result;
-	switch (type_a)
+	switch (type)
 	{
 		case nano::block_type::receive:
 		{
-			result = ::deserialize_block<nano::receive_block> (stream_a);
+			result = ::deserialize_block<nano::receive_block> (stream);
 			break;
 		}
 		case nano::block_type::send:
 		{
-			result = ::deserialize_block<nano::send_block> (stream_a);
+			result = ::deserialize_block<nano::send_block> (stream);
 			break;
 		}
 		case nano::block_type::open:
 		{
-			result = ::deserialize_block<nano::open_block> (stream_a);
+			result = ::deserialize_block<nano::open_block> (stream);
 			break;
 		}
 		case nano::block_type::change:
 		{
-			result = ::deserialize_block<nano::change_block> (stream_a);
+			result = ::deserialize_block<nano::change_block> (stream);
 			break;
 		}
 		case nano::block_type::state:
 		{
-			result = ::deserialize_block<nano::state_block> (stream_a);
+			result = ::deserialize_block<nano::state_block> (stream);
 			break;
 		}
 		default:
@@ -1640,9 +1636,9 @@ std::shared_ptr<nano::block> nano::deserialize_block (nano::stream & stream_a, n
 			return {};
 		}
 	}
-	if (result && uniquer_a != nullptr)
+	if (result && uniquer != nullptr)
 	{
-		result = uniquer_a->unique (result);
+		result = uniquer->unique (result);
 	}
 	return result;
 }
@@ -1667,23 +1663,23 @@ bool nano::receive_block::operator== (nano::receive_block const & other_a) const
 	return result;
 }
 
-void nano::receive_block::serialize (nano::stream & stream_a) const
+void nano::receive_block::serialize (nano::stream_writer & stream) const
 {
-	write (stream_a, hashables.previous.bytes);
-	write (stream_a, hashables.source.bytes);
-	write (stream_a, signature.bytes);
-	write (stream_a, work);
+	stream.write (hashables.previous.bytes);
+	stream.write (hashables.source.bytes);
+	stream.write (signature.bytes);
+	stream.write (work, std::endian::little);
 }
 
-bool nano::receive_block::deserialize (nano::stream & stream_a)
+bool nano::receive_block::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		read (stream_a, hashables.previous.bytes);
-		read (stream_a, hashables.source.bytes);
-		read (stream_a, signature.bytes);
-		read (stream_a, work);
+		stream.read (hashables.previous.bytes);
+		stream.read (hashables.source.bytes);
+		stream.read (signature.bytes);
+		stream.read (work, std::endian::little);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -1749,15 +1745,15 @@ nano::receive_block::receive_block (nano::block_hash const & previous_a, nano::b
 {
 }
 
-nano::receive_block::receive_block (bool & error_a, nano::stream & stream_a) :
+nano::receive_block::receive_block (bool & error_a, nano::stream_reader & stream_a) :
 	hashables (error_a, stream_a)
 {
 	if (!error_a)
 	{
 		try
 		{
-			nano::read (stream_a, signature);
-			nano::read (stream_a, work);
+			stream_a.read (signature);
+			stream_a.read (work, std::endian::little);
 		}
 		catch (std::runtime_error const &)
 		{
@@ -1867,12 +1863,12 @@ nano::receive_hashables::receive_hashables (nano::block_hash const & previous_a,
 {
 }
 
-nano::receive_hashables::receive_hashables (bool & error_a, nano::stream & stream_a)
+nano::receive_hashables::receive_hashables (bool & error_a, nano::stream_reader & stream_a)
 {
 	try
 	{
-		nano::read (stream_a, previous.bytes);
-		nano::read (stream_a, source.bytes);
+		stream_a.read (previous.bytes);
+		stream_a.read (source.bytes);
 	}
 	catch (std::runtime_error const &)
 	{

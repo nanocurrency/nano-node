@@ -76,16 +76,16 @@ class vote final
 public:
 	vote () = default;
 	// Deserialize a framed vote, sets error on failure, which includes a version this node cannot read; the rest of the stream stays unread
-	vote (bool & error, nano::stream &);
+	vote (bool & error, nano::stream_reader &);
 	// Deserialize a body of count hashes in the given version, sets error on failure, which includes a version this node cannot read; the rest of the stream stays unread
-	vote (bool & error, nano::stream &, uint8_t count, nano::vote_version);
+	vote (bool & error, nano::stream_reader &, uint8_t count, nano::vote_version);
 	// Sign the hashes with the representative's key in the given version, which from version 2 on signs their roots too and in version 1 leaves them zero; the timestamp is packed with the duration exponent and the hashes must fit max_hashes
 	vote (nano::account const &, nano::raw_key const &, nano::millis_t timestamp, uint8_t duration, std::vector<nano::qualified_hash> const & hashes, nano::vote_version = nano::vote_version::v1);
 
 	// Serialize framed: the hash count, the version, then the body
-	void serialize (nano::stream &) const;
+	void serialize (nano::stream_writer &) const;
 	// Serialize the body alone: account, signature, packed timestamp, then the hashes
-	void serialize_body (nano::stream &) const;
+	void serialize_body (nano::stream_writer &) const;
 	// Bytes serialize () writes
 	std::size_t serialized_size () const;
 	// Bytes of a body holding count hashes in the given version
@@ -163,17 +163,17 @@ private:
 	};
 
 	// Deserialize the body behind a frame read ahead of it, sets error on failure, which includes a stream that ended inside the frame
-	vote (bool & error, nano::stream &, std::optional<frame> const &);
+	vote (bool & error, nano::stream_reader &, std::optional<frame> const &);
 
 	// Combine a timestamp and a duration exponent into the packed form; rejects an exponent over duration_max and timestamp_max without it
 	static uint64_t pack_timestamp (uint64_t timestamp, uint8_t duration);
 
 	// Read the frame ahead of a body, none if the stream ends inside it
-	static std::optional<frame> read_frame (nano::stream &);
+	static std::optional<frame> read_frame (nano::stream_reader &);
 	// Read a body of count hashes in the vote's version, returns true on error, which includes a version this node cannot read; the rest of the stream stays unread
-	bool deserialize_body (nano::stream &, uint8_t count);
+	bool deserialize_body (nano::stream_reader &, uint8_t count);
 	// Read the account, signature and timestamp ahead of the hashes, throws on a short stream
-	void read_fixed_part (nano::stream &);
+	void read_fixed_part (nano::stream_reader &);
 
 public: // Logging
 	void operator() (nano::object_stream &) const;

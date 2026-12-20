@@ -15,7 +15,7 @@ namespace nano::messages
  * confirm_req
  */
 
-confirm_req::confirm_req (bool & error_a, nano::stream & stream_a, message_header const & header_a) :
+confirm_req::confirm_req (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
 	if (!error_a)
@@ -58,21 +58,21 @@ void confirm_req::visit (message_visitor & visitor_a) const
 	visitor_a.confirm_req (*this);
 }
 
-void confirm_req::serialize (nano::stream & stream_a) const
+void confirm_req::serialize (nano::stream_writer & stream) const
 {
 	debug_assert (!roots_hashes.empty ());
 
-	header.serialize (stream_a);
+	header.serialize (stream);
 
 	// Write hashes & roots
 	for (auto & root_hash : roots_hashes)
 	{
-		nano::write (stream_a, root_hash.first);
-		nano::write (stream_a, root_hash.second);
+		stream.write (root_hash.first);
+		stream.write (root_hash.second);
 	}
 }
 
-bool confirm_req::deserialize (nano::stream & stream_a)
+bool confirm_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::confirm_req);
 
@@ -84,8 +84,8 @@ bool confirm_req::deserialize (nano::stream & stream_a)
 		{
 			nano::block_hash block_hash (0);
 			nano::block_hash root (0);
-			nano::read (stream_a, block_hash);
-			nano::read (stream_a, root);
+			stream.read (block_hash);
+			stream.read (root);
 			if (!block_hash.is_zero () || !root.is_zero ())
 			{
 				roots_hashes.emplace_back (block_hash, root);
@@ -167,7 +167,7 @@ void confirm_req::operator() (nano::object_stream & obs) const
  * confirm_ack
  */
 
-confirm_ack::confirm_ack (bool & error_a, nano::stream & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
+confirm_ack::confirm_ack (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
 	message (header_a),
 	vote{ nano::make_shared<nano::vote> (error_a, stream_a, hash_count (header_a), header_a.vote_version ()) },
 	digest{ digest_a }
@@ -200,10 +200,10 @@ confirm_ack::confirm_ack (nano::network_constants const & constants, std::shared
 	}
 }
 
-void confirm_ack::serialize (nano::stream & stream_a) const
+void confirm_ack::serialize (nano::stream_writer & stream) const
 {
-	header.serialize (stream_a);
-	vote->serialize_body (stream_a);
+	header.serialize (stream);
+	vote->serialize_body (stream);
 }
 
 bool confirm_ack::operator== (confirm_ack const & other_a) const

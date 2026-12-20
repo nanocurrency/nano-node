@@ -16,9 +16,10 @@ void block_view::put (nano::store::write_transaction const & txn, nano::block_ha
 	release_assert (block.hash () == hash);
 	std::vector<uint8_t> vector;
 	{
-		nano::vectorstream stream{ vector };
+		nano::stream_writer stream;
 		nano::serialize_block (stream, block);
 		block.sideband ().serialize (stream, block.type ());
+		vector = stream.release ();
 	}
 	raw_put (txn, vector, hash);
 	if (!block.previous ().is_zero ())
@@ -41,14 +42,13 @@ std::shared_ptr<nano::block> block_view::get (nano::store::transaction const & t
 	std::shared_ptr<nano::block> result;
 	if (value)
 	{
-		nano::bufferstream stream{ reinterpret_cast<uint8_t const *> (value.value ().data ()), value.value ().size () };
-		nano::block_type type;
-		bool error = try_read (stream, type);
-		release_assert (!error);
-		result = nano::deserialize_block (stream, type);
+		nano::stream_reader stream{ value.value ().span_view };
+		auto const type = stream.try_read<nano::block_type> ();
+		release_assert (type.has_value ());
+		result = nano::deserialize_block (stream, type.value ());
 		release_assert (result != nullptr);
 		nano::block_sideband sideband;
-		error = sideband.deserialize (stream, type);
+		bool error = sideband.deserialize (stream, type.value ());
 		release_assert (!error);
 		result->sideband_set (sideband);
 	}

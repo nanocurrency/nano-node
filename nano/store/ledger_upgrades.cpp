@@ -318,11 +318,11 @@ void ledger_store::upgrade_v25_to_v26 ()
 			auto const & [hash, raw_val] = *crawler;
 
 			// Deserialize the block to determine its type and detect sideband format by remaining size
-			nano::bufferstream stream{ raw_val.span_view.data (), raw_val.span_view.size () };
+			nano::stream_reader stream{ raw_val.span_view };
 			auto block = nano::deserialize_block (stream);
 			release_assert (block, "failed to deserialize block during v25->v26 upgrade");
 
-			auto const remaining = static_cast<size_t> (stream.in_avail ());
+			auto const remaining = stream.remaining ();
 			auto const expected_v25_size = nano::block_sideband_v25::size (block->type ());
 			auto const expected_v26_size = nano::block_sideband::size (block->type ());
 
@@ -343,7 +343,7 @@ void ledger_store::upgrade_v25_to_v26 ()
 				// Rewrite block with new sideband format (no successor)
 				std::vector<uint8_t> data;
 				{
-					nano::vectorstream out_stream{ data };
+					nano::stream_writer out_stream;
 					nano::serialize_block (out_stream, *block);
 					nano::block_sideband current_sideband{
 						sideband_v25.account,
@@ -354,6 +354,7 @@ void ledger_store::upgrade_v25_to_v26 ()
 						sideband_v25.source_epoch
 					};
 					current_sideband.serialize (out_stream, block->type ());
+					data = out_stream.release ();
 				}
 
 				nano::store::db_val value{ data.size (), data.data () };

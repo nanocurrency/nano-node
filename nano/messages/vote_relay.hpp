@@ -40,10 +40,10 @@ public:
 	explicit vote_relay_req (nano::network_constants const &);
 	// An empty list of requested representatives means votes from any representative are wanted
 	vote_relay_req (nano::network_constants const &, id_t, std::vector<nano::qualified_hash> const &, std::vector<nano::account> const & reps = {}, nano::vote_finality = nano::vote_finality::final);
-	vote_relay_req (bool & error, nano::stream &, message_header const &);
+	vote_relay_req (bool & error, nano::stream_reader &, message_header const &);
 
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
@@ -92,10 +92,10 @@ public:
 
 	explicit vote_relay_ack (nano::network_constants const &);
 	vote_relay_ack (nano::network_constants const &, id_t, std::vector<std::shared_ptr<nano::vote>> const &);
-	vote_relay_ack (bool & error, nano::stream &, message_header const &, nano::vote_uniquer * = nullptr);
+	vote_relay_ack (bool & error, nano::stream_reader &, message_header const &, nano::vote_uniquer * = nullptr);
 
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &, nano::vote_uniquer * = nullptr);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &, nano::vote_uniquer * = nullptr);
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);

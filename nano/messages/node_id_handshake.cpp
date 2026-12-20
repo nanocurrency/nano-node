@@ -11,7 +11,7 @@ namespace nano::messages
  * node_id_handshake
  */
 
-node_id_handshake::node_id_handshake (bool & error_a, nano::stream & stream_a, message_header const & header_a) :
+node_id_handshake::node_id_handshake (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
 	error_a = deserialize (stream_a);
@@ -47,7 +47,7 @@ node_id_handshake::node_id_handshake (nano::network_constants const & constants,
 	}
 }
 
-void node_id_handshake::serialize (nano::stream & stream) const
+void node_id_handshake::serialize (nano::stream_writer & stream) const
 {
 	header.serialize (stream);
 	if (query)
@@ -60,7 +60,7 @@ void node_id_handshake::serialize (nano::stream & stream) const
 	}
 }
 
-bool node_id_handshake::deserialize (nano::stream & stream)
+bool node_id_handshake::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::node_id_handshake);
 	bool error = false;
@@ -156,14 +156,14 @@ void node_id_handshake::operator() (nano::object_stream & obs) const
  * node_id_handshake::query_payload
  */
 
-void node_id_handshake::query_payload::serialize (nano::stream & stream) const
+void node_id_handshake::query_payload::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, cookie);
+	stream.write (cookie);
 }
 
-void node_id_handshake::query_payload::deserialize (nano::stream & stream)
+void node_id_handshake::query_payload::deserialize (nano::stream_reader & stream)
 {
-	nano::read (stream, cookie);
+	stream.read (cookie);
 }
 
 void node_id_handshake::query_payload::operator() (nano::object_stream & obs) const
@@ -175,53 +175,53 @@ void node_id_handshake::query_payload::operator() (nano::object_stream & obs) co
  * node_id_handshake::response_payload
  */
 
-void node_id_handshake::response_payload::serialize (nano::stream & stream) const
+void node_id_handshake::response_payload::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, node_id);
+	stream.write (node_id);
 	std::visit (nano::overloaded{
 				[&] (v3_payload const & p) {
-					nano::write (stream, p.salt);
-					nano::write (stream, p.genesis);
-					nano::write_big_endian (stream, p.flags.underlying ());
-					nano::write_big_endian (stream, p.reserved);
+					stream.write (p.salt);
+					stream.write (p.genesis);
+					stream.write (p.flags.underlying (), std::endian::big);
+					stream.write (p.reserved, std::endian::big);
 				},
 				[&] (v2_payload const & p) {
-					nano::write (stream, p.salt);
-					nano::write (stream, p.genesis);
+					stream.write (p.salt);
+					stream.write (p.genesis);
 				},
 				[] (std::monostate) {},
 				},
 	ext);
-	nano::write (stream, signature);
+	stream.write (signature);
 }
 
-void node_id_handshake::response_payload::deserialize (nano::stream & stream, message_header const & header)
+void node_id_handshake::response_payload::deserialize (nano::stream_reader & stream, message_header const & header)
 {
-	nano::read (stream, node_id);
+	stream.read (node_id);
 	switch (version (header))
 	{
 		case handshake_version::v3:
 		{
 			v3_payload pld{};
-			nano::read (stream, pld.salt);
-			nano::read (stream, pld.genesis);
-			nano::read_big_endian (stream, pld.flags.underlying ());
-			nano::read_big_endian (stream, pld.reserved);
+			stream.read (pld.salt);
+			stream.read (pld.genesis);
+			stream.read (pld.flags.underlying (), std::endian::big);
+			stream.read (pld.reserved, std::endian::big);
 			ext = pld;
 		}
 		break;
 		case handshake_version::v2:
 		{
 			v2_payload pld{};
-			nano::read (stream, pld.salt);
-			nano::read (stream, pld.genesis);
+			stream.read (pld.salt);
+			stream.read (pld.genesis);
 			ext = pld;
 		}
 		break;
 		case handshake_version::v1:
 			break;
 	}
-	nano::read (stream, signature);
+	stream.read (signature);
 }
 
 std::size_t node_id_handshake::response_payload::size (const message_header & header)
@@ -242,23 +242,24 @@ std::vector<uint8_t> node_id_handshake::response_payload::data_to_sign (const na
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
-		nano::write (stream, cookie);
+		nano::stream_writer stream;
+		stream.write (cookie);
 
 		std::visit (nano::overloaded{
 					[&] (v3_payload const & p) {
-						nano::write (stream, p.salt);
-						nano::write (stream, p.genesis);
-						nano::write_big_endian (stream, p.flags.underlying ());
-						nano::write_big_endian (stream, p.reserved);
+						stream.write (p.salt);
+						stream.write (p.genesis);
+						stream.write (p.flags.underlying (), std::endian::big);
+						stream.write (p.reserved, std::endian::big);
 					},
 					[&] (v2_payload const & p) {
-						nano::write (stream, p.salt);
-						nano::write (stream, p.genesis);
+						stream.write (p.salt);
+						stream.write (p.genesis);
 					},
 					[] (std::monostate) {},
 					},
 		ext);
+		bytes = stream.release ();
 	}
 	return bytes;
 }

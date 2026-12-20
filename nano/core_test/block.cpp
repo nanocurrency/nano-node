@@ -14,7 +14,24 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <sstream>
+#include <string>
 #include <thread>
+#include <vector>
+
+namespace
+{
+// A signature of fixed bytes; signing would draw a new one each time
+nano::signature fixed_signature ()
+{
+	return nano::signature{ nano::uint256_union{ std::string (64, 'B') }, nano::uint256_union{ std::string (64, 'C') } };
+}
+
+// Hex of fixed_signature
+std::string fixed_signature_hex ()
+{
+	return std::string (64, 'B') + std::string (64, 'C');
+}
+}
 
 TEST (transaction_block, empty)
 {
@@ -47,14 +64,15 @@ TEST (block, send_serialize)
 				  .build ();
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream1 (bytes);
+		nano::stream_writer stream1;
 		block1->serialize (stream1);
+		bytes = stream1.release ();
 	}
 	auto data (bytes.data ());
 	auto size (bytes.size ());
 	ASSERT_NE (nullptr, data);
 	ASSERT_NE (0, size);
-	nano::bufferstream stream2 (data, size);
+	nano::stream_reader stream2{ bytes };
 	bool error (false);
 	nano::send_block block2 (error, stream2);
 	ASSERT_FALSE (error);
@@ -97,10 +115,11 @@ TEST (block, receive_serialize)
 	nano::keypair key1;
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream1 (bytes);
+		nano::stream_writer stream1;
 		block1->serialize (stream1);
+		bytes = stream1.release ();
 	}
-	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::stream_reader stream2{ bytes };
 	bool error (false);
 	nano::receive_block block2 (error, stream2);
 	ASSERT_FALSE (error);
@@ -188,11 +207,12 @@ TEST (send_block, deserialize)
 	ASSERT_EQ (block1->hash (), block1->hash ());
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream1 (bytes);
+		nano::stream_writer stream1;
 		block1->serialize (stream1);
+		bytes = stream1.release ();
 	}
 	ASSERT_EQ (nano::send_block::size, bytes.size ());
-	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::stream_reader stream2{ bytes };
 	bool error (false);
 	nano::send_block block2 (error, stream2);
 	ASSERT_FALSE (error);
@@ -214,11 +234,12 @@ TEST (receive_block, deserialize)
 	block1->hashables.source = 4;
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream1 (bytes);
+		nano::stream_writer stream1;
 		block1->serialize (stream1);
+		bytes = stream1.release ();
 	}
 	ASSERT_EQ (nano::receive_block::size, bytes.size ());
-	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::stream_reader stream2{ bytes };
 	bool error (false);
 	nano::receive_block block2 (error, stream2);
 	ASSERT_FALSE (error);
@@ -239,11 +260,12 @@ TEST (open_block, deserialize)
 	ASSERT_EQ (block1->hash (), block1->hash ());
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		block1->serialize (stream);
+		bytes = stream.release ();
 	}
 	ASSERT_EQ (nano::open_block::size, bytes.size ());
-	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::stream_reader stream{ bytes };
 	bool error (false);
 	nano::open_block block2 (error, stream);
 	ASSERT_FALSE (error);
@@ -263,15 +285,16 @@ TEST (change_block, deserialize)
 	ASSERT_EQ (block1->hash (), block1->hash ());
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream1 (bytes);
+		nano::stream_writer stream1;
 		block1->serialize (stream1);
+		bytes = stream1.release ();
 	}
 	ASSERT_EQ (nano::change_block::size, bytes.size ());
 	auto data (bytes.data ());
 	auto size (bytes.size ());
 	ASSERT_NE (nullptr, data);
 	ASSERT_NE (0, size);
-	nano::bufferstream stream2 (data, size);
+	nano::stream_reader stream2{ bytes };
 	bool error (false);
 	nano::change_block block2 (error, stream2);
 	ASSERT_FALSE (error);
@@ -286,11 +309,12 @@ TEST (frontier_req, serialization)
 	request1.count = 3;
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		request1.serialize (stream);
+		bytes = stream.release ();
 	}
 	auto error (false);
-	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::stream_reader stream{ bytes };
 	nano::messages::message_header header (error, stream);
 	ASSERT_FALSE (error);
 	nano::messages::frontier_req request2 (error, stream, header);
@@ -314,11 +338,12 @@ TEST (block, publish_req_serialization)
 	nano::messages::publish req{ nano::dev::network_params.network, block };
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		req.serialize (stream);
+		bytes = stream.release ();
 	}
 	auto error (false);
-	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::stream_reader stream2{ bytes };
 	nano::messages::message_header header (error, stream2);
 	ASSERT_FALSE (error);
 	nano::messages::publish req2 (error, stream2, header);
@@ -362,13 +387,14 @@ TEST (state_block, serialization)
 	ASSERT_EQ (nano::uint256_union (4), block1->hashables.link);
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		block1->serialize (stream);
+		bytes = stream.release ();
 	}
 	ASSERT_EQ (0x5, bytes[215]); // Ensure work is serialized big-endian
 	ASSERT_EQ (nano::state_block::size, bytes.size ());
 	bool error1 (false);
-	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::stream_reader stream{ bytes };
 	nano::state_block block2 (error1, stream);
 	ASSERT_FALSE (error1);
 	ASSERT_EQ (*block1, block2);
@@ -379,7 +405,7 @@ TEST (state_block, serialization)
 	block2.hashables.link.clear ();
 	block2.signature.clear ();
 	block2.work = 0;
-	nano::bufferstream stream2 (bytes.data (), bytes.size ());
+	nano::stream_reader stream2{ bytes };
 	ASSERT_FALSE (block2.deserialize (stream2));
 	ASSERT_EQ (*block1, block2);
 	std::string json;
@@ -812,19 +838,20 @@ void assert_block_roundtrip (T const & block1)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		block1.serialize (stream);
+		bytes = stream.release ();
 	}
 	ASSERT_EQ (T::size, bytes.size ());
 
 	T block2;
-	nano::bufferstream stream (bytes.data (), bytes.size ());
+	nano::stream_reader stream{ bytes };
 	ASSERT_FALSE (block2.deserialize (stream));
 	ASSERT_EQ (block1, block2);
 
 	// A short buffer is reported as an error rather than throwing out of deserialize
 	T block3;
-	nano::bufferstream short_stream (bytes.data (), bytes.size () - 1);
+	nano::stream_reader short_stream{ std::span{ bytes }.first (bytes.size () - 1) };
 	ASSERT_TRUE (block3.deserialize (short_stream));
 
 	boost::property_tree::ptree tree;
@@ -942,4 +969,226 @@ TEST (block, full_hash_known_answer)
 
 	// The digest computed outside the node
 	ASSERT_EQ ("CD5B9687268136AE07C9D9681423E2FFE4B9F43F30FB2ACE140FEB527A91685F", genesis.full_hash ().to_string ());
+}
+
+/*
+ * A send block keeps its serialized bytes: previous, destination, the balance in big endian, the signature, then the work in little endian
+ */
+TEST (block, send_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .send ()
+				 .previous_hex (std::string (64, '1'))
+				 .destination_hex (std::string (64, 'A'))
+				 .balance_hex ("00000000000000000102030405060708")
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::stream_writer stream;
+		block->serialize (stream);
+		bytes = stream.release ();
+	}
+
+	auto const expected = std::string (64, '1') // previous
+	+ std::string (64, 'A') // destination
+	+ "00000000000000000102030405060708" // balance, high byte first
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::stream_reader stream{ bytes };
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::send);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A receive block keeps its serialized bytes: previous, source, the signature, then the work in little endian
+ */
+TEST (block, receive_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .receive ()
+				 .previous_hex (std::string (64, '1'))
+				 .source_hex (std::string (64, '2'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::stream_writer stream;
+		block->serialize (stream);
+		bytes = stream.release ();
+	}
+
+	auto const expected = std::string (64, '1') // previous
+	+ std::string (64, '2') // source
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::stream_reader stream{ bytes };
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::receive);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * An open block keeps its serialized bytes: source, representative, account, the signature, then the work in little endian
+ */
+TEST (block, open_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .open ()
+				 .source_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .account_hex (std::string (64, 'A'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::stream_writer stream;
+		block->serialize (stream);
+		bytes = stream.release ();
+	}
+
+	auto const expected = std::string (64, '1') // source
+	+ std::string (64, 'D') // representative
+	+ std::string (64, 'A') // account
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::stream_reader stream{ bytes };
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::open);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A change block keeps its serialized bytes: previous, representative, the signature, then the work in little endian
+ */
+TEST (block, change_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .change ()
+				 .previous_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::stream_writer stream;
+		block->serialize (stream);
+		bytes = stream.release ();
+	}
+
+	auto const expected = std::string (64, '1') // previous
+	+ std::string (64, 'D') // representative
+	+ fixed_signature_hex ()
+	+ "1817161514131211"; // work, low byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::stream_reader stream{ bytes };
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::change);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A state block keeps its serialized bytes: account, previous, representative, the balance in big endian, link, the signature, then the work in big endian, unlike the older block types
+ */
+TEST (block, state_known_answer)
+{
+	// A block of fixed fields whose work has eight different bytes
+	nano::block_builder builder;
+	auto block = builder
+				 .state ()
+				 .account_hex (std::string (64, 'A'))
+				 .previous_hex (std::string (64, '1'))
+				 .representative_hex (std::string (64, 'D'))
+				 .balance_hex ("00000000000000000102030405060708")
+				 .link_hex (std::string (64, '2'))
+				 .sign_zero ()
+				 .work (0x1112'1314'1516'1718)
+				 .build ();
+	block->signature = fixed_signature ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::stream_writer stream;
+		block->serialize (stream);
+		bytes = stream.release ();
+	}
+
+	auto const expected = std::string (64, 'A') // account
+	+ std::string (64, '1') // previous
+	+ std::string (64, 'D') // representative
+	+ "00000000000000000102030405060708" // balance, high byte first
+	+ std::string (64, '2') // link
+	+ fixed_signature_hex ()
+	+ "1112131415161718"; // work, high byte first
+	ASSERT_EQ (expected, nano::test::to_hex (bytes));
+
+	// The same bytes read back as the same block
+	nano::stream_reader stream{ bytes };
+	auto const parsed = nano::deserialize_block (stream, nano::block_type::state);
+	ASSERT_NE (nullptr, parsed);
+	ASSERT_EQ (*block, *parsed);
+}
+
+/*
+ * A block body cut short anywhere does not read, for every block type, while the whole body does
+ */
+TEST (block, deserialize_truncated)
+{
+	// One block of each type
+	nano::block_builder builder;
+	std::vector<std::shared_ptr<nano::block>> const blocks{
+		builder.send ().previous (1).destination (2).balance (3).sign_zero ().work (4).build (),
+		builder.receive ().previous (1).source (2).sign_zero ().work (3).build (),
+		builder.open ().source (1).representative (2).account (3).sign_zero ().work (4).build (),
+		builder.change ().previous (1).representative (2).sign_zero ().work (3).build (),
+		builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ()
+	};
+	for (auto const & block : blocks)
+	{
+		SCOPED_TRACE (nano::to_string (block->type ()));
+		std::vector<uint8_t> bytes;
+		{
+			nano::stream_writer stream;
+			block->serialize (stream);
+			bytes = stream.release ();
+		}
+
+		// Every length short of the whole body fails to read
+		for (std::size_t length = 0; length < bytes.size (); ++length)
+		{
+			nano::stream_reader stream{ std::span{ bytes }.first (length) };
+			ASSERT_EQ (nullptr, nano::deserialize_block (stream, block->type ())) << length;
+		}
+
+		// The whole body reads
+		nano::stream_reader stream{ bytes };
+		ASSERT_NE (nullptr, nano::deserialize_block (stream, block->type ()));
+	}
 }

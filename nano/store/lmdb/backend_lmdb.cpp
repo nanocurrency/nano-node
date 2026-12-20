@@ -1,3 +1,4 @@
+#include <nano/lib/assert.hpp>
 #include <nano/lib/common.hpp>
 #include <nano/store/lmdb/backend_lmdb.hpp>
 #include <nano/store/lmdb/common.hpp>

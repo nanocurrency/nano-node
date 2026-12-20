@@ -4,8 +4,6 @@
 #include <nano/messages/bulk_pull.hpp>
 #include <nano/messages/message_visitor.hpp>
 
-#include <boost/endian/conversion.hpp>
-
 namespace nano::messages
 {
 bulk_pull::bulk_pull (nano::network_constants const & constants) :
@@ -13,7 +11,7 @@ bulk_pull::bulk_pull (nano::network_constants const & constants) :
 {
 }
 
-bulk_pull::bulk_pull (bool & error_a, nano::stream & stream_a, message_header const & header_a) :
+bulk_pull::bulk_pull (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
 	if (!error_a)
@@ -27,7 +25,7 @@ void bulk_pull::visit (message_visitor & visitor_a) const
 	visitor_a.bulk_pull (*this);
 }
 
-void bulk_pull::serialize (nano::stream & stream_a) const
+void bulk_pull::serialize (nano::stream_writer & stream) const
 {
 	/*
 	 * Ensure the "count_present" flag is set if there
@@ -39,46 +37,51 @@ void bulk_pull::serialize (nano::stream & stream_a) const
 	 */
 	debug_assert ((count == 0 && !is_count_present ()) || (count != 0 && is_count_present ()));
 
-	header.serialize (stream_a);
-	write (stream_a, start);
-	write (stream_a, end);
+	header.serialize (stream);
+	stream.write (start);
+	stream.write (end);
 
 	if (is_count_present ())
 	{
-		std::array<uint8_t, extended_parameters_size> count_buffer{ { 0 } };
-		decltype (count) count_little_endian;
-		static_assert (sizeof (count_little_endian) < (count_buffer.size () - 1), "count must fit within buffer");
+		// The count travels in a block of eight bytes: a zero byte, the count, then three unused bytes
+		std::array<uint8_t, 3> const unused{};
+		static_assert (sizeof (uint8_t) + sizeof (count) + sizeof (unused) == extended_parameters_size, "count block must fill the extended parameters");
 
-		count_little_endian = boost::endian::native_to_little (count);
-		memcpy (count_buffer.data () + 1, &count_little_endian, sizeof (count_little_endian));
-
-		write (stream_a, count_buffer);
+		stream.write (uint8_t{ 0 });
+		stream.write (count, std::endian::little);
+		stream.write (unused);
 	}
 }
 
-bool bulk_pull::deserialize (nano::stream & stream_a)
+bool bulk_pull::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::bulk_pull);
 	auto error (false);
 	try
 	{
-		nano::read (stream_a, start);
-		nano::read (stream_a, end);
+		stream.read (start);
+		stream.read (end);
 
 		if (is_count_present ())
 		{
-			std::array<uint8_t, extended_parameters_size> extended_parameters_buffers;
-			static_assert (sizeof (count) < (extended_parameters_buffers.size () - 1), "count must fit within buffer");
+			// The count travels in a block of eight bytes: a zero byte, the count, then three unused bytes
+			uint8_t leading{ 0 };
+			count_t parsed_count{ 0 };
+			std::array<uint8_t, 3> unused{};
+			static_assert (sizeof (leading) + sizeof (parsed_count) + sizeof (unused) == extended_parameters_size, "count block must fill the extended parameters");
 
-			nano::read (stream_a, extended_parameters_buffers);
-			if (extended_parameters_buffers.front () != 0)
+			stream.read (leading);
+			stream.read (parsed_count, std::endian::little);
+			stream.read (unused);
+
+			// A block that does not start with a zero byte is refused
+			if (leading != 0)
 			{
 				error = true;
 			}
 			else
 			{
-				memcpy (&count, extended_parameters_buffers.data () + 1, sizeof (count));
-				boost::endian::little_to_native_inplace (count);
+				count = parsed_count;
 			}
 		}
 		else

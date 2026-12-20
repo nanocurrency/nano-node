@@ -18,8 +18,6 @@
 #include <nano/messages/vote_relay.hpp>
 #include <nano/messages/vote_request.hpp>
 
-#include <boost/endian/conversion.hpp>
-
 namespace nano::messages
 {
 message_header::message_header (nano::network_constants const & constants, message_type type_a) :
@@ -31,7 +29,7 @@ message_header::message_header (nano::network_constants const & constants, messa
 {
 }
 
-message_header::message_header (bool & error_a, nano::stream & stream_a)
+message_header::message_header (bool & error_a, nano::stream_reader & stream_a)
 {
 	if (!error_a)
 	{
@@ -39,30 +37,28 @@ message_header::message_header (bool & error_a, nano::stream & stream_a)
 	}
 }
 
-void message_header::serialize (nano::stream & stream_a) const
+void message_header::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream_a, boost::endian::native_to_big (static_cast<uint16_t> (network)));
-	nano::write (stream_a, version_max);
-	nano::write (stream_a, version_using);
-	nano::write (stream_a, version_min);
-	nano::write (stream_a, type);
-	nano::write (stream_a, static_cast<uint16_t> (extensions.to_ullong ()));
+	stream.write (network, std::endian::big);
+	stream.write (version_max);
+	stream.write (version_using);
+	stream.write (version_min);
+	stream.write (type);
+	stream.write (static_cast<uint16_t> (extensions.to_ullong ()), std::endian::little);
 }
 
-bool message_header::deserialize (nano::stream & stream_a)
+bool message_header::deserialize (nano::stream_reader & stream)
 {
 	auto error (false);
 	try
 	{
-		uint16_t network_bytes;
-		nano::read (stream_a, network_bytes);
-		network = static_cast<nano::network_type> (boost::endian::big_to_native (network_bytes));
-		nano::read (stream_a, version_max);
-		nano::read (stream_a, version_using);
-		nano::read (stream_a, version_min);
-		nano::read (stream_a, type);
+		stream.read (network, std::endian::big);
+		stream.read (version_max);
+		stream.read (version_using);
+		stream.read (version_min);
+		stream.read (type);
 		uint16_t extensions_l;
-		nano::read (stream_a, extensions_l);
+		stream.read (extensions_l, std::endian::little);
 		extensions = extensions_l;
 	}
 	catch (std::runtime_error const &)

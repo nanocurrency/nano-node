@@ -17,8 +17,6 @@
 
 #include <gtest/gtest.h>
 
-#include <boost/endian/conversion.hpp>
-
 #include <algorithm>
 #include <numeric>
 
@@ -82,25 +80,26 @@ TEST (telemetry, backward_compat_v1_to_new)
 	// Simulate old node: serialize with size_v1 (no v2 fields)
 	std::vector<uint8_t> old_payload;
 	{
-		nano::vectorstream stream (old_payload);
-		nano::write (stream, data.signature);
-		nano::write (stream, data.node_id);
-		nano::write (stream, boost::endian::native_to_big (data.block_count));
-		nano::write (stream, boost::endian::native_to_big (data.cemented_count));
-		nano::write (stream, boost::endian::native_to_big (data.unchecked_count));
-		nano::write (stream, boost::endian::native_to_big (data.account_count));
-		nano::write (stream, boost::endian::native_to_big (data.bandwidth_cap));
-		nano::write (stream, boost::endian::native_to_big (data.peer_count));
-		nano::write (stream, data.protocol_version);
-		nano::write (stream, boost::endian::native_to_big (data.uptime));
-		nano::write (stream, data.genesis_block.bytes);
-		nano::write (stream, data.major_version);
-		nano::write (stream, data.minor_version);
-		nano::write (stream, data.patch_version);
-		nano::write (stream, data.pre_release_version);
-		nano::write (stream, static_cast<uint8_t> (data.maker));
-		nano::write (stream, boost::endian::native_to_big (std::chrono::duration_cast<std::chrono::milliseconds> (data.timestamp.time_since_epoch ()).count ()));
-		nano::write (stream, boost::endian::native_to_big (data.active_difficulty));
+		nano::stream_writer stream;
+		stream.write (data.signature);
+		stream.write (data.node_id);
+		stream.write (data.block_count, std::endian::big);
+		stream.write (data.cemented_count, std::endian::big);
+		stream.write (data.unchecked_count, std::endian::big);
+		stream.write (data.account_count, std::endian::big);
+		stream.write (data.bandwidth_cap, std::endian::big);
+		stream.write (data.peer_count, std::endian::big);
+		stream.write (data.protocol_version);
+		stream.write (data.uptime, std::endian::big);
+		stream.write (data.genesis_block.bytes);
+		stream.write (data.major_version);
+		stream.write (data.minor_version);
+		stream.write (data.patch_version);
+		stream.write (data.pre_release_version);
+		stream.write (static_cast<uint8_t> (data.maker));
+		stream.write (std::chrono::duration_cast<std::chrono::milliseconds> (data.timestamp.time_since_epoch ()).count (), std::endian::big);
+		stream.write (data.active_difficulty, std::endian::big);
+		old_payload = stream.release ();
 	}
 
 	// Sign using only old-format fields (without signature prefix)
@@ -109,7 +108,7 @@ TEST (telemetry, backward_compat_v1_to_new)
 	std::copy (sig.bytes.begin (), sig.bytes.end (), old_payload.begin ());
 
 	nano::messages::telemetry_data received;
-	nano::bufferstream stream (old_payload.data (), old_payload.size ());
+	nano::stream_reader stream{ old_payload };
 	received.deserialize (stream, nano::messages::telemetry_data::size_v1);
 
 	ASSERT_EQ (received.version, nano::messages::telemetry_data_version::v1);
@@ -146,8 +145,9 @@ TEST (telemetry, forward_compat_new_to_old)
 	// Serialize the new-format data (size_v2)
 	std::vector<uint8_t> payload;
 	{
-		nano::vectorstream stream (payload);
+		nano::stream_writer stream;
 		data.serialize (stream);
+		payload = stream.release ();
 	}
 	ASSERT_EQ (payload.size (), nano::messages::telemetry_data::size);
 
@@ -155,42 +155,33 @@ TEST (telemetry, forward_compat_new_to_old)
 	nano::messages::telemetry_data old_received;
 	uint16_t const old_latest_size = nano::messages::telemetry_data::size_v1;
 	{
-		nano::bufferstream stream (payload.data (), payload.size ());
-		nano::read (stream, old_received.signature);
-		nano::read (stream, old_received.node_id);
-		nano::read (stream, old_received.block_count);
-		boost::endian::big_to_native_inplace (old_received.block_count);
-		nano::read (stream, old_received.cemented_count);
-		boost::endian::big_to_native_inplace (old_received.cemented_count);
-		nano::read (stream, old_received.unchecked_count);
-		boost::endian::big_to_native_inplace (old_received.unchecked_count);
-		nano::read (stream, old_received.account_count);
-		boost::endian::big_to_native_inplace (old_received.account_count);
-		nano::read (stream, old_received.bandwidth_cap);
-		boost::endian::big_to_native_inplace (old_received.bandwidth_cap);
-		nano::read (stream, old_received.peer_count);
-		boost::endian::big_to_native_inplace (old_received.peer_count);
-		nano::read (stream, old_received.protocol_version);
-		nano::read (stream, old_received.uptime);
-		boost::endian::big_to_native_inplace (old_received.uptime);
-		nano::read (stream, old_received.genesis_block.bytes);
-		nano::read (stream, old_received.major_version);
-		nano::read (stream, old_received.minor_version);
-		nano::read (stream, old_received.patch_version);
-		nano::read (stream, old_received.pre_release_version);
+		nano::stream_reader stream{ payload };
+		stream.read (old_received.signature);
+		stream.read (old_received.node_id);
+		stream.read (old_received.block_count, std::endian::big);
+		stream.read (old_received.cemented_count, std::endian::big);
+		stream.read (old_received.unchecked_count, std::endian::big);
+		stream.read (old_received.account_count, std::endian::big);
+		stream.read (old_received.bandwidth_cap, std::endian::big);
+		stream.read (old_received.peer_count, std::endian::big);
+		stream.read (old_received.protocol_version);
+		stream.read (old_received.uptime, std::endian::big);
+		stream.read (old_received.genesis_block.bytes);
+		stream.read (old_received.major_version);
+		stream.read (old_received.minor_version);
+		stream.read (old_received.patch_version);
+		stream.read (old_received.pre_release_version);
 		uint8_t maker_l;
-		nano::read (stream, maker_l);
+		stream.read (maker_l);
 		old_received.maker = static_cast<nano::messages::telemetry_maker> (maker_l);
 		uint64_t timestamp_l;
-		nano::read (stream, timestamp_l);
-		boost::endian::big_to_native_inplace (timestamp_l);
+		stream.read (timestamp_l, std::endian::big);
 		old_received.timestamp = std::chrono::system_clock::time_point (std::chrono::milliseconds (timestamp_l));
-		nano::read (stream, old_received.active_difficulty);
-		boost::endian::big_to_native_inplace (old_received.active_difficulty);
+		stream.read (old_received.active_difficulty, std::endian::big);
 		// Old node doesn't know about database_backend or new fields
 		auto remaining = static_cast<uint16_t> (payload.size ()) - old_latest_size;
 		ASSERT_EQ (remaining, nano::messages::telemetry_data::size_v2 - nano::messages::telemetry_data::size_v1);
-		nano::read (stream, old_received.unknown_data, remaining);
+		old_received.unknown_data = stream.read_bytes (remaining);
 	}
 
 	ASSERT_EQ (old_received.database_backend, nano::messages::telemetry_database_backend::unknown);
@@ -199,25 +190,26 @@ TEST (telemetry, forward_compat_new_to_old)
 	// Old node's validate_signature: serialize known fields + unknown_data
 	std::vector<uint8_t> verify_bytes;
 	{
-		nano::vectorstream stream (verify_bytes);
-		nano::write (stream, old_received.node_id);
-		nano::write (stream, boost::endian::native_to_big (old_received.block_count));
-		nano::write (stream, boost::endian::native_to_big (old_received.cemented_count));
-		nano::write (stream, boost::endian::native_to_big (old_received.unchecked_count));
-		nano::write (stream, boost::endian::native_to_big (old_received.account_count));
-		nano::write (stream, boost::endian::native_to_big (old_received.bandwidth_cap));
-		nano::write (stream, boost::endian::native_to_big (old_received.peer_count));
-		nano::write (stream, old_received.protocol_version);
-		nano::write (stream, boost::endian::native_to_big (old_received.uptime));
-		nano::write (stream, old_received.genesis_block.bytes);
-		nano::write (stream, old_received.major_version);
-		nano::write (stream, old_received.minor_version);
-		nano::write (stream, old_received.patch_version);
-		nano::write (stream, old_received.pre_release_version);
-		nano::write (stream, static_cast<uint8_t> (old_received.maker));
-		nano::write (stream, boost::endian::native_to_big (std::chrono::duration_cast<std::chrono::milliseconds> (old_received.timestamp.time_since_epoch ()).count ()));
-		nano::write (stream, boost::endian::native_to_big (old_received.active_difficulty));
-		nano::write (stream, old_received.unknown_data);
+		nano::stream_writer stream;
+		stream.write (old_received.node_id);
+		stream.write (old_received.block_count, std::endian::big);
+		stream.write (old_received.cemented_count, std::endian::big);
+		stream.write (old_received.unchecked_count, std::endian::big);
+		stream.write (old_received.account_count, std::endian::big);
+		stream.write (old_received.bandwidth_cap, std::endian::big);
+		stream.write (old_received.peer_count, std::endian::big);
+		stream.write (old_received.protocol_version);
+		stream.write (old_received.uptime, std::endian::big);
+		stream.write (old_received.genesis_block.bytes);
+		stream.write (old_received.major_version);
+		stream.write (old_received.minor_version);
+		stream.write (old_received.patch_version);
+		stream.write (old_received.pre_release_version);
+		stream.write (static_cast<uint8_t> (old_received.maker));
+		stream.write (std::chrono::duration_cast<std::chrono::milliseconds> (old_received.timestamp.time_since_epoch ()).count (), std::endian::big);
+		stream.write (old_received.active_difficulty, std::endian::big);
+		stream.write (old_received.unknown_data);
+		verify_bytes = stream.release ();
 	}
 	ASSERT_FALSE (nano::validate_message (old_received.node_id, verify_bytes.data (), verify_bytes.size (), old_received.signature));
 }
@@ -243,21 +235,22 @@ TEST (telemetry, deserialize_ignores_extension_bits_above_size_mask)
 	nano::messages::telemetry_ack ack{ nano::dev::network_params.network, data };
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream (bytes);
+		nano::stream_writer stream;
 		ack.serialize (stream);
+		bytes = stream.release ();
 	}
 	ASSERT_GT (bytes.size (), nano::messages::message_header::size);
 
 	// Set every extension bit above the size mask; the masked payload length must stay unchanged
 	bool error = false;
-	nano::bufferstream header_stream{ bytes.data (), nano::messages::message_header::size };
+	nano::stream_reader header_stream{ std::span{ bytes }.first (nano::messages::message_header::size) };
 	nano::messages::message_header header{ error, header_stream };
 	ASSERT_FALSE (error);
 	auto const masked_size = nano::messages::telemetry_ack::size (header);
 	header.extensions |= ~nano::messages::message_header::telemetry_size_mask;
 	ASSERT_EQ (nano::messages::telemetry_ack::size (header), masked_size);
 
-	nano::bufferstream payload_stream{ bytes.data () + nano::messages::message_header::size, bytes.size () - nano::messages::message_header::size };
+	nano::stream_reader payload_stream{ std::span{ bytes }.subspan (nano::messages::message_header::size) };
 	nano::messages::telemetry_ack received{ error, payload_stream, header };
 	ASSERT_FALSE (error);
 	ASSERT_EQ (received.data, data);

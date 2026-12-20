@@ -165,8 +165,9 @@ std::vector<uint8_t> framed_bytes (nano::vote const & vote)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		vote.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -176,8 +177,9 @@ std::vector<uint8_t> body_bytes (nano::vote const & vote)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		vote.serialize_body (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -285,7 +287,7 @@ void check_vote (nano::vote const & vote)
 	bool const same_bytes = std::ranges::equal (body.value ().bytes, body_bytes (vote));
 	release_assert (same_version && same_bytes, "framed_body finds another body than serialize_body writes");
 	bool error = false;
-	nano::bufferstream stream{ framed.data (), framed.size () };
+	nano::stream_reader stream{ framed };
 	nano::vote const reread{ error, stream };
 	bool const same_vote = !error && reread == vote;
 	release_assert (same_vote, "a framed vote does not read back as the same vote");
@@ -428,8 +430,9 @@ void declare_payload (std::span<uint8_t> bytes)
 
 	std::vector<uint8_t> written;
 	{
-		nano::vectorstream stream{ written };
+		nano::stream_writer stream;
 		header->serialize (stream);
+		written = stream.release ();
 	}
 	std::ranges::copy (written, bytes.begin ());
 }

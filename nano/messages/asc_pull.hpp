@@ -47,17 +47,17 @@ public:
 	using id_t = uint64_t;
 
 	explicit asc_pull_req (nano::network_constants const &);
-	asc_pull_req (bool & error, nano::stream &, message_header const &);
+	asc_pull_req (bool & error, nano::stream_reader &, message_header const &);
 
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
 	std::size_t payload_size () const override;
 
-	void serialize_payload (nano::stream &) const;
-	void deserialize_payload (nano::stream &);
+	void serialize_payload (nano::stream_writer &) const;
+	void deserialize_payload (nano::stream_reader &);
 
 private: // Debug
 	// Asserts that payload type is consistent with actual payload
@@ -72,8 +72,8 @@ public: // Payload definitions
 
 	struct blocks_payload
 	{
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -87,8 +87,8 @@ public: // Payload definitions
 
 	struct account_info_payload
 	{
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -101,8 +101,8 @@ public: // Payload definitions
 
 	struct frontiers_payload
 	{
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -117,8 +117,8 @@ public: // Payload definitions
 	{
 		constexpr static std::size_t max_hashes = 128;
 
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -130,8 +130,8 @@ public: // Payload definitions
 
 	struct topo_index_payload
 	{
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -182,17 +182,17 @@ public:
 	using id_t = asc_pull_req::id_t;
 
 	explicit asc_pull_ack (nano::network_constants const &);
-	asc_pull_ack (bool & error, nano::stream &, message_header const &);
+	asc_pull_ack (bool & error, nano::stream_reader &, message_header const &);
 
-	void serialize (nano::stream &) const override;
-	bool deserialize (nano::stream &);
+	void serialize (nano::stream_writer &) const override;
+	bool deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
 	std::size_t payload_size () const override;
 
-	void serialize_payload (nano::stream &) const;
-	void deserialize_payload (nano::stream &);
+	void serialize_payload (nano::stream_writer &) const;
+	void deserialize_payload (nano::stream_reader &);
 
 private: // Debug
 	// Asserts that payload type is consistent with actual payload
@@ -207,8 +207,8 @@ public: // Payload definitions
 		 */
 		constexpr static std::size_t max_blocks = 128;
 
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -220,8 +220,8 @@ public: // Payload definitions
 
 	struct account_info_payload
 	{
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload
@@ -247,12 +247,12 @@ public: // Payload definitions
 
 		using frontier = std::pair<nano::account, nano::block_hash>;
 
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
-		static void serialize_frontier (nano::stream &, frontier const &);
-		static frontier deserialize_frontier (nano::stream &);
+		static void serialize_frontier (nano::stream_writer &, frontier const &);
+		static frontier deserialize_frontier (nano::stream_reader &);
 
 	public: // Payload
 		std::deque<frontier> frontiers;
@@ -269,8 +269,8 @@ public: // Payload definitions
 		 */
 		constexpr static std::size_t max_entries = 1637;
 
-		void serialize (nano::stream &) const;
-		void deserialize (nano::stream &);
+		void serialize (nano::stream_writer &) const;
+		void deserialize (nano::stream_reader &);
 		std::size_t serialized_size () const;
 
 	public: // Payload

@@ -16,11 +16,11 @@ enum class vote_message_version : uint8_t
 
 struct empty_payload
 {
-	void serialize (nano::stream &) const
+	void serialize (nano::stream_writer &) const
 	{
 		debug_assert (false);
 	}
-	void deserialize (nano::stream &)
+	void deserialize (nano::stream_reader &)
 	{
 		debug_assert (false);
 	}

@@ -103,16 +103,16 @@ nano::block_hash::operator nano::uint256_t () const
 	return number ();
 }
 
-void nano::block_hash::serialize (nano::stream & stream) const
+void nano::block_hash::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, bytes);
+	stream.write (bytes);
 }
 
-bool nano::block_hash::deserialize (nano::stream & stream)
+bool nano::block_hash::deserialize (nano::stream_reader & stream)
 {
 	try
 	{
-		nano::read (stream, bytes);
+		stream.read (bytes);
 	}
 	catch (std::runtime_error const &)
 	{
@@ -535,18 +535,18 @@ nano::public_key nano::pub_key (nano::raw_key const & raw_key_a)
 	return result;
 }
 
-void nano::compact_root::serialize (nano::stream & stream) const
+void nano::compact_root::serialize (nano::stream_writer & stream) const
 {
-	nano::write (stream, root);
-	nano::write (stream, flag);
+	stream.write (root);
+	stream.write (flag);
 }
 
-bool nano::compact_root::deserialize (nano::stream & stream)
+bool nano::compact_root::deserialize (nano::stream_reader & stream)
 {
 	try
 	{
-		nano::read (stream, root);
-		nano::read (stream, flag);
+		stream.read (root);
+		stream.read (flag);
 
 		// A qualified root takes only the two shapes the flag tells apart
 		bool const unknown_shape = flag > 1;

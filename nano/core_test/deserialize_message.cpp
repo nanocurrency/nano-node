@@ -34,8 +34,9 @@ std::vector<uint8_t> serialize_header (nano::messages::message_header const & he
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		header.serialize (stream);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -93,8 +94,9 @@ std::vector<uint8_t> block_bytes (nano::block const & block)
 {
 	std::vector<uint8_t> bytes;
 	{
-		nano::vectorstream stream{ bytes };
+		nano::stream_writer stream;
 		nano::serialize_block (stream, block);
+		bytes = stream.release ();
 	}
 	return bytes;
 }
@@ -1046,5 +1048,34 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_unknown_type)
 		auto [message, status] = parse_asc_pull_ack_payload (payload);
 		ASSERT_EQ (message, nullptr);
 		ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+	}
+}
+
+/*
+ * A payload cut short anywhere, not only by its last byte, is refused for every message the protocol defines, each field boundary included
+ */
+TEST (deserialize_message_payload, truncated_anywhere)
+{
+	auto const & network = nano::dev::network_params.network;
+	for (auto const & sample : nano::test::message_samples ())
+	{
+		auto const bytes = sample.message->to_bytes ();
+		auto const payload = payload_of (*bytes);
+		SCOPED_TRACE (sample.name);
+
+		// The header as it is sent, which for some messages declares the payload's length, and the whole payload reads under it
+		auto const [header, header_status] = nano::deserialize_message_header (*bytes, network);
+		ASSERT_EQ (nano::deserialize_message_status::success, header_status);
+		auto const [whole, whole_status] = nano::deserialize_message_payload (payload, header.value (), network);
+		ASSERT_EQ (nano::deserialize_message_status::success, whole_status);
+		ASSERT_NE (nullptr, whole);
+
+		// Every length short of the whole payload leaves the message short of a field or of the terminator that ends its list
+		for (std::size_t length = 0; length < payload.size (); ++length)
+		{
+			auto [message, status] = nano::deserialize_message_payload (payload.first (length), header.value (), network);
+			ASSERT_EQ (message, nullptr) << length;
+			ASSERT_EQ (nano::to_string (status), invalid_status (sample.message->type ())) << length;
+		}
 	}
 }
