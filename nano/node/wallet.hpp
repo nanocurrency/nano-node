@@ -377,17 +377,17 @@ public:
 	[[nodiscard]] result<void> action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
 
 	// Queued block actions
-	// Queues change_action and waits for what it returns, or for action_cancelled when it never ran
+	// As change_async, but waits for the outcome and returns it
 	auto change (change_params) -> result<std::shared_ptr<nano::block>>;
-	// Queues change_action and calls callback with what it returned, or with action_cancelled when it never ran
+	// Queues change_action and calls callback with what it returned, with action_cancelled when it never ran, or at once with the reason the wallet cannot sign for the account
 	void change_async (change_params, block_callback const & callback, bool generate_work = true);
-	// Queues receive_action and waits for what it returns, or for action_cancelled when it never ran
+	// As receive_async, but waits for the outcome and returns it
 	auto receive (receive_params) -> result<std::shared_ptr<nano::block>>;
-	// Queues receive_action and calls callback with what it returned, or with action_cancelled when it never ran
+	// Queues receive_action and calls callback with what it returned, with action_cancelled when it never ran, or at once with the reason the wallet cannot sign for the account
 	void receive_async (receive_params, block_callback const & callback, bool generate_work = true);
-	// Queues send_action and waits for what it returns, or for action_cancelled when it never ran
+	// As send_async without an id, but waits for the outcome and returns the send
 	auto send (send_params) -> result<std::shared_ptr<nano::block>>;
-	// Queues a send and calls callback with what it made, or with action_cancelled when it never ran. A send already made under the id is returned instead of a new one
+	// Queues a send and calls callback with it, or with the send already made under the id, or with the reason there is none: at once when the wallet cannot sign for the source, action_cancelled when the send never ran
 	void send_async (send_params, send_callback const & callback, bool generate_work = true, std::optional<std::string> id = {});
 
 	// Work cache
@@ -421,6 +421,8 @@ public:
 private: // Internal implementation methods (accept transactions for batching scenarios)
 	// Sends as send_action does, but only once per id: a send already made under the id is returned instead of a new one
 	auto send_action_impl (send_params, bool generate_work, std::optional<std::string> const & id) -> result<send_result>;
+	// Refuses an action requested for an account the wallet cannot sign for now: a destroyed or locked wallet, or an account it does not hold or only watches
+	[[nodiscard]] result<void> check_request (nano::account const & account) const;
 	// Attempts to unlock with the password and queues a receivable search on success
 	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it

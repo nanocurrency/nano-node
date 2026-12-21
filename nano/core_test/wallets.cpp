@@ -1439,10 +1439,10 @@ TEST (wallets, cancel_actions_for_deleted_wallet)
 }
 
 /*
- * A request for a wallet that is already deleted completes before the call returns, as cancelled
- * The action worker never starts here, so only the queueing call itself can complete the requests
+ * A request for a wallet that is already deleted is refused before the call returns, as not found
+ * The action worker never starts here, so only the requesting call itself can complete the requests
  */
-TEST (wallets, cancel_actions_queued_after_delete)
+TEST (wallets, actions_refused_after_delete)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
@@ -1457,15 +1457,15 @@ TEST (wallets, cancel_actions_queued_after_delete)
 	ASSERT_TRUE (wallets.destroy (id));
 
 	// Each request has completed by the time its call returns
-	nano::test::shared_counter cancelled;
-	auto callback = [cancelled] (auto const & made) {
-		EXPECT_EQ (nano::error_wallet::action_cancelled, made.error ());
-		cancelled.inc ();
+	nano::test::shared_counter refused;
+	auto callback = [refused] (auto const & made) {
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, made.error ());
+		refused.inc ();
 	};
 	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
 	wallet->change_async ({ .account = source.pub, .representative = source.pub }, callback);
 	wallet->receive_async ({ .account = source.pub, .send_hash = nano::dev::genesis->hash (), .amount = 1, .representative = source.pub }, callback);
-	EXPECT_EQ (3, cancelled.value ());
+	EXPECT_EQ (3, refused.value ());
 	EXPECT_EQ (nano::dev::genesis->hash (), node.latest (source.pub));
 }
 
@@ -2256,4 +2256,62 @@ TEST (wallets, cancel_sync_actions_after_stop)
 	ASSERT_FALSE (received);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, received.error ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));
+}
+
+/*
+ * The queued block actions refuse an account the wallet cannot sign for before their call returns, and queue nothing for it
+ * That is any account of a locked wallet, an account the wallet does not hold and one it only watches, while an account it can sign for is queued
+ */
+TEST (wallets, actions_refused_when_requested)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & genesis = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	nano::keypair absent;
+
+	// Requests a send, a receive and a representative change for the account, and returns what their callbacks reported before the calls returned
+	using reasons = std::vector<std::optional<nano::error_wallet>>;
+	auto const request = [&wallet] (nano::account const & account) {
+		nano::test::shared_result<nano::error_wallet> sent;
+		nano::test::shared_result<nano::error_wallet> received;
+		nano::test::shared_result<nano::error_wallet> changed;
+		auto const report = [] (nano::test::shared_result<nano::error_wallet> const & reported) {
+			return [reported] (auto const & made) {
+				reported.set (made.error ());
+			};
+		};
+		wallet->send_async ({ .source = account, .destination = account, .amount = 1 }, report (sent));
+		wallet->receive_async ({ .account = account, .send_hash = nano::dev::genesis->hash (), .amount = 1, .representative = account }, report (received));
+		wallet->change_async ({ .account = account, .representative = account }, report (changed));
+		reasons reported_before_return;
+		for (auto const & reported : { sent, received, changed })
+		{
+			reported_before_return.push_back (reported.is_set () ? std::make_optional (std::get<0> (reported.get ())) : std::nullopt);
+		}
+		return reported_before_return;
+	};
+
+	// A locked wallet refuses all three
+	wallet->lock ();
+	EXPECT_EQ (reasons (3, nano::error_wallet::wallet_locked), request (genesis.pub));
+
+	EXPECT_TRUE (wallets.actions.empty ());
+
+	// Unlocked, it refuses an account it does not hold and one it only watches; unlocking queued a receivable search
+	ASSERT_TRUE (wallet->enter_password (""));
+	auto const queued = wallets.actions.size ();
+	EXPECT_EQ (reasons (3, nano::error_wallet::account_not_found), request (absent.pub));
+	EXPECT_EQ (reasons (3, nano::error_wallet::account_watch_only), request (watched.pub));
+	EXPECT_EQ (queued, wallets.actions.size ());
+
+	// An account it can sign for is queued, so no callback has been called yet
+	EXPECT_EQ (reasons (3, std::nullopt), request (genesis.pub));
+	EXPECT_EQ (queued + 3, wallets.actions.size ());
+	wallets.stop ();
 }

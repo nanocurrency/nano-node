@@ -1546,6 +1546,13 @@ auto wallet::change (change_params params) -> result<std::shared_ptr<nano::block
 
 void wallet::change_async (change_params params, block_callback const & callback, bool generate_work)
 {
+	// Checked when requested as well as when run, so that a request made while the wallet is locked does not run once it is unlocked
+	auto const accepted = check_request (params.account);
+	if (!accepted)
+	{
+		callback (accepted.error ());
+		return;
+	}
 	auto run = [params, callback, generate_work] (wallet & wallet) {
 		callback (wallet.change_action (params, generate_work));
 	};
@@ -1566,6 +1573,13 @@ auto wallet::receive (receive_params params) -> result<std::shared_ptr<nano::blo
 
 void wallet::receive_async (receive_params params, block_callback const & callback, bool generate_work)
 {
+	// Checked when requested as well as when run, so that a request made while the wallet is locked does not run once it is unlocked
+	auto const accepted = check_request (params.account);
+	if (!accepted)
+	{
+		callback (accepted.error ());
+		return;
+	}
 	auto run = [params, callback, generate_work] (wallet & wallet) {
 		callback (wallet.receive_action (params, generate_work));
 	};
@@ -1594,12 +1608,30 @@ auto wallet::send (send_params params) -> result<std::shared_ptr<nano::block>>
 
 void wallet::send_async (send_params params, send_callback const & callback, bool generate_work, std::optional<std::string> id)
 {
+	// Checked when requested as well as when run, so that a request made while the wallet is locked does not run once it is unlocked
+	auto const accepted = check_request (params.source);
+	if (!accepted)
+	{
+		callback (accepted.error ());
+		return;
+	}
 	auto run = [params, callback, generate_work, id] (wallet & wallet) {
 		callback (wallet.send_action_impl (params, generate_work, id));
 	};
 	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [callback] {
 		callback (nano::error_wallet::action_cancelled);
 	});
+}
+
+auto wallet::check_request (nano::account const & account) const -> result<void>
+{
+	// The key itself is not needed, only whether the wallet gives it out
+	auto const key = fetch_prv (account);
+	if (!key)
+	{
+		return key.error ();
+	}
+	return {};
 }
 
 void wallet::work_update_impl (nano::store::write_transaction const & transaction, nano::account const & account, nano::root const & root, uint64_t work)

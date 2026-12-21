@@ -9195,10 +9195,14 @@ TEST (rpc, receive_refused)
 	// The watched account has no key to receive with
 	ASSERT_EQ ("Account is watch-only", refused (watched.pub));
 
-	// An account the wallet does not hold
-	ASSERT_EQ ("Account not found in wallet", refused (nano::keypair ().pub));
+	// An account the wallet does not hold, with a send of its own to receive
+	nano::keypair absent;
+	auto const to_absent = wallet->send_action ({ .source = genesis.pub, .destination = absent.pub, .amount = node->config.receive_minimum.number () }).value ();
+	request.put ("block", to_absent->hash ().to_string ());
+	ASSERT_EQ ("Account not found in wallet", refused (absent.pub));
 
 	// A locked wallet
+	request.put ("block", send->hash ().to_string ());
 	wallet->lock ();
 	ASSERT_EQ ("Wallet is locked", refused (watched.pub));
 	ASSERT_TRUE (node->latest (watched.pub).is_zero ());
@@ -9266,14 +9270,24 @@ TEST (rpc, send_refused)
 TEST (rpc, block_actions_refused_when_requested)
 {
 	nano::test::system system;
-	auto node = add_ipc_enabled_node (system);
+	auto config = system.default_config ();
+	config.enable_voting = false; // Leaves the sends below unconfirmed, so the wallet does not receive them on its own
+	auto node = add_ipc_enabled_node (system, config);
 	auto const rpc_ctx = add_rpc (system, node);
 	auto wallet = system.wallet (0);
+	auto const wallet_id = node->wallets.wallet_ids ().front ();
 	auto const & genesis = nano::dev::genesis_key;
 	nano::keypair unopened;
 	nano::keypair absent;
 	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
 	ASSERT_TRUE (wallet->insert_adhoc (unopened.prv, /* generate work */ false));
+
+	// A wallet that holds no account, a send to an account no wallet holds, and one to the wallet's account without blocks
+	auto const empty_id = nano::random_wallet_id ();
+	ASSERT_NE (nullptr, node->wallets.create (empty_id));
+	auto const to_absent = wallet->send_action ({ .source = genesis.pub, .destination = absent.pub, .amount = 1 }).value ();
+	auto const to_unopened = wallet->send_action ({ .source = genesis.pub, .destination = unopened.pub, .amount = 1 }).value ();
+	auto const balance = node->balance (genesis.pub);
 
 	// The wallet's worker is parked on a first send, so whatever is queued now waits behind it
 	nano::test::shared_gate gate;
@@ -9290,10 +9304,10 @@ TEST (rpc, block_actions_refused_when_requested)
 	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
 
 	// The three requests, each answered with an error while the worker is still parked
-	auto const send = [&] (nano::account const & source) {
+	auto const send = [&] (nano::wallet_id const & id, nano::account const & source) {
 		boost::property_tree::ptree request;
 		request.put ("action", "send");
-		request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+		request.put ("wallet", id.to_string ());
 		request.put ("source", source.to_account ());
 		request.put ("destination", nano::keypair ().pub.to_account ());
 		request.put ("amount", "1");
@@ -9302,7 +9316,7 @@ TEST (rpc, block_actions_refused_when_requested)
 	auto const receive = [&] (nano::account const & account, nano::block_hash const & hash) {
 		boost::property_tree::ptree request;
 		request.put ("action", "receive");
-		request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+		request.put ("wallet", wallet_id.to_string ());
 		request.put ("account", account.to_account ());
 		request.put ("block", hash.to_string ());
 		return wait_response (system, rpc_ctx, request).get<std::string> ("error", "");
@@ -9310,25 +9324,25 @@ TEST (rpc, block_actions_refused_when_requested)
 	auto const change = [&] (nano::account const & account) {
 		boost::property_tree::ptree request;
 		request.put ("action", "account_representative_set");
-		request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());
+		request.put ("wallet", wallet_id.to_string ());
 		request.put ("account", account.to_account ());
 		request.put ("representative", nano::keypair ().pub.to_account ());
 		return wait_response (system, rpc_ctx, request).get<std::string> ("error", "");
 	};
 
 	// An account the wallet does not hold
-	EXPECT_EQ ("Account not found in wallet", send (absent.pub));
-	EXPECT_EQ ("Account not found in wallet", receive (absent.pub, nano::dev::genesis->hash ()));
+	EXPECT_EQ ("Account not found in wallet", send (empty_id, genesis.pub));
+	EXPECT_EQ ("Account not found in wallet", receive (absent.pub, to_absent->hash ()));
 	EXPECT_EQ ("Account not found in wallet", change (absent.pub));
 
 	// A send from an account without blocks, and a receive of a block the ledger does not have
-	EXPECT_EQ ("Account not found", send (unopened.pub));
+	EXPECT_EQ ("Account not found", send (wallet_id, unopened.pub));
 	EXPECT_EQ ("Block not found", receive (genesis.pub, nano::block_hash{ 1 }));
 
 	// A locked wallet
 	wallet->lock ();
-	EXPECT_EQ ("Wallet is locked", send (genesis.pub));
-	EXPECT_EQ ("Wallet is locked", receive (genesis.pub, nano::dev::genesis->hash ()));
+	EXPECT_EQ ("Wallet is locked", send (wallet_id, genesis.pub));
+	EXPECT_EQ ("Wallet is locked", receive (unopened.pub, to_unopened->hash ()));
 	EXPECT_EQ ("Wallet is locked", change (genesis.pub));
 
 	// None of the refused requests left an action in the queue
@@ -9343,6 +9357,6 @@ TEST (rpc, block_actions_refused_when_requested)
 	ASSERT_TIMELY (5s, first.is_set ());
 	auto const [sent] = first.get ();
 	ASSERT_TRUE (sent);
-	ASSERT_TIMELY_EQ (5s, nano::dev::constants.genesis_amount - 1, node->balance (genesis.pub));
+	ASSERT_TIMELY_EQ (5s, balance - 1, node->balance (genesis.pub));
 	ASSERT_EQ (sent.value ().hash, node->latest (genesis.pub));
 }

@@ -231,23 +231,6 @@ bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::walle
 	return result;
 }
 
-bool nano::json_handler::wallet_account_impl (std::shared_ptr<nano::wallet::wallet> const & wallet, nano::account const & account)
-{
-	bool result (false);
-	if (!ec)
-	{
-		if (wallet->exists (account))
-		{
-			result = true;
-		}
-		else
-		{
-			ec = nano::error_wallet::account_not_found;
-		}
-	}
-	return result;
-}
-
 nano::account nano::json_handler::account_impl (std::string account_text, std::error_code ec_a)
 {
 	nano::account result{};
@@ -863,9 +846,6 @@ void nano::json_handler::account_representative_set ()
 		if (!rpc_l->ec)
 		{
 			auto work (rpc_l->work_optional_impl ());
-			// Checked when the request is made: left to the queued action alone, the request would run once the wallet is unlocked or holds the account
-			rpc_l->wallet_locked_impl (wallet);
-			rpc_l->wallet_account_impl (wallet, account);
 			if (!rpc_l->ec && work)
 			{
 				// Work given with the request has to be valid for the block the wallet is going to make
@@ -3687,80 +3667,75 @@ void nano::json_handler::receive ()
 	auto hash (hash_impl ("block"));
 	if (!ec)
 	{
-		// Checked when the request is made: left to the queued action alone, the request would run once the wallet is unlocked, holds the account or the block arrives
-		wallet_locked_impl (wallet);
-		wallet_account_impl (wallet, account);
-		if (!ec)
+		// Checked when the request is made: left to the queued action alone, the request would run once the block arrives
+		auto block_transaction = node.ledger.tx_begin_read ();
+		if (node.ledger.any.block_exists_or_pruned (block_transaction, hash))
 		{
-			auto block_transaction = node.ledger.tx_begin_read ();
-			if (node.ledger.any.block_exists_or_pruned (block_transaction, hash))
+			auto pending_info = node.ledger.any.pending_get (block_transaction, nano::pending_key (account, hash));
+			if (pending_info)
 			{
-				auto pending_info = node.ledger.any.pending_get (block_transaction, nano::pending_key (account, hash));
-				if (pending_info)
+				auto work (work_optional_impl ());
+				if (!ec && work)
 				{
-					auto work (work_optional_impl ());
-					if (!ec && work)
+					nano::root head;
+					nano::epoch epoch = pending_info->epoch;
+					auto info = node.ledger.any.account_get (block_transaction, account);
+					if (info)
 					{
-						nano::root head;
-						nano::epoch epoch = pending_info->epoch;
-						auto info = node.ledger.any.account_get (block_transaction, account);
-						if (info)
+						head = info->head;
+						// When receiving, epoch version is the higher between the previous and the source blocks
+						epoch = std::max (info->epoch (), epoch);
+					}
+					else
+					{
+						head = account;
+					}
+					nano::block_details details (epoch, false, true, false);
+					if (node.network_params.work.difficulty (nano::work_version::work_1, head, work) < node.network_params.work.threshold (nano::work_version::work_1, details))
+					{
+						ec = nano::error_common::invalid_work;
+					}
+				}
+				else if (!ec) // && work == 0
+				{
+					if (!node.work_generation_enabled ())
+					{
+						ec = nano::error_common::disabled_work_generation;
+					}
+				}
+				if (!ec)
+				{
+					// Representative is only used by receive_action when opening accounts
+					// Set a wallet default representative for new accounts
+					nano::account representative (wallet->get_representative ());
+					bool generate_work (work == 0); // Disable work generation if "work" option is provided
+					auto response_a (response);
+					wallet->receive_async (
+					{ .account = account, .send_hash = hash, .amount = nano::dev::constants.genesis_amount, .representative = representative, .work = work }, [response_a] (auto const & received) {
+						if (received)
 						{
-							head = info->head;
-							// When receiving, epoch version is the higher between the previous and the source blocks
-							epoch = std::max (info->epoch (), epoch);
+							boost::property_tree::ptree response_l;
+							response_l.put ("block", received.value ()->hash ().to_string ());
+							std::stringstream ostream;
+							boost::property_tree::write_json (ostream, response_l);
+							response_a (ostream.str ());
 						}
 						else
 						{
-							head = account;
+							json_error_response (response_a, make_error_code (received.error ()).message ());
 						}
-						nano::block_details details (epoch, false, true, false);
-						if (node.network_params.work.difficulty (nano::work_version::work_1, head, work) < node.network_params.work.threshold (nano::work_version::work_1, details))
-						{
-							ec = nano::error_common::invalid_work;
-						}
-					}
-					else if (!ec) // && work == 0
-					{
-						if (!node.work_generation_enabled ())
-						{
-							ec = nano::error_common::disabled_work_generation;
-						}
-					}
-					if (!ec)
-					{
-						// Representative is only used by receive_action when opening accounts
-						// Set a wallet default representative for new accounts
-						nano::account representative (wallet->get_representative ());
-						bool generate_work (work == 0); // Disable work generation if "work" option is provided
-						auto response_a (response);
-						wallet->receive_async (
-						{ .account = account, .send_hash = hash, .amount = nano::dev::constants.genesis_amount, .representative = representative, .work = work }, [response_a] (auto const & received) {
-							if (received)
-							{
-								boost::property_tree::ptree response_l;
-								response_l.put ("block", received.value ()->hash ().to_string ());
-								std::stringstream ostream;
-								boost::property_tree::write_json (ostream, response_l);
-								response_a (ostream.str ());
-							}
-							else
-							{
-								json_error_response (response_a, make_error_code (received.error ()).message ());
-							}
-						},
-						generate_work);
-					}
-				}
-				else
-				{
-					ec = nano::error_process::unreceivable;
+					},
+					generate_work);
 				}
 			}
 			else
 			{
-				ec = nano::error_blocks::not_found;
+				ec = nano::error_process::unreceivable;
 			}
+		}
+		else
+		{
+			ec = nano::error_blocks::not_found;
 		}
 	}
 	// Because of receive_async
@@ -4091,9 +4066,7 @@ void nano::json_handler::send ()
 		}
 		if (!ec)
 		{
-			// Checked when the request is made: left to the queued action alone, the request would run once the wallet is unlocked, holds the account or the account is opened
-			wallet_locked_impl (wallet);
-			wallet_account_impl (wallet, source);
+			// Checked when the request is made: left to the queued action alone, the request would run once the account is opened
 			auto block_transaction = node.ledger.tx_begin_read ();
 			auto info (account_info_impl (block_transaction, source));
 			if (!ec && work)
