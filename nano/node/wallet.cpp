@@ -941,7 +941,7 @@ auto wallet::enter_password_impl (nano::store::transaction const & transaction, 
 		logger.info (nano::log::type::wallet, "Wallet unlocked");
 
 		auto this_l = shared_from_this ();
-		wallets.queue_wallet_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
+		wallets.queue_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
 			// Wallets must survive node lifetime
 			// The search is refused if the wallet is locked again by then
 			std::ignore = this_l->search_receivable ();
@@ -1590,7 +1590,7 @@ void wallet::queue_action (nano::account const & account, nano::uint128_t const 
 		fail (key.error ());
 		return;
 	}
-	wallets.queue_wallet_action (priority, shared_from_this (), std::move (run), [fail = std::move (fail)] {
+	wallets.queue_action (priority, shared_from_this (), std::move (run), [fail = std::move (fail)] {
 		fail (nano::error_wallet::action_cancelled);
 	});
 }
@@ -1641,7 +1641,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 		if (existing != delayed_work->end () && existing->second == root)
 		{
 			delayed_work->erase (existing);
-			this_l->wallets.queue_wallet_action (wallets::generate_priority, this_l, [account, root] (wallet & wallet) {
+			this_l->wallets.queue_action (wallets::generate_priority, this_l, [account, root] (wallet & wallet) {
 				wallet.work_cache_blocking (account, root);
 			});
 		}
@@ -2479,7 +2479,7 @@ void wallets::reload ()
 	transaction.commit ();
 }
 
-void wallets::queue_wallet_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const & target, std::function<void (wallet &)> action, std::function<void ()> cancel)
+void wallets::queue_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const & target, std::function<void (wallet &)> action, std::function<void ()> cancel)
 {
 	{
 		nano::lock_guard<nano::mutex> action_lock{ action_mutex };

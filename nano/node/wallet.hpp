@@ -573,8 +573,10 @@ public:
 	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
 
 	// Wallet actions queue
+	// Runs the queued actions on the calling thread until the wallets stop
 	void do_wallet_actions ();
-	void queue_wallet_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const &, std::function<void (wallet &)> action, std::function<void ()> cancel = {});
+	// Queues an action for the wallet, run one at a time and highest priority first, or calls cancel when it will not run because the wallets stop or the wallet is destroyed
+	void queue_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const &, std::function<void (wallet &)> action, std::function<void ()> cancel = {});
 
 	// Representatives
 	void foreach_representative (std::function<void (nano::public_key const &, nano::raw_key const &)> const & action);
