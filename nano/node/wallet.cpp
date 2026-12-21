@@ -955,13 +955,13 @@ auto wallet::enter_password_impl (nano::store::transaction const & transaction, 
 	return entered;
 }
 
-nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, bool generate_work)
+nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, next_work next)
 {
 	auto key = store.deterministic_insert (transaction, cipher);
 
 	logger.info (nano::log::type::wallet, "Deterministically inserted new account: {}", key.to_account ());
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		work_ensure (key);
 	}
@@ -969,7 +969,7 @@ nano::public_key wallet::deterministic_insert_impl (nano::store::write_transacti
 	return key;
 }
 
-nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index, bool generate_work)
+nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index, next_work next)
 {
 	auto const inserted = store.deterministic_insert (transaction, cipher, index);
 
@@ -982,7 +982,7 @@ nano::public_key wallet::deterministic_insert_impl (nano::store::write_transacti
 		logger.info (nano::log::type::wallet, "Account already in wallet: {} with index: {}", inserted.account.to_account (), index);
 	}
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		work_ensure (inserted.account);
 	}
@@ -1008,7 +1008,7 @@ bool wallet::register_representative (nano::account const & account)
 	return false; // Not a representative
 }
 
-auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result<nano::public_key>
+auto wallet::deterministic_insert (uint32_t index, next_work next) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1023,7 +1023,7 @@ auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result
 		return nano::error_wallet::wallet_locked;
 	}
 
-	auto account = deterministic_insert_impl (transaction, cipher.value (), index, generate_work);
+	auto account = deterministic_insert_impl (transaction, cipher.value (), index, next);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
@@ -1034,7 +1034,7 @@ auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result
 	return account;
 }
 
-auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_key>
+auto wallet::deterministic_insert (next_work next) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1049,7 +1049,7 @@ auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_ke
 		return nano::error_wallet::wallet_locked;
 	}
 
-	auto account = deterministic_insert_impl (transaction, cipher.value (), generate_work);
+	auto account = deterministic_insert_impl (transaction, cipher.value (), next);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
@@ -1060,7 +1060,7 @@ auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_ke
 	return account;
 }
 
-auto wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work) -> result<nano::public_key>
+auto wallet::insert_adhoc (nano::raw_key const & prv, next_work next) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1079,7 +1079,7 @@ auto wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work) -> res
 
 	logger.info (nano::log::type::wallet, "Ad-hoc inserted new account: {}", key.to_account ());
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		work_ensure (key);
 	}

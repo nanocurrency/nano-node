@@ -326,11 +326,11 @@ public:
 
 	// Account management
 	// Imports a private key and returns its account, replacing any entry the wallet had for it
-	result<nano::public_key> insert_adhoc (nano::raw_key const & prv, bool generate_work = true);
+	result<nano::public_key> insert_adhoc (nano::raw_key const & prv, next_work next = next_work::precache);
 	// Creates the account at a seed index unless the wallet can already sign for it, and returns the account either way
-	result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
+	result<nano::public_key> deterministic_insert (uint32_t index, next_work next = next_work::precache);
 	// Creates the wallet's next seed account, skipping indexes whose accounts it can already sign for
-	result<nano::public_key> deterministic_insert (bool generate_work = true);
+	result<nano::public_key> deterministic_insert (next_work next = next_work::precache);
 	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
 	[[nodiscard]] result<void> insert_watch (nano::public_key const & pub);
 	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account
@@ -435,9 +435,9 @@ private: // Internal implementation methods (accept transactions for batching sc
 	// Attempts to unlock with the password and queues a receivable search on success
 	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
-	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, bool generate_work = true);
+	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, next_work next = next_work::precache);
 	// Inserts the account at an explicit index unless the wallet can already sign for it, leaving the stored index untouched
-	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index, bool generate_work = true);
+	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index, next_work next = next_work::precache);
 	// Adds a newly inserted account to the local representatives and refreshes the key cache when it has voting weight, returns true if it did
 	bool register_representative (nano::account const &);
 	// Schedule work for an inserted account using its current ledger frontier

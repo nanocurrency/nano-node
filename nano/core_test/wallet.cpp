@@ -850,7 +850,7 @@ TEST (wallet, insert_lock_race)
 	});
 	for (int i = 0; i < 100; ++i)
 	{
-		auto insert_result = wallet->deterministic_insert (false);
+		auto insert_result = wallet->deterministic_insert (nano::wallet::next_work::on_demand);
 		ASSERT_TRUE (insert_result || insert_result.error () == nano::error_wallet::wallet_locked);
 	}
 	done = true;
@@ -940,7 +940,7 @@ TEST (wallet, move_accounts_locked)
 TEST (wallet, no_work)
 {
 	nano::test::system system (1);
-	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv, false);
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 	nano::keypair key2;
 	auto block (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = std::numeric_limits<nano::uint128_t>::max (), .work = false }).value ());
 	ASSERT_NE (nullptr, block);
@@ -1065,7 +1065,7 @@ TEST (wallet, change_seed)
 	uint32_t index (4);
 	auto prv = nano::deterministic_key (seed1, index);
 	pub = nano::pub_key (prv);
-	wallet->insert_adhoc (nano::dev::genesis_key.prv, false);
+	wallet->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 	auto block (wallet->send_action ({ .source = nano::dev::genesis_key.pub, .destination = pub, .amount = 100 }).value ());
 	ASSERT_NE (nullptr, block);
 	ASSERT_TIMELY (5s, nano::test::exists (*system.nodes[0], { block }));
@@ -1096,7 +1096,7 @@ TEST (wallet, deterministic_restore)
 		auto prv = nano::deterministic_key (seed1, index);
 		pub = nano::pub_key (prv);
 	}
-	wallet->insert_adhoc (nano::dev::genesis_key.prv, false);
+	wallet->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 	auto block (wallet->send_action ({ .source = nano::dev::genesis_key.pub, .destination = pub, .amount = 100 }).value ());
 	ASSERT_NE (nullptr, block);
 	ASSERT_TIMELY (5s, nano::test::exists (*system.nodes[0], { block }));
@@ -1123,7 +1123,7 @@ TEST (wallet, deterministic_restore_next)
 	auto prv = nano::deterministic_key (seed1, 1);
 	auto pub = nano::pub_key (prv);
 	ASSERT_TRUE (wallet->insert_watch (pub));
-	wallet->insert_adhoc (nano::dev::genesis_key.prv, false);
+	wallet->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 	auto block (wallet->send_action ({ .source = nano::dev::genesis_key.pub, .destination = pub, .amount = 100 }).value ());
 	ASSERT_NE (nullptr, block);
 	ASSERT_TIMELY (5s, nano::test::exists (*system.nodes[0], { block }));
@@ -1151,7 +1151,7 @@ TEST (wallet, epoch_2_validation)
 	ASSERT_NE (nullptr, system.upgrade_genesis_epoch (node, nano::epoch::epoch_1));
 	ASSERT_NE (nullptr, system.upgrade_genesis_epoch (node, nano::epoch::epoch_2));
 
-	wallet.insert_adhoc (nano::dev::genesis_key.prv, false);
+	wallet.insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 
 	// Test send and receive blocks
 	// An epoch 2 receive block should be generated with lower difficulty with high probability
@@ -1202,8 +1202,8 @@ TEST (wallet, epoch_2_receive_propagation)
 		nano::state_block_builder builder;
 
 		// Send and open the account
-		wallet.insert_adhoc (nano::dev::genesis_key.prv, false);
-		wallet.insert_adhoc (key.prv, false);
+		wallet.insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
+		wallet.insert_adhoc (key.prv, nano::wallet::next_work::on_demand);
 		auto amount = node.config.receive_minimum.number ();
 		auto send1 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = amount, .work = 1 }).value ();
 		ASSERT_NE (nullptr, send1);
@@ -1252,7 +1252,7 @@ TEST (wallet, epoch_2_receive_unopened)
 		nano::state_block_builder builder;
 
 		// Send
-		wallet.insert_adhoc (nano::dev::genesis_key.prv, false);
+		wallet.insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 		auto amount = node.config.receive_minimum.number ();
 		auto send1 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = amount, .work = 1 }).value ();
 
@@ -1268,7 +1268,7 @@ TEST (wallet, epoch_2_receive_unopened)
 							   .build ();
 		ASSERT_EQ (nano::block_status::progress, node.process (epoch2_unopened));
 
-		wallet.insert_adhoc (key.prv, false);
+		wallet.insert_adhoc (key.prv, nano::wallet::next_work::on_demand);
 
 		auto receive1 = wallet.receive_action ({ .account = send1->destination (), .send_hash = send1->hash (), .amount = amount, .representative = key.pub, .work = 1 }).value ();
 		ASSERT_NE (nullptr, receive1);
@@ -1354,7 +1354,7 @@ TEST (wallet, receive_pruned)
 	nano::state_block_builder builder;
 
 	// Send
-	wallet1.insert_adhoc (nano::dev::genesis_key.prv, false);
+	wallet1.insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand);
 	auto amount = node2.config.receive_minimum.number ();
 	auto send1 = wallet1.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = amount, .work = 1 }).value ();
 	auto send2 = wallet1.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1, .work = 1 }).value ();
@@ -1369,7 +1369,7 @@ TEST (wallet, receive_pruned)
 	ASSERT_TRUE (node2.block_or_pruned_exists (send1->hash ()));
 	ASSERT_FALSE (node2.ledger.any.block_exists (node2.ledger.tx_begin_read (), send1->hash ()));
 
-	wallet2.insert_adhoc (key.prv, false);
+	wallet2.insert_adhoc (key.prv, nano::wallet::next_work::on_demand);
 
 	auto open1 = wallet2.receive_action ({ .account = send1->destination (), .send_hash = send1->hash (), .amount = amount, .representative = key.pub, .work = 1 }).value ();
 	ASSERT_NE (nullptr, open1);
@@ -1517,7 +1517,7 @@ TEST (wallet, synchronous_actions_use_cached_work)
 	ASSERT_FALSE (node.work_generation_enabled ());
 	auto wallet = system.wallet (0);
 	auto const & genesis = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
 
 	// Genesis sends to itself with work generated by the test
 	auto send = wallet->send_action ({ .source = genesis.pub, .destination = genesis.pub, .amount = 1, .work = system.work.generate (nano::dev::genesis->hash ()).value () }, nano::wallet::next_work::on_demand).value ();
@@ -1555,11 +1555,11 @@ TEST (wallet_store, import_json_watch_only)
 	nano::keypair watched, already_owned;
 	ASSERT_TRUE (source->insert_watch (watched.pub));
 	ASSERT_TRUE (source->insert_watch (already_owned.pub));
-	ASSERT_TRUE (destination->insert_adhoc (already_owned.prv, false));
+	ASSERT_TRUE (destination->insert_adhoc (already_owned.prv, nano::wallet::next_work::on_demand));
 
 	// This signing key has zero plaintext but a nonzero encrypted entry in the backup
 	nano::raw_key zero{ 0 };
-	auto owned = source->insert_adhoc (zero, false);
+	auto owned = source->insert_adhoc (zero, nano::wallet::next_work::on_demand);
 	ASSERT_TRUE (owned);
 	std::string json;
 	source->serialize_json (json);
@@ -1595,7 +1595,7 @@ TEST (wallet, restore_watched_seed_accounts)
 	auto second = nano::deterministic_key (seed, 1);
 	auto third = nano::deterministic_key (seed, 2);
 	ASSERT_TRUE (wallet->insert_watch (nano::pub_key (first)));
-	ASSERT_TRUE (wallet->insert_adhoc (second, false));
+	ASSERT_TRUE (wallet->insert_adhoc (second, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallet->insert_watch (nano::pub_key (third)));
 
 	// Restoring indexes 0..2 ends at the third account and continues allocation after it
@@ -1629,8 +1629,8 @@ TEST (wallet, move_accounts_batch)
 
 	// The source owns two keys and watches a third account
 	nano::keypair first, last, watched, missing;
-	ASSERT_TRUE (source->insert_adhoc (first.prv, false));
-	ASSERT_TRUE (source->insert_adhoc (last.prv, false));
+	ASSERT_TRUE (source->insert_adhoc (first.prv, nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (source->insert_adhoc (last.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (source->insert_watch (watched.pub));
 
 	// A watch-only destination entry must also survive a rejected move
@@ -1679,7 +1679,7 @@ TEST (wallet, precache_opened_deterministic_accounts)
 	ASSERT_EQ (first->account (), wallet->change_seed (seed).value ().account);
 	auto second = open (1);
 	auto third = open (2);
-	ASSERT_EQ (second->account (), wallet->deterministic_insert (true).value ());
+	ASSERT_EQ (second->account (), wallet->deterministic_insert (nano::wallet::next_work::precache).value ());
 	ASSERT_EQ (third->account (), wallet->deterministic_insert (2u).value ());
 
 	// The cached work of each account is valid for a block after its open block
@@ -1705,11 +1705,11 @@ TEST (wallet, move_preserves_destination_seed_account)
 	ASSERT_NE (nullptr, source);
 
 	// The destination holds a seed account with cached work, and the source holds the same key as an imported one
-	auto account = destination->deterministic_insert (false);
+	auto account = destination->deterministic_insert (nano::wallet::next_work::on_demand);
 	ASSERT_TRUE (account);
 	auto prv = destination->fetch_prv (account.value ());
 	ASSERT_TRUE (prv);
-	ASSERT_TRUE (source->insert_adhoc (prv.value (), false));
+	ASSERT_TRUE (source->insert_adhoc (prv.value (), nano::wallet::next_work::on_demand));
 	auto work = system.work.generate (account.value ());
 	ASSERT_TRUE (work);
 	ASSERT_TRUE (destination->set_work (account.value (), work.value ()));
@@ -1717,7 +1717,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 	// The destination only watches a second account whose key the source holds
 	nano::keypair watched;
 	ASSERT_TRUE (destination->insert_watch (watched.pub));
-	ASSERT_TRUE (source->insert_adhoc (watched.prv, false));
+	ASSERT_TRUE (source->insert_adhoc (watched.prv, nano::wallet::next_work::on_demand));
 
 	// Both accounts leave the source
 	ASSERT_TRUE (destination->move_accounts (*source, { account.value (), watched.pub }));
@@ -2194,7 +2194,7 @@ TEST (wallet, work_cache_blocking_removed_account)
 	nano::keypair key;
 
 	// The account is gone from the wallet by the time work for it is generated and about to be stored
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallet->remove_account (key.pub));
 	wallet->work_cache_blocking (key.pub, node.ledger.latest_root (node.ledger.tx_begin_read (), key.pub));
 
@@ -2235,8 +2235,8 @@ TEST (wallet, remove_account_missing)
 	auto wallet = system.wallet (0);
 	nano::keypair kept;
 	nano::keypair removed;
-	ASSERT_TRUE (wallet->insert_adhoc (kept.prv, /* generate work */ false));
-	ASSERT_TRUE (wallet->insert_adhoc (removed.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (kept.prv, nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (wallet->insert_adhoc (removed.prv, nano::wallet::next_work::on_demand));
 
 	// The first removal takes the account out
 	ASSERT_TRUE (wallet->remove_account (removed.pub));
@@ -2503,9 +2503,9 @@ TEST (wallet, entries)
 
 	// An account of each kind: one with a key of its own and work cached for it, one from the seed and one that is only watched
 	nano::keypair adhoc;
-	ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallet->set_work (adhoc.pub, /* work */ 42));
-	ASSERT_TRUE (wallet->deterministic_insert (/* generate work */ false));
+	ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
 	nano::keypair watched;
 	ASSERT_TRUE (wallet->insert_watch (watched.pub));
 	auto const entries = wallet->entries ();
@@ -2650,7 +2650,7 @@ TEST (wallet, change_action_reasons)
 	auto const & genesis = nano::dev::genesis_key;
 	auto const root = nano::dev::genesis->hash ();
 	nano::keypair representative;
-	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
 
 	// An account the wallet does not hold
 	nano::keypair absent;
@@ -2663,7 +2663,7 @@ TEST (wallet, change_action_reasons)
 
 	// An account it holds the key of, which has no block yet
 	nano::keypair unopened;
-	ASSERT_TRUE (wallet->insert_adhoc (unopened.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (unopened.prv, nano::wallet::next_work::on_demand));
 	ASSERT_EQ (nano::error_wallet::account_not_opened, wallet->change_action ({ .account = unopened.pub, .representative = representative.pub }).error ());
 
 	// Work that is not valid for a block on the genesis frontier, where none can be generated in its place
@@ -2705,8 +2705,8 @@ TEST (wallet, receive_action_reasons)
 	auto wallet = system.wallet (0);
 	auto const & genesis = nano::dev::genesis_key;
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 	// Genesis sends to the other account of the wallet, with work generated by the test
 	auto const amount = node.config.receive_minimum.number ();
@@ -2772,7 +2772,7 @@ TEST (wallet, send_action_reasons)
 	auto wallet = system.wallet (0);
 	auto const & genesis = nano::dev::genesis_key;
 	nano::keypair destination;
-	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
 
 	// An account the wallet does not hold, and one it only watches
 	nano::keypair absent;
@@ -2783,7 +2783,7 @@ TEST (wallet, send_action_reasons)
 
 	// An account it holds the key of, which has no block yet
 	nano::keypair unopened;
-	ASSERT_TRUE (wallet->insert_adhoc (unopened.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (unopened.prv, nano::wallet::next_work::on_demand));
 	ASSERT_EQ (nano::error_wallet::account_not_opened, wallet->send_action ({ .source = unopened.pub, .destination = destination.pub, .amount = 1 }).error ());
 
 	// With valid work the send is made and returned
@@ -2828,7 +2828,7 @@ TEST (wallet, send_async_id_retry)
 	auto const & genesis = nano::dev::genesis_key;
 	auto const root = nano::dev::genesis->hash ();
 	nano::keypair destination;
-	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
 
 	// Sends under the one id and waits for the outcome
 	auto const send = [&] (uint64_t work) {
@@ -2929,7 +2929,7 @@ TEST (wallet, remove_account_locked)
 	nano::test::system system (1);
 	auto wallet = system.wallet (0);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 	nano::keypair absent;
 
 	// Locked, the wallet refuses to remove the account it holds and reports the lock for one it does not hold

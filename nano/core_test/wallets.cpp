@@ -1382,7 +1382,7 @@ TEST (wallets, cancel_actions_on_stop)
 	auto wallets = make_wallets (node);
 	auto wallet = wallets.open (wallets.wallet_ids ().front ());
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// A send to itself leaves a receivable for the queued receive
 	auto amount = node.config.receive_minimum.number ();
@@ -1420,7 +1420,7 @@ TEST (wallets, cancel_actions_for_deleted_wallet)
 	auto id = nano::random_wallet_id ();
 	auto wallet = wallets.create (id);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// The send is queued while the worker is stopped, then the wallet is deleted
 	nano::test::shared_counter cancelled;
@@ -1451,7 +1451,7 @@ TEST (wallets, actions_refused_after_delete)
 	auto id = nano::random_wallet_id ();
 	auto wallet = wallets.create (id);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// The wallet is deleted while the test still holds it
 	ASSERT_TRUE (wallets.destroy (id));
@@ -1498,11 +1498,11 @@ TEST (wallets, representative_in_multiple_wallets)
 	ASSERT_TRUE (primary->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (0, signer_count ());
-	ASSERT_TRUE (secondary->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (secondary->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	EXPECT_EQ (1, signer_count ());
 
 	// With a key in both wallets the representative still counts and signs once
-	ASSERT_TRUE (primary->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (primary->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
 	EXPECT_EQ (1, signer_count ());
@@ -1545,7 +1545,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 
 	// The first wallet watches the representative and the second holds its key
 	ASSERT_TRUE (first->insert_watch (rep.pub));
-	ASSERT_TRUE (second->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (second->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
 	EXPECT_EQ (1, signer_count ());
@@ -1553,7 +1553,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	// The scan meets the wallets in the same order after they swap roles, so it has now started from each kind of copy
 	ASSERT_TRUE (first->remove_account (rep.pub));
 	ASSERT_TRUE (second->remove_account (rep.pub));
-	ASSERT_TRUE (first->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (first->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (second->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
@@ -1576,8 +1576,8 @@ TEST (wallets, destroyed_wallet_reads)
 	auto wallet = wallets.create (id);
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
-	ASSERT_TRUE (wallet->deterministic_insert (/* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
 	ASSERT_EQ (1, wallet->get_deterministic_index ());
 
 	// The wallet is destroyed while the test keeps its pointer, as a scan or an RPC handler does
@@ -1628,7 +1628,7 @@ TEST (wallets, destroyed_wallet_writes)
 	auto other = wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, other);
 	nano::keypair other_key;
-	ASSERT_TRUE (other->insert_adhoc (other_key.prv, /* generate work */ false));
+	ASSERT_TRUE (other->insert_adhoc (other_key.prv, nano::wallet::next_work::on_demand));
 	std::string json;
 	other->serialize_json (json);
 	ASSERT_FALSE (json.empty ());
@@ -1638,14 +1638,14 @@ TEST (wallets, destroyed_wallet_writes)
 	auto wallet = wallets.create (id);
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallets.destroy (id));
 
 	// Adding accounts reports the wallet as gone
 	nano::keypair added;
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, nano::wallet::next_work::on_demand).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch (added.pub).error ());
 	nano::raw_key seed;
@@ -1696,7 +1696,7 @@ TEST (wallets, destroyed_wallet_block_actions)
 	auto wallet = wallets.create (id);
 	ASSERT_NE (nullptr, wallet);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// A send to itself leaves the wallet a receivable, so each of the three actions could succeed
 	auto const amount = node.config.receive_minimum.number ();
@@ -1733,7 +1733,7 @@ TEST (wallets, destroyed_wallet_running_send)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->insert_adhoc (source.prv, /* generate work */ false));
+		ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 		// The worker reports an action right before running it, which is after it checked the wallet: park it there
 		nano::test::shared_gate gate;
@@ -1880,7 +1880,7 @@ TEST (wallets, destroy_waits_for_reads)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 		// Hold the read at its first access to the store
 		nano::test::shared_gate gate;
@@ -1926,7 +1926,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	wallets2.reload ();
 	auto held = wallets2.open (id);
 	ASSERT_NE (nullptr, held);
-	ASSERT_TRUE (held->deterministic_insert (/* generate work */ false));
+	ASSERT_TRUE (held->deterministic_insert (nano::wallet::next_work::on_demand));
 	ASSERT_EQ (1, held->accounts ().size ());
 
 	// Destroyed through wallets1, it is dropped and closed by the next reload of wallets2
@@ -1935,7 +1935,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	ASSERT_EQ (nullptr, wallets2.open (id));
 	EXPECT_TRUE (held->is_locked ());
 	EXPECT_TRUE (held->accounts ().empty ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->deterministic_insert (/* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->deterministic_insert (nano::wallet::next_work::on_demand).error ());
 }
 
 /*
@@ -1968,7 +1968,7 @@ TEST (wallets, destroy_concurrent_operations)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->deterministic_insert (/* generate work */ false));
+		ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
 
 		// The reader lists the accounts and the writer adds one, each counting what it saw of the wallet
 		std::atomic<bool> done{ false };
@@ -1993,7 +1993,7 @@ TEST (wallets, destroy_concurrent_operations)
 		std::thread writer ([&] () {
 			while (!done)
 			{
-				auto const inserted = wallet->deterministic_insert (/* generate work */ false);
+				auto const inserted = wallet->deterministic_insert (nano::wallet::next_work::on_demand);
 				if (inserted)
 				{
 					++writes_live;
@@ -2039,7 +2039,7 @@ TEST (wallets, receive_cemented_send)
 	auto wallet = wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, wallet);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// Two sends to itself, the first one received by hand, so that only the second is still receivable once both are cemented
 	auto const amount = node.config.receive_minimum.number ();
@@ -2107,7 +2107,7 @@ TEST (wallets, export_formats_after_store_read)
 	auto wallet = wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 	// An export taken before any hook is in place holds every entry of the wallet, the special ones included, with its key data as stored
 	std::string expected;
@@ -2169,11 +2169,11 @@ TEST (wallets, summary)
 	ASSERT_NE (nullptr, second);
 
 	// The first wallet holds the genesis representative and watches an account, the second holds a key without weight
-	ASSERT_TRUE (first->insert_adhoc (nano::dev::genesis_key.prv, /* generate work */ false));
+	ASSERT_TRUE (first->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
 	nano::keypair watched;
 	ASSERT_TRUE (first->insert_watch (watched.pub));
 	nano::keypair key;
-	ASSERT_TRUE (second->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (second->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 	// Before any refresh the wallets and accounts are counted, the representatives are not
 	auto const unrefreshed = wallets.summary ();
@@ -2237,7 +2237,7 @@ TEST (wallets, cancel_sync_actions_after_stop)
 	auto wallets = make_wallets (node);
 	auto wallet = wallets.open (wallets.wallet_ids ().front ());
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// A send to itself leaves a receivable for the receive
 	auto amount = node.config.receive_minimum.number ();
@@ -2270,7 +2270,7 @@ TEST (wallets, actions_refused_when_requested)
 	auto wallets = make_wallets (node);
 	auto wallet = wallets.open (wallets.wallet_ids ().front ());
 	auto const & genesis = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
 	nano::keypair watched;
 	ASSERT_TRUE (wallet->insert_watch (watched.pub));
 	nano::keypair absent;

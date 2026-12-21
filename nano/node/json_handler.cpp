@@ -552,7 +552,7 @@ void nano::json_handler::account_create ()
 		auto wallet = rpc_l->wallet_impl ();
 		if (!rpc_l->ec)
 		{
-			bool const generate_work = rpc_l->request.get<bool> ("work", true);
+			auto const next = rpc_l->request.get<bool> ("work", true) ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand;
 			auto index_text = rpc_l->request.get_optional<std::string> ("index");
 			if (index_text.has_value ())
 			{
@@ -563,7 +563,7 @@ void nano::json_handler::account_create ()
 				}
 				else
 				{
-					auto key_result = wallet->deterministic_insert (index.value (), generate_work);
+					auto key_result = wallet->deterministic_insert (index.value (), next);
 					if (key_result)
 					{
 						rpc_l->response_l.put ("account", key_result.value ().to_account ());
@@ -576,7 +576,7 @@ void nano::json_handler::account_create ()
 			}
 			else
 			{
-				auto key_result = wallet->deterministic_insert (generate_work);
+				auto key_result = wallet->deterministic_insert (next);
 				if (key_result)
 				{
 					rpc_l->response_l.put ("account", key_result.value ().to_account ());
@@ -963,12 +963,12 @@ void nano::json_handler::accounts_create ()
 		auto count = rpc_l->count_impl ();
 		if (!rpc_l->ec)
 		{
-			bool const generate_work = rpc_l->request.get<bool> ("work", false);
+			auto const next = rpc_l->request.get<bool> ("work", false) ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand;
 			boost::property_tree::ptree accounts;
 			// TODO: this should be atomic, either all accounts are created or none
 			for (decltype (count) i = 0; i < count; ++i)
 			{
-				auto key_result = wallet->deterministic_insert (generate_work);
+				auto key_result = wallet->deterministic_insert (next);
 				if (!key_result)
 				{
 					rpc_l->ec = key_result.error ();
@@ -4604,8 +4604,8 @@ void nano::json_handler::wallet_add ()
 			std::string key_text = rpc_l->request.get<std::string> ("key");
 			if (auto key = nano::try_parse_raw_key (key_text))
 			{
-				bool const generate_work = rpc_l->request.get<bool> ("work", true);
-				auto pub_result = wallet->insert_adhoc (*key, generate_work);
+				auto const next = rpc_l->request.get<bool> ("work", true) ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand;
+				auto pub_result = wallet->insert_adhoc (*key, next);
 				if (pub_result)
 				{
 					rpc_l->response_l.put ("account", pub_result.value ().to_account ());
