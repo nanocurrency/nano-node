@@ -1214,10 +1214,10 @@ auto wallet::receive_action (receive_params params, bool generate_work) -> resul
 		}
 
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
-		auto transaction (wallets.tx_begin_read ());
+		auto wallet_txn = wallets.tx_begin_read ();
 
 		// The key the block is signed with, which a locked wallet does not give out
-		auto prv_result = store.fetch (transaction, params.account);
+		auto prv_result = store.fetch (wallet_txn, params.account);
 		if (!prv_result)
 		{
 			logger.warn (nano::log::type::wallet, "Unable to receive block: {} to account: {} ({})",
@@ -1250,7 +1250,7 @@ auto wallet::receive_action (receive_params params, bool generate_work) -> resul
 		auto work = params.work;
 		if (work == 0)
 		{
-			auto const cached = store.work_get (transaction, params.account);
+			auto const cached = store.work_get (wallet_txn, params.account);
 			work = cached ? cached.value () : 0;
 		}
 		auto info = wallets.ledger.any.account_get (ledger_txn, params.account);
@@ -1288,11 +1288,11 @@ auto wallet::change_action (change_params params, bool generate_work) -> result<
 			return nano::error_wallet::wallet_not_found;
 		}
 
-		auto transaction (wallets.tx_begin_read ());
+		auto wallet_txn = wallets.tx_begin_read ();
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
 
 		// The key the block is signed with, which a locked wallet does not give out
-		auto prv_result = store.fetch (transaction, params.account);
+		auto prv_result = store.fetch (wallet_txn, params.account);
 		if (!prv_result)
 		{
 			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed ({})", params.account, make_error_code (prv_result.error ()).message ());
@@ -1314,7 +1314,7 @@ auto wallet::change_action (change_params params, bool generate_work) -> result<
 		auto work = params.work;
 		if (work == 0)
 		{
-			auto const cached = store.work_get (transaction, params.account);
+			auto const cached = store.work_get (wallet_txn, params.account);
 			work = cached ? cached.value () : 0;
 		}
 		// The change keeps the balance and only replaces the representative
@@ -1351,13 +1351,13 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 	};
 
 	auto work = params.work;
-	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &params, &work, &id] (auto const & transaction) -> result<prepared_send> {
+	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &params, &work, &id] (auto const & wallet_txn) -> result<prepared_send> {
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
 		nano::block_details details;
 		details.is_send = true;
 
 		// The key the block is signed with, which a locked wallet does not give out
-		auto prv_result = store.fetch (transaction, params.source);
+		auto prv_result = store.fetch (wallet_txn, params.source);
 		if (!prv_result)
 		{
 			logger.warn (nano::log::type::wallet, "Unable to send from account: {} ({})", params.source, make_error_code (prv_result.error ()).message ());
@@ -1377,7 +1377,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		// The send already made under the id is returned instead of a new one, unless the ledger has lost its block
 		if (id)
 		{
-			auto existing_value = wallets.backend.send_action_id_get (transaction, *id);
+			auto existing_value = wallets.backend.send_action_id_get (wallet_txn, *id);
 			if (existing_value)
 			{
 				auto existing_hash = static_cast<nano::block_hash> (*existing_value);
@@ -1423,7 +1423,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		release_assert (info, "could not find account info for account in wallet send_action", params.source.to_account ());
 		if (work == 0)
 		{
-			auto const cached = store.work_get (transaction, params.source);
+			auto const cached = store.work_get (wallet_txn, params.source);
 			work = cached ? cached.value () : 0;
 		}
 		std::shared_ptr<nano::block> block = std::make_shared<nano::state_block> (params.source, info->head, info->representative, balance.value ().number () - params.amount, params.destination, prv_result.value (), params.source, work);
@@ -1432,9 +1432,9 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		{
 			// `id` being set implies the caller passed a write transaction (see below)
 			// `if constexpr` keeps the put out of the read-txn instantiation of this lambda
-			if constexpr (std::is_same_v<std::decay_t<decltype (transaction)>, nano::store::write_transaction>)
+			if constexpr (std::is_same_v<std::decay_t<decltype (wallet_txn)>, nano::store::write_transaction>)
 			{
-				if (!wallets.backend.send_action_id_put (transaction, *id, block->hash ()))
+				if (!wallets.backend.send_action_id_put (wallet_txn, *id, block->hash ()))
 				{
 					return nano::error_wallet::send_id_rejected;
 				}
@@ -1452,14 +1452,14 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		if (id)
 		{
 			// Recording the id is a write
-			auto transaction = wallets.tx_begin_write ();
+			auto wallet_txn = wallets.tx_begin_write ();
 
 			if (closed)
 			{
 				return nano::error_wallet::wallet_not_found;
 			}
 
-			prepared = prepare_send (transaction);
+			prepared = prepare_send (wallet_txn);
 		}
 		else
 		{
