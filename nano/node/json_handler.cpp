@@ -851,7 +851,7 @@ void nano::json_handler::account_representative_set ()
 			}
 			if (!rpc_l->ec)
 			{
-				bool generate_work (work == 0); // Disable work generation if "work" option is provided
+				auto const next = work == 0 ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand; // No work is generated ahead for a client that brings its own
 				auto response_a (rpc_l->response);
 				auto response_data (std::make_shared<boost::property_tree::ptree> (rpc_l->response_l));
 				wallet->change_async (
@@ -868,7 +868,7 @@ void nano::json_handler::account_representative_set ()
 						json_error_response (response_a, make_error_code (changed.error ()).message ());
 					}
 				},
-				generate_work);
+				next);
 			}
 		}
 		// Because of change_async
@@ -3690,7 +3690,7 @@ void nano::json_handler::receive ()
 					// Representative is only used by receive_action when opening accounts
 					// Set a wallet default representative for new accounts
 					nano::account representative (wallet->get_representative ());
-					bool generate_work (work == 0); // Disable work generation if "work" option is provided
+					auto const next = work == 0 ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand; // No work is generated ahead for a client that brings its own
 					auto response_a (response);
 					wallet->receive_async (
 					{ .account = account, .send_hash = hash, .amount = nano::dev::constants.genesis_amount, .representative = representative, .work = work }, [response_a] (auto const & received) {
@@ -3707,7 +3707,7 @@ void nano::json_handler::receive ()
 							json_error_response (response_a, make_error_code (received.error ()).message ());
 						}
 					},
-					generate_work);
+					next);
 				}
 			}
 			else
@@ -4062,7 +4062,7 @@ void nano::json_handler::send ()
 		}
 		if (!ec)
 		{
-			bool generate_work (work == 0); // Disable work generation if "work" option is provided
+			auto const next = work == 0 ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand; // No work is generated ahead for a client that brings its own
 			auto send_id_boost (request.get_optional<std::string> ("id"));
 			std::optional<std::string> send_id = send_id_boost ? std::make_optional (*send_id_boost) : std::nullopt;
 			auto response_a (response);
@@ -4081,7 +4081,7 @@ void nano::json_handler::send ()
 					json_error_response (response_a, make_error_code (sent.error ()).message ());
 				}
 			},
-			generate_work, send_id);
+			next, send_id);
 		}
 	}
 	// Because of send_async
@@ -5121,7 +5121,7 @@ void nano::json_handler::wallet_representative_set ()
 				for (auto & account : accounts)
 				{
 					wallet->change_async (
-					{ .account = account, .representative = representative }, [] (auto const &) {}, /* generate work */ false);
+					{ .account = account, .representative = representative }, [] (auto const &) {}, nano::wallet::next_work::on_demand);
 				}
 			}
 		}

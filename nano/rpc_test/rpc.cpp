@@ -7446,7 +7446,7 @@ TEST (rpc, receive_work_disabled)
 	wallet->insert_adhoc (nano::dev::genesis_key.prv);
 	nano::keypair key1;
 	ASSERT_TRUE (worker_node.work_generation_enabled ());
-	auto send1 (wallet->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = node->config.receive_minimum.number () - 1, .work = *worker_node.work_generate_blocking (nano::dev::genesis->hash ()) }, /* generate work */ false).value ());
+	auto send1 (wallet->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = node->config.receive_minimum.number () - 1, .work = *worker_node.work_generate_blocking (nano::dev::genesis->hash ()) }, nano::wallet::next_work::on_demand).value ());
 	ASSERT_NE (send1, nullptr);
 	ASSERT_TIMELY (5s, node->balance (nano::dev::genesis_key.pub) != nano::dev::constants.genesis_amount);
 	ASSERT_FALSE (node->store.account.exists (node->ledger.tx_begin_read (), key1.pub));

@@ -1193,7 +1193,7 @@ void wallet::write_backup (std::filesystem::path const & path)
 	}
 }
 
-auto wallet::receive_action (receive_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
+auto wallet::receive_action (receive_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
@@ -1263,10 +1263,10 @@ auto wallet::receive_action (receive_params params, bool generate_work) -> resul
 		}
 	}
 
-	return submit_block (block, params.account, generate_work, details);
+	return submit_block (block, params.account, next, details);
 }
 
-auto wallet::change_action (change_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
+auto wallet::change_action (change_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
@@ -1307,12 +1307,12 @@ auto wallet::change_action (change_params params, bool generate_work) -> result<
 		details.epoch = info->epoch ();
 	}
 
-	return submit_block (block, params.account, generate_work, details);
+	return submit_block (block, params.account, next, details);
 }
 
-auto wallet::send_action (send_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
+auto wallet::send_action (send_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
-	auto const sent = send_action_impl (params, generate_work, /* id */ std::nullopt);
+	auto const sent = send_action_impl (params, next, /* id */ std::nullopt);
 	if (!sent)
 	{
 		return sent.error ();
@@ -1320,7 +1320,7 @@ auto wallet::send_action (send_params params, bool generate_work) -> result<std:
 	return sent.value ().block;
 }
 
-auto wallet::send_action_impl (send_params params, bool generate_work, std::optional<std::string> const & id) -> result<send_result>
+auto wallet::send_action_impl (send_params params, next_work next, std::optional<std::string> const & id) -> result<send_result>
 {
 	// What there is to complete: a new block, or nothing when the send was made earlier under the same id
 	struct prepared_send
@@ -1460,7 +1460,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		return send_result{ earlier, block };
 	}
 
-	auto const submitted = submit_block (block, params.source, generate_work, details);
+	auto const submitted = submit_block (block, params.source, next, details);
 	if (!submitted)
 	{
 		return submitted.error ();
@@ -1468,7 +1468,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 	return send_result{ block->hash (), block };
 }
 
-auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>
+auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, next_work next, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>
 {
 	debug_assert (block != nullptr);
 
@@ -1501,7 +1501,7 @@ auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::acc
 	}
 	debug_assert (block->sideband ().details == details);
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		// Pregenerate work for next block based on the block just created
 		work_ensure (account, block->hash ());
@@ -1529,10 +1529,10 @@ auto wallet::change (change_params params) -> result<std::shared_ptr<nano::block
 	return future.get ();
 }
 
-void wallet::change_async (change_params params, block_callback callback, bool generate_work)
+void wallet::change_async (change_params params, block_callback callback, next_work next)
 {
-	auto run = [params, callback, generate_work] (wallet & wallet) {
-		callback (wallet.change_action (params, generate_work));
+	auto run = [params, callback, next] (wallet & wallet) {
+		callback (wallet.change_action (params, next));
 	};
 	queue_action (params.account, wallets::high_priority, std::move (run), std::move (callback));
 }
@@ -1547,10 +1547,10 @@ auto wallet::receive (receive_params params) -> result<std::shared_ptr<nano::blo
 	return future.get ();
 }
 
-void wallet::receive_async (receive_params params, block_callback callback, bool generate_work)
+void wallet::receive_async (receive_params params, block_callback callback, next_work next)
 {
-	auto run = [params, callback, generate_work] (wallet & wallet) {
-		callback (wallet.receive_action (params, generate_work));
+	auto run = [params, callback, next] (wallet & wallet) {
+		callback (wallet.receive_action (params, next));
 	};
 	queue_action (params.account, params.amount, std::move (run), std::move (callback));
 }
@@ -1573,10 +1573,10 @@ auto wallet::send (send_params params) -> result<std::shared_ptr<nano::block>>
 	return future.get ();
 }
 
-void wallet::send_async (send_params params, send_callback callback, bool generate_work, std::optional<std::string> id)
+void wallet::send_async (send_params params, send_callback callback, next_work next, std::optional<std::string> id)
 {
-	auto run = [params, callback, generate_work, id = std::move (id)] (wallet & wallet) {
-		callback (wallet.send_action_impl (params, generate_work, id));
+	auto run = [params, callback, next, id = std::move (id)] (wallet & wallet) {
+		callback (wallet.send_action_impl (params, next, id));
 	};
 	queue_action (params.source, wallets::high_priority, std::move (run), std::move (callback));
 }
