@@ -373,8 +373,8 @@ public:
 	auto receive_action (receive_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
 	// Sends the amount from source to destination in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
 	auto send_action (send_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
-	// Gives the block valid work, has the node process it and schedules work for the account's next block
-	[[nodiscard]] result<void> submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
+	// Gives the block valid work, has the node process it and returns it, or the reason the node did not take it, and schedules work for the account's next block
+	auto submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>;
 
 	// Queued block actions
 	// As change_async, but waits for the outcome and returns it
@@ -421,6 +421,8 @@ public:
 private: // Internal implementation methods (accept transactions for batching scenarios)
 	// Sends as send_action does, but only once per id: a send already made under the id is returned instead of a new one
 	auto send_action_impl (send_params, bool generate_work, std::optional<std::string> const & id) -> result<send_result>;
+	// Work for the account's next block: the work given, or the work cached for the account when that is zero, which is zero too when none was cached
+	uint64_t work_or_cached (nano::store::transaction const &, nano::account const & account, uint64_t work) const;
 	// Refuses an action requested for an account the wallet cannot sign for now: a destroyed or locked wallet, or an account it does not hold or only watches
 	[[nodiscard]] result<void> check_request (nano::account const & account) const;
 	// Attempts to unlock with the password and queues a receivable search on success

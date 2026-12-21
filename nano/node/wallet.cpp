@@ -1247,12 +1247,7 @@ auto wallet::receive_action (receive_params params, bool generate_work) -> resul
 		params.account,
 		nano::log::as_raw_nano (pending_info->amount));
 
-		auto work = params.work;
-		if (work == 0)
-		{
-			auto const cached = store.work_get (wallet_txn, params.account);
-			work = cached ? cached.value () : 0;
-		}
+		auto const work = work_or_cached (wallet_txn, params.account, params.work);
 		auto info = wallets.ledger.any.account_get (ledger_txn, params.account);
 		if (info)
 		{
@@ -1268,12 +1263,7 @@ auto wallet::receive_action (receive_params params, bool generate_work) -> resul
 		}
 	}
 
-	auto const submitted = submit_block (block, params.account, generate_work, details);
-	if (!submitted)
-	{
-		return submitted.error ();
-	}
-	return block;
+	return submit_block (block, params.account, generate_work, details);
 }
 
 auto wallet::change_action (change_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
@@ -1311,23 +1301,13 @@ auto wallet::change_action (change_params params, bool generate_work) -> result<
 		params.account,
 		params.representative);
 
-		auto work = params.work;
-		if (work == 0)
-		{
-			auto const cached = store.work_get (wallet_txn, params.account);
-			work = cached ? cached.value () : 0;
-		}
+		auto const work = work_or_cached (wallet_txn, params.account, params.work);
 		// The change keeps the balance and only replaces the representative
 		block = std::make_shared<nano::state_block> (params.account, info->head, params.representative, info->balance, 0, prv_result.value (), params.account, work);
 		details.epoch = info->epoch ();
 	}
 
-	auto const submitted = submit_block (block, params.account, generate_work, details);
-	if (!submitted)
-	{
-		return submitted.error ();
-	}
-	return block;
+	return submit_block (block, params.account, generate_work, details);
 }
 
 auto wallet::send_action (send_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
@@ -1350,8 +1330,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		nano::block_details details;
 	};
 
-	auto work = params.work;
-	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &params, &work, &id] (auto const & wallet_txn) -> result<prepared_send> {
+	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &params, &id] (auto const & wallet_txn) -> result<prepared_send> {
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
 		nano::block_details details;
 		details.is_send = true;
@@ -1421,11 +1400,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 
 		auto info = wallets.ledger.any.account_get (ledger_txn, params.source);
 		release_assert (info, "could not find account info for account in wallet send_action", params.source.to_account ());
-		if (work == 0)
-		{
-			auto const cached = store.work_get (wallet_txn, params.source);
-			work = cached ? cached.value () : 0;
-		}
+		auto const work = work_or_cached (wallet_txn, params.source, params.work);
 		std::shared_ptr<nano::block> block = std::make_shared<nano::state_block> (params.source, info->head, info->representative, balance.value ().number () - params.amount, params.destination, prv_result.value (), params.source, work);
 		details.epoch = info->epoch ();
 		if (id)
@@ -1493,7 +1468,7 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 	return send_result{ block->hash (), block };
 }
 
-auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<void>
+auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>
 {
 	debug_assert (block != nullptr);
 
@@ -1531,7 +1506,17 @@ auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::acc
 		// Pregenerate work for next block based on the block just created
 		work_ensure (account, block->hash ());
 	}
-	return {};
+	return block;
+}
+
+uint64_t wallet::work_or_cached (nano::store::transaction const & wallet_txn, nano::account const & account, uint64_t work) const
+{
+	if (work != 0)
+	{
+		return work;
+	}
+	auto const cached = store.work_get (wallet_txn, account);
+	return cached ? cached.value () : 0;
 }
 
 auto wallet::change (change_params params) -> result<std::shared_ptr<nano::block>>
