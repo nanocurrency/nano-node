@@ -103,6 +103,8 @@ add_library(
   formatting.hpp
   formatting.cpp
   fwd.hpp
+  http_callbacks.hpp
+  http_callbacks.cpp
   ipc/action_handler.hpp
   ipc/action_handler.cpp
   ipc/flatbuffers_handler.hpp
@@ -178,8 +180,6 @@ add_library(
   vote_replier.cpp
   vote_solicitor.hpp
   vote_solicitor.cpp
-  rpc_callbacks.hpp
-  rpc_callbacks.cpp
   rpc_process.hpp
   rpc_process.cpp
   scheduler/bucket.cpp

@@ -16,6 +16,7 @@
 #include <nano/node/bounded_backlog.hpp>
 #include <nano/node/cementing_set.hpp>
 #include <nano/node/fork_cache.hpp>
+#include <nano/node/http_callbacks.hpp>
 #include <nano/node/ipc/ipc_config.hpp>
 #include <nano/node/local_block_broadcaster.hpp>
 #include <nano/node/message_processor.hpp>
@@ -217,12 +218,6 @@ nano::error nano::node_config::serialize_toml (nano::tomlconfig & toml) const
 	experimental_l.put ("pruning_duty_limit", pruning_duty_limit, "Share of wall time in percent that ledger pruning may take. A batch that takes longer is followed by a rest in proportion. Use 0 for no limit.\ntype:uint64");
 	toml.put_child ("experimental", experimental_l);
 
-	nano::tomlconfig callback_l;
-	callback_l.put ("address", callback_address, "Callback address.\ntype:string,ip");
-	callback_l.put ("port", callback_port, "Callback port number.\ntype:uint16");
-	callback_l.put ("target", callback_target, "Callback target path.\ntype:string,uri");
-	toml.put_child ("httpcallback", callback_l);
-
 	/*
 	 * Subconfigs
 	 */
@@ -353,6 +348,10 @@ nano::error nano::node_config::serialize_toml (nano::tomlconfig & toml) const
 	local_block_broadcaster->serialize (local_block_broadcaster_l);
 	toml.put_child ("local_block_broadcaster", local_block_broadcaster_l);
 
+	nano::tomlconfig http_callbacks_l;
+	http_callbacks->serialize (http_callbacks_l);
+	toml.put_child ("httpcallback", http_callbacks_l);
+
 	return toml.get_error ();
 }
 
@@ -360,14 +359,6 @@ nano::error nano::node_config::deserialize_toml (nano::tomlconfig & toml)
 {
 	try
 	{
-		if (toml.has_key ("httpcallback"))
-		{
-			auto callback_l (toml.get_required_child ("httpcallback"));
-			callback_l.get<std::string> ("address", callback_address);
-			callback_l.get<uint16_t> ("port", callback_port);
-			callback_l.get<std::string> ("target", callback_target);
-		}
-
 		/*
 		 * Subconfigs
 		 */
@@ -554,6 +545,12 @@ nano::error nano::node_config::deserialize_toml (nano::tomlconfig & toml)
 		{
 			auto config_l = toml.get_required_child ("local_block_broadcaster");
 			local_block_broadcaster->deserialize (config_l);
+		}
+
+		if (toml.has_key ("httpcallback"))
+		{
+			auto config_l = toml.get_required_child ("httpcallback");
+			http_callbacks->deserialize (config_l);
 		}
 
 		/*

@@ -19,6 +19,7 @@
 #include <nano/node/bootstrap/bootstrap_service.hpp>
 #include <nano/node/cementing_set.hpp>
 #include <nano/node/election.hpp>
+#include <nano/node/http_callbacks.hpp>
 #include <nano/node/ipc/ipc_config.hpp>
 #include <nano/node/ipc/ipc_server.hpp>
 #include <nano/node/json_handler.hpp>
@@ -6152,9 +6153,9 @@ TEST (rpc, block_confirm_confirmed)
 	auto path (nano::unique_path ());
 	nano::node_config config;
 	config.peering_port = system.get_available_port ();
-	config.callback_address = "localhost";
-	config.callback_port = system.get_available_port ();
-	config.callback_target = "/";
+	config.http_callbacks->address = "localhost";
+	config.http_callbacks->port = system.get_available_port ();
+	config.http_callbacks->target = "/";
 	auto node = add_ipc_enabled_node (system, config);
 	{
 		auto transaction = node->ledger.tx_begin_read ();

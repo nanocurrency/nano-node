@@ -30,6 +30,7 @@
 #include <nano/node/endpoint.hpp>
 #include <nano/node/epoch_upgrader.hpp>
 #include <nano/node/fork_cache.hpp>
+#include <nano/node/http_callbacks.hpp>
 #include <nano/node/ledger_notifications.hpp>
 #include <nano/node/local_block_broadcaster.hpp>
 #include <nano/node/make_store.hpp>
@@ -48,7 +49,6 @@
 #include <nano/node/pruning.hpp>
 #include <nano/node/rep_tiers.hpp>
 #include <nano/node/repcrawler.hpp>
-#include <nano/node/rpc_callbacks.hpp>
 #include <nano/node/scheduler/component.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/manual.hpp>
@@ -240,7 +240,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	peer_history{ *peer_history_impl },
 	monitor_impl{ std::make_unique<nano::monitor> (config.monitor, *this) },
 	monitor{ *monitor_impl },
-	http_callbacks_impl{ std::make_unique<nano::http_callbacks> (*this) },
+	http_callbacks_impl{ std::make_unique<nano::http_callbacks> (config.http_callbacks, *this) },
 	http_callbacks{ *http_callbacks_impl },
 	pruning_impl{ std::make_unique<nano::pruning> (config, flags, ledger, stats, logger) },
 	pruning{ *pruning_impl },
