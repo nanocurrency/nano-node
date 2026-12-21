@@ -367,23 +367,13 @@ public:
 	result<nano::raw_key> fetch_prv (nano::account const & pub) const;
 
 	// Block actions
-	// Changes the account's representative in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
-	auto change_action (change_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
-	// Receives a send into the account in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
-	auto receive_action (receive_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
-	// Sends the amount from source to destination in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
-	auto send_action (send_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
-	// Gives the block valid work, has the node process it and returns it, or the reason the node did not take it, and schedules work for the account's next block
-	auto submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>;
-
-	// Queued block actions
 	// As change_async, but waits for the outcome and returns it
 	auto change (change_params) -> result<std::shared_ptr<nano::block>>;
-	// Queues change_action and calls callback with what it returned, with action_cancelled when it never ran, or at once with the reason the wallet cannot sign for the account
+	// Queues a change of the account's representative and calls callback with the block, or with the reason there is none: at once when the wallet cannot sign for the account, action_cancelled when the change never ran
 	void change_async (change_params, block_callback callback, bool generate_work = true);
 	// As receive_async, but waits for the outcome and returns it
 	auto receive (receive_params) -> result<std::shared_ptr<nano::block>>;
-	// Queues receive_action and calls callback with what it returned, with action_cancelled when it never ran, or at once with the reason the wallet cannot sign for the account
+	// Queues a receive of the send into the account and calls callback with the block, or with the reason there is none: at once when the wallet cannot sign for the account, action_cancelled when the receive never ran
 	void receive_async (receive_params, block_callback callback, bool generate_work = true);
 	// As send_async without an id, but waits for the outcome and returns the send
 	auto send (send_params) -> result<std::shared_ptr<nano::block>>;
@@ -418,8 +408,18 @@ public:
 	nano::wallet::wallets & wallets;
 	nano::logger & logger;
 
+public: // Internal, exposed for tests
+	// Changes the account's representative in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto change_action (change_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
+	// Receives a send into the account in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto receive_action (receive_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
+	// Sends the amount from source to destination in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto send_action (send_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
+	// Gives the block valid work, has the node process it and returns it, or the reason the node did not take it, and schedules work for the account's next block
+	auto submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>;
+
 private: // Internal implementation methods (accept transactions for batching scenarios)
-	// Sends as send_action does, but only once per id: a send already made under the id is returned instead of a new one
+	// Sends the amount from source to destination in the caller's thread, once per id: a send already made under the id is returned instead of a new one
 	auto send_action_impl (send_params, bool generate_work, std::optional<std::string> const & id) -> result<send_result>;
 	// Work for the account's next block: the work given, or the work cached for the account when that is zero, which is zero too when none was cached
 	uint64_t work_or_cached (nano::store::transaction const &, nano::account const & account, uint64_t work) const;
