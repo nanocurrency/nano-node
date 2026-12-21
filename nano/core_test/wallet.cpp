@@ -2919,3 +2919,27 @@ TEST (wallet, sync_actions_return_block)
 	EXPECT_EQ (representative.pub, changed.value ()->representative_field ());
 	EXPECT_EQ (changed.value ()->hash (), node.latest (genesis.pub));
 }
+
+/*
+ * A locked wallet keeps its accounts: removing one is refused, with the lock reported ahead of an account the wallet does not hold
+ * Once the wallet is unlocked the account is removed
+ */
+TEST (wallet, remove_account_locked)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+	nano::keypair key;
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	nano::keypair absent;
+
+	// Locked, the wallet refuses to remove the account it holds and reports the lock for one it does not hold
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->remove_account (key.pub).error ());
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->remove_account (absent.pub).error ());
+	ASSERT_TRUE (wallet->exists (key.pub));
+
+	// Unlocked, the account is removed
+	ASSERT_TRUE (wallet->enter_password (""));
+	ASSERT_TRUE (wallet->remove_account (key.pub));
+	ASSERT_FALSE (wallet->exists (key.pub));
+}

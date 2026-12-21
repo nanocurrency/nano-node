@@ -328,7 +328,7 @@ public:
 	[[nodiscard]] result<void> insert_watch (nano::public_key const & pub);
 	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account
 	[[nodiscard]] result<void> insert_watch_accounts (std::vector<nano::account> const & accounts);
-	// Removes the account from the wallet, refusing one it does not hold
+	// Removes the account from the wallet, refusing it while the wallet is locked or when the wallet does not hold it
 	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;

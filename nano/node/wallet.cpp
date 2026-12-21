@@ -1993,6 +1993,10 @@ auto wallet::remove_account (nano::account const & account) -> result<void>
 		{
 			return nano::error_wallet::wallet_not_found;
 		}
+		if (!store.valid_password (transaction))
+		{
+			return nano::error_wallet::wallet_locked;
+		}
 		erased = store.erase (transaction, account);
 	}
 	if (erased)

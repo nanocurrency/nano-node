@@ -30,3 +30,23 @@ if [ "$status" -ne 1 ]; then
     exit 1
 fi
 grep -q "Account not found in wallet" "$datadir/stderr.txt"
+
+# A wallet with a password of its own keeps its accounts until the password is given.
+protected_wallet=$(cli --wallet_create --password secret | tr -d '\r')
+protected_account=$(cli --account_create --wallet "$protected_wallet" --password secret | sed -n 's/^Account: //p' | tr -d '\r')
+status=0
+cli --wallet_remove --wallet "$protected_wallet" --account "$protected_account" 2> "$datadir/stderr.txt" || status=$?
+if [ "$status" -ne 1 ]; then
+    echo "FAIL: removing an account without the wallet's password exited with $status, expected 1" >&2
+    exit 1
+fi
+grep -q "Invalid password" "$datadir/stderr.txt"
+listing=$(cli --wallet_list)
+grep -q "$protected_account" <<< "$listing"
+
+cli --wallet_remove --wallet "$protected_wallet" --account "$protected_account" --password secret
+listing=$(cli --wallet_list)
+if grep -q "$protected_account" <<< "$listing"; then
+    echo "FAIL: the account removed with the wallet's password is still listed" >&2
+    exit 1
+fi

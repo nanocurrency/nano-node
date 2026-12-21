@@ -217,20 +217,6 @@ std::shared_ptr<nano::wallet::wallet> nano::json_handler::wallet_impl ()
 	return nullptr;
 }
 
-bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::wallet> const & wallet)
-{
-	bool result (false);
-	if (!ec)
-	{
-		if (wallet->is_locked ())
-		{
-			ec = nano::error_wallet::wallet_locked;
-			result = true;
-		}
-	}
-	return result;
-}
-
 nano::account nano::json_handler::account_impl (std::string account_text, std::error_code ec_a)
 {
 	nano::account result{};
@@ -803,18 +789,14 @@ void nano::json_handler::account_remove ()
 		auto account (rpc_l->account_impl ());
 		if (!rpc_l->ec)
 		{
-			rpc_l->wallet_locked_impl (wallet);
-			if (!rpc_l->ec)
+			auto const removed = wallet->remove_account (account);
+			if (removed)
 			{
-				auto const removed = wallet->remove_account (account);
-				if (removed)
-				{
-					rpc_l->response_l.put ("removed", "1");
-				}
-				else
-				{
-					rpc_l->ec = removed.error ();
-				}
+				rpc_l->response_l.put ("removed", "1");
+			}
+			else
+			{
+				rpc_l->ec = removed.error ();
 			}
 		}
 		rpc_l->response_errors ();
