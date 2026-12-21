@@ -267,6 +267,8 @@ enum class detail
 	cooldown_backlog,
 	signature_checked,
 	signer_unresolved,
+	forced_rollback,
+	forced_rollback_failed,
 
 	// block source
 	live,

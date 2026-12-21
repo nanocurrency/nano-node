@@ -897,6 +897,11 @@ TEST (block_processor, forced_rollback_in_batch)
 	ASSERT_FALSE (node.block_or_pruned_exists (epoch->hash ()));
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
 	ASSERT_EQ (node.ledger.block_count (), 2);
+
+	// The replacement is one ledger rollback, counted as a forced one too, and its notification once the observers saw it
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::ledger, nano::stat::detail::rollback));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::forced_rollback));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::notify_rolled_back));
 }
 
 /*

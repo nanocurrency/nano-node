@@ -732,6 +732,9 @@ TEST (ledger_cement, conflict_rollback_cemented)
 	[[maybe_unused]] size_t count = 0;
 	ASSERT_TIMELY_EQ (5s, 1, (count = node1->stats.count (nano::stat::type::ledger, nano::stat::detail::rollback_failed)));
 	ASSERT_TRUE (nano::test::confirmed (*node1, { fork1a->hash () })); // fork1a should still remain after the rollback failed event
+
+	// The failure is also counted as a failed forced rollback, right after the ledger count
+	ASSERT_TIMELY_EQ (5s, 1, node1->stats.count (nano::stat::type::block_processor, nano::stat::detail::forced_rollback_failed));
 }
 
 TEST (ledger_cement, observers)
