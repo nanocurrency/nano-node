@@ -1268,10 +1268,10 @@ auto wallet::receive_action (receive_params params, bool generate_work) -> resul
 		}
 	}
 
-	auto const completed = action_complete (block, params.account, generate_work, details);
-	if (!completed)
+	auto const submitted = submit_block (block, params.account, generate_work, details);
+	if (!submitted)
 	{
-		return completed.error ();
+		return submitted.error ();
 	}
 	return block;
 }
@@ -1322,10 +1322,10 @@ auto wallet::change_action (change_params params, bool generate_work) -> result<
 		details.epoch = info->epoch ();
 	}
 
-	auto const completed = action_complete (block, params.account, generate_work, details);
-	if (!completed)
+	auto const submitted = submit_block (block, params.account, generate_work, details);
+	if (!submitted)
 	{
-		return completed.error ();
+		return submitted.error ();
 	}
 	return block;
 }
@@ -1485,15 +1485,15 @@ auto wallet::send_action_impl (send_params params, bool generate_work, std::opti
 		return send_result{ earlier, block };
 	}
 
-	auto const completed = action_complete (block, params.source, generate_work, details);
-	if (!completed)
+	auto const submitted = submit_block (block, params.source, generate_work, details);
+	if (!submitted)
 	{
-		return completed.error ();
+		return submitted.error ();
 	}
 	return send_result{ block->hash (), block };
 }
 
-auto wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<void>
+auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details) -> result<void>
 {
 	debug_assert (block != nullptr);
 

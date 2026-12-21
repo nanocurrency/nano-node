@@ -374,7 +374,7 @@ public:
 	// Sends the amount from source to destination in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
 	auto send_action (send_params, bool generate_work = true) -> result<std::shared_ptr<nano::block>>;
 	// Gives the block valid work, has the node process it and schedules work for the account's next block
-	[[nodiscard]] result<void> action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
+	[[nodiscard]] result<void> submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
 
 	// Queued block actions
 	// As change_async, but waits for the outcome and returns it

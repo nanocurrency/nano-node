@@ -2574,10 +2574,10 @@ TEST (wallet_store, account_count)
 }
 
 /*
- * Completing a block gives it valid work and has the node process it. It names the reason when either fails: no
+ * Submitting a block gives it valid work and has the node process it. It names the reason when either fails: no
  * work could be generated, the node did not accept the block, or the node did not report what became of it
  */
-TEST (wallet, action_complete)
+TEST (wallet, submit_block)
 {
 	// A node that generates no work itself
 	nano::test::system system;
@@ -2614,21 +2614,21 @@ TEST (wallet, action_complete)
 	auto const valid_work = system.work.generate (root).value ();
 
 	// A block without valid work stays out of the ledger when none can be generated
-	ASSERT_EQ (nano::error_wallet::work_generation_failed, wallet->action_complete (make_send (1, invalid_work), genesis.pub, /* generate work */ false, details).error ());
+	ASSERT_EQ (nano::error_wallet::work_generation_failed, wallet->submit_block (make_send (1, invalid_work), genesis.pub, /* generate work */ false, details).error ());
 	ASSERT_EQ (root, node.latest (genesis.pub));
 
 	// With valid work the node takes the block
 	auto const send = make_send (1, valid_work);
-	ASSERT_TRUE (wallet->action_complete (send, genesis.pub, /* generate work */ false, details));
+	ASSERT_TRUE (wallet->submit_block (send, genesis.pub, /* generate work */ false, details));
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 
 	// Another send off the same frontier is a fork, which the node does not accept
-	ASSERT_EQ (nano::error_wallet::block_rejected, wallet->action_complete (make_send (2, valid_work), genesis.pub, /* generate work */ false, details).error ());
+	ASSERT_EQ (nano::error_wallet::block_rejected, wallet->submit_block (make_send (2, valid_work), genesis.pub, /* generate work */ false, details).error ());
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 
 	// With the block processor stopped the node reports no outcome, not even for a block it would reject
 	node.block_processor.stop ();
-	ASSERT_EQ (nano::error_wallet::block_outcome_unknown, wallet->action_complete (make_send (3, valid_work), genesis.pub, /* generate work */ false, details).error ());
+	ASSERT_EQ (nano::error_wallet::block_outcome_unknown, wallet->submit_block (make_send (3, valid_work), genesis.pub, /* generate work */ false, details).error ());
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 }
 
