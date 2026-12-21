@@ -1534,7 +1534,7 @@ auto wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::
 	return {};
 }
 
-auto wallet::change_sync (change_params params) -> result<std::shared_ptr<nano::block>>
+auto wallet::change (change_params params) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
@@ -1554,7 +1554,7 @@ void wallet::change_async (change_params params, block_callback const & callback
 	});
 }
 
-auto wallet::receive_sync (receive_params params) -> result<std::shared_ptr<nano::block>>
+auto wallet::receive (receive_params params) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
@@ -1574,7 +1574,7 @@ void wallet::receive_async (receive_params params, block_callback const & callba
 	});
 }
 
-auto wallet::send_sync (send_params params) -> result<std::shared_ptr<nano::block>>
+auto wallet::send (send_params params) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();

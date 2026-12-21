@@ -1912,7 +1912,7 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 				// Fails only for a destroyed wallet, which the change below makes no block for either
 				std::ignore = this->wallet.wallet_m->set_representative (representative_l);
 				// An account without blocks has no representative to change, so the outcome is not shown
-				this->wallet.wallet_m->change_sync ({ .account = this->wallet.account, .representative = representative_l });
+				this->wallet.wallet_m->change ({ .account = this->wallet.account, .representative = representative_l });
 				change_rep->setEnabled (true);
 				show_button_success (*change_rep);
 				change_rep->setText ("Representative was changed");

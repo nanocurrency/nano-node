@@ -1493,10 +1493,10 @@ TEST (wallet, watch_only_cannot_sign)
 	EXPECT_EQ (nano::wallet::key_type::watch, wallet->key_type (source));
 
 	// Both actions are refused and the account keeps its head
-	auto const sent = wallet->send_sync ({ .source = source, .destination = nano::account{}, .amount = 1 });
+	auto const sent = wallet->send ({ .source = source, .destination = nano::account{}, .amount = 1 });
 	ASSERT_FALSE (sent);
 	EXPECT_EQ (nano::error_wallet::account_watch_only, sent.error ());
-	auto const changed = wallet->change_sync ({ .account = source, .representative = nano::account{} });
+	auto const changed = wallet->change ({ .account = source, .representative = nano::account{} });
 	ASSERT_FALSE (changed);
 	EXPECT_EQ (nano::error_wallet::account_watch_only, changed.error ());
 	EXPECT_EQ (nano::dev::genesis->hash (), system.nodes[0]->latest (source));
@@ -1526,7 +1526,7 @@ TEST (wallet, synchronous_actions_use_cached_work)
 	// The receive carries the work cached for it
 	auto receive_work = system.work.generate (send->hash ()).value ();
 	ASSERT_TRUE (wallet->set_work (genesis.pub, receive_work));
-	EXPECT_TRUE (wallet->receive_sync ({ .account = send->destination (), .send_hash = send->hash (), .amount = 1, .representative = genesis.pub }));
+	EXPECT_TRUE (wallet->receive ({ .account = send->destination (), .send_hash = send->hash (), .amount = 1, .representative = genesis.pub }));
 	EXPECT_EQ (receive_work, node.block (node.latest (genesis.pub))->block_work ());
 	EXPECT_EQ (nano::dev::constants.genesis_amount, node.balance (genesis.pub));
 
@@ -1534,7 +1534,7 @@ TEST (wallet, synchronous_actions_use_cached_work)
 	nano::keypair representative;
 	auto change_work = system.work.generate (node.latest (genesis.pub)).value ();
 	ASSERT_TRUE (wallet->set_work (genesis.pub, change_work));
-	EXPECT_TRUE (wallet->change_sync ({ .account = genesis.pub, .representative = representative.pub }));
+	EXPECT_TRUE (wallet->change ({ .account = genesis.pub, .representative = representative.pub }));
 	auto change = node.block (node.latest (genesis.pub));
 	EXPECT_EQ (change_work, change->block_work ());
 	EXPECT_EQ (representative.pub, change->representative_field ());
@@ -2898,14 +2898,14 @@ TEST (wallet, sync_actions_return_block)
 	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv));
 
 	// A send to itself
-	auto const sent = wallet->send_sync ({ .source = genesis.pub, .destination = genesis.pub, .amount = amount });
+	auto const sent = wallet->send ({ .source = genesis.pub, .destination = genesis.pub, .amount = amount });
 	ASSERT_TRUE (sent);
 	ASSERT_NE (nullptr, sent.value ());
 	EXPECT_EQ (nano::dev::constants.genesis_amount - amount, node.balance (genesis.pub));
 	EXPECT_EQ (sent.value ()->hash (), node.latest (genesis.pub));
 
 	// The receive of that send
-	auto const received = wallet->receive_sync ({ .account = sent.value ()->destination (), .send_hash = sent.value ()->hash (), .amount = amount, .representative = genesis.pub });
+	auto const received = wallet->receive ({ .account = sent.value ()->destination (), .send_hash = sent.value ()->hash (), .amount = amount, .representative = genesis.pub });
 	ASSERT_TRUE (received);
 	ASSERT_NE (nullptr, received.value ());
 	EXPECT_EQ (nano::dev::constants.genesis_amount, node.balance (genesis.pub));
@@ -2913,7 +2913,7 @@ TEST (wallet, sync_actions_return_block)
 
 	// A change to another representative
 	nano::keypair representative;
-	auto const changed = wallet->change_sync ({ .account = genesis.pub, .representative = representative.pub });
+	auto const changed = wallet->change ({ .account = genesis.pub, .representative = representative.pub });
 	ASSERT_TRUE (changed);
 	ASSERT_NE (nullptr, changed.value ());
 	EXPECT_EQ (representative.pub, changed.value ()->representative_field ());

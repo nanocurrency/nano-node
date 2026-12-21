@@ -376,17 +376,17 @@ public:
 	// Gives the block valid work, has the node process it and schedules work for the account's next block
 	[[nodiscard]] result<void> action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
 
-	// Sync/async block operations
+	// Queued block actions
 	// Queues change_action and waits for what it returns, or for action_cancelled when it never ran
-	auto change_sync (change_params) -> result<std::shared_ptr<nano::block>>;
+	auto change (change_params) -> result<std::shared_ptr<nano::block>>;
 	// Queues change_action and calls callback with what it returned, or with action_cancelled when it never ran
 	void change_async (change_params, block_callback const & callback, bool generate_work = true);
 	// Queues receive_action and waits for what it returns, or for action_cancelled when it never ran
-	auto receive_sync (receive_params) -> result<std::shared_ptr<nano::block>>;
+	auto receive (receive_params) -> result<std::shared_ptr<nano::block>>;
 	// Queues receive_action and calls callback with what it returned, or with action_cancelled when it never ran
 	void receive_async (receive_params, block_callback const & callback, bool generate_work = true);
 	// Queues send_action and waits for what it returns, or for action_cancelled when it never ran
-	auto send_sync (send_params) -> result<std::shared_ptr<nano::block>>;
+	auto send (send_params) -> result<std::shared_ptr<nano::block>>;
 	// Queues a send and calls callback with what it made, or with action_cancelled when it never ran. A send already made under the id is returned instead of a new one
 	void send_async (send_params, send_callback const & callback, bool generate_work = true, std::optional<std::string> id = {});
 

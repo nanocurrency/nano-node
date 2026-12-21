@@ -141,9 +141,9 @@ TEST (vote_processor, weights)
 	ASSERT_TRUE (system.wallet (1)->set_representative (key0.pub));
 	ASSERT_TRUE (system.wallet (2)->set_representative (key1.pub));
 	ASSERT_TRUE (system.wallet (3)->set_representative (key2.pub));
-	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = key0.pub, .amount = level0 });
-	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = level1 });
-	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = level2 });
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key0.pub, .amount = level0 });
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = level1 });
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = level2 });
 
 	// Wait for representatives
 	ASSERT_TIMELY_EQ (10s, node.ledger.rep_weights.get_all ().size (), 4);

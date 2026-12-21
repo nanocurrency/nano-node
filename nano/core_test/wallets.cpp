@@ -445,9 +445,9 @@ TEST (wallets, signer_multiple)
 	system.wallet (0)->insert_adhoc (rep2.prv);
 
 	auto const amount = 100 * nano::Knano_ratio;
-	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = rep2.pub, .amount = amount });
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = rep2.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (rep2.pub) == amount);
-	system.wallet (0)->change_sync ({ .account = rep2.pub, .representative = rep2.pub });
+	system.wallet (0)->change ({ .account = rep2.pub, .representative = rep2.pub });
 	node.wallets.refresh_reps ();
 	ASSERT_EQ (2, node.wallets.reps ().voting);
 
@@ -481,9 +481,9 @@ TEST (wallets, signer_below_weight)
 
 	// Give below_minimum account less than vote_minimum
 	auto const amount = nano::Knano_ratio - 1;
-	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = below_minimum.pub, .amount = amount });
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = below_minimum.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (below_minimum.pub) == amount);
-	system.wallet (0)->change_sync ({ .account = below_minimum.pub, .representative = below_minimum.pub });
+	system.wallet (0)->change ({ .account = below_minimum.pub, .representative = below_minimum.pub });
 
 	ASSERT_EQ (0, node.weight (zero_weight.pub));
 	ASSERT_TRUE (node.weight (below_minimum.pub) > 0);
@@ -2246,13 +2246,13 @@ TEST (wallets, cancel_sync_actions_after_stop)
 	wallets.stop ();
 
 	// Each call returns the cancellation
-	auto const sent = wallet->send_sync ({ .source = source.pub, .destination = source.pub, .amount = 1 });
+	auto const sent = wallet->send ({ .source = source.pub, .destination = source.pub, .amount = 1 });
 	ASSERT_FALSE (sent);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, sent.error ());
-	auto const changed = wallet->change_sync ({ .account = source.pub, .representative = source.pub });
+	auto const changed = wallet->change ({ .account = source.pub, .representative = source.pub });
 	ASSERT_FALSE (changed);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, changed.error ());
-	auto const received = wallet->receive_sync ({ .account = send->destination (), .send_hash = send->hash (), .amount = amount, .representative = source.pub });
+	auto const received = wallet->receive ({ .account = send->destination (), .send_hash = send->hash (), .amount = amount, .representative = source.pub });
 	ASSERT_FALSE (received);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, received.error ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));

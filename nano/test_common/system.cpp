@@ -485,7 +485,7 @@ void nano::test::system::generate_receive (nano::node & node_a)
 	if (send_block != nullptr)
 	{
 		// The wallet may receive the send on its own first, so the outcome is not checked
-		wallet (0)->receive_sync ({ .account = send_block->destination (), .send_hash = send_block->hash (), .amount = std::numeric_limits<nano::uint128_t>::max (), .representative = nano::dev::genesis_key.pub });
+		wallet (0)->receive ({ .account = send_block->destination (), .send_hash = send_block->hash (), .amount = std::numeric_limits<nano::uint128_t>::max (), .representative = nano::dev::genesis_key.pub });
 	}
 }
 
@@ -561,7 +561,7 @@ void nano::test::system::generate_send_existing (nano::node & node_a, std::vecto
 	}
 	if (!amount.is_zero ())
 	{
-		[[maybe_unused]] auto const sent = wallet (0)->send_sync ({ .source = source, .destination = destination, .amount = amount });
+		[[maybe_unused]] auto const sent = wallet (0)->send ({ .source = source, .destination = destination, .amount = amount });
 		debug_assert (sent);
 	}
 }
@@ -572,7 +572,7 @@ void nano::test::system::generate_change_known (nano::node & node_a, std::vector
 	if (!node_a.latest (source).is_zero ())
 	{
 		nano::account destination (get_random_account (accounts_a));
-		[[maybe_unused]] auto const changed = wallet (0)->change_sync ({ .account = source, .representative = destination });
+		[[maybe_unused]] auto const changed = wallet (0)->change ({ .account = source, .representative = destination });
 		debug_assert (changed);
 	}
 }
@@ -584,7 +584,7 @@ void nano::test::system::generate_change_unknown (nano::node & node_a, std::vect
 	{
 		nano::keypair key;
 		nano::account destination (key.pub);
-		[[maybe_unused]] auto const changed = wallet (0)->change_sync ({ .account = source, .representative = destination });
+		[[maybe_unused]] auto const changed = wallet (0)->change ({ .account = source, .representative = destination });
 		debug_assert (changed);
 	}
 }
@@ -604,7 +604,7 @@ void nano::test::system::generate_send_new (nano::node & node_a, std::vector<nan
 		auto pub_result = node_a.wallets.all_wallets ().begin ()->second->deterministic_insert ();
 		debug_assert (pub_result);
 		accounts_a.push_back (pub_result.value ());
-		[[maybe_unused]] auto const sent = wallet (0)->send_sync ({ .source = source, .destination = pub_result.value (), .amount = amount });
+		[[maybe_unused]] auto const sent = wallet (0)->send ({ .source = source, .destination = pub_result.value (), .amount = amount });
 		debug_assert (sent);
 	}
 }
