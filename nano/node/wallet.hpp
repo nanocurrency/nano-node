@@ -380,15 +380,15 @@ public:
 	// As change_async, but waits for the outcome and returns it
 	auto change (change_params) -> result<std::shared_ptr<nano::block>>;
 	// Queues change_action and calls callback with what it returned, with action_cancelled when it never ran, or at once with the reason the wallet cannot sign for the account
-	void change_async (change_params, block_callback const & callback, bool generate_work = true);
+	void change_async (change_params, block_callback callback, bool generate_work = true);
 	// As receive_async, but waits for the outcome and returns it
 	auto receive (receive_params) -> result<std::shared_ptr<nano::block>>;
 	// Queues receive_action and calls callback with what it returned, with action_cancelled when it never ran, or at once with the reason the wallet cannot sign for the account
-	void receive_async (receive_params, block_callback const & callback, bool generate_work = true);
+	void receive_async (receive_params, block_callback callback, bool generate_work = true);
 	// As send_async without an id, but waits for the outcome and returns the send
 	auto send (send_params) -> result<std::shared_ptr<nano::block>>;
 	// Queues a send and calls callback with it, or with the send already made under the id, or with the reason there is none: at once when the wallet cannot sign for the source, action_cancelled when the send never ran
-	void send_async (send_params, send_callback const & callback, bool generate_work = true, std::optional<std::string> id = {});
+	void send_async (send_params, send_callback callback, bool generate_work = true, std::optional<std::string> id = {});
 
 	// Work cache
 	// Generates work for root and caches it for the account, if root is still its frontier and the wallet holds its key by then
@@ -423,8 +423,8 @@ private: // Internal implementation methods (accept transactions for batching sc
 	auto send_action_impl (send_params, bool generate_work, std::optional<std::string> const & id) -> result<send_result>;
 	// Work for the account's next block: the work given, or the work cached for the account when that is zero, which is zero too when none was cached
 	uint64_t work_or_cached (nano::store::transaction const &, nano::account const & account, uint64_t work) const;
-	// Refuses an action requested for an account the wallet cannot sign for now: a destroyed or locked wallet, or an account it does not hold or only watches
-	[[nodiscard]] result<void> check_request (nano::account const & account) const;
+	// Queues run for an account the wallet can sign for, or calls fail with the reason: at once when it cannot, action_cancelled when run never happens
+	void queue_action (nano::account const & account, nano::uint128_t const & priority, std::function<void (wallet &)> run, std::function<void (nano::error_wallet)> fail);
 	// Attempts to unlock with the password and queues a receivable search on success
 	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
