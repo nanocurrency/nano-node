@@ -893,7 +893,7 @@ void nano::json_handler::account_representative_set ()
 				auto response_a (rpc_l->response);
 				auto response_data (std::make_shared<boost::property_tree::ptree> (rpc_l->response_l));
 				wallet->change_async (
-				account, representative, [response_a, response_data] (auto const & changed) {
+				{ .account = account, .representative = representative, .work = work }, [response_a, response_data] (auto const & changed) {
 					if (changed)
 					{
 						response_data->put ("block", changed.value ()->hash ().to_string ());
@@ -906,7 +906,7 @@ void nano::json_handler::account_representative_set ()
 						json_error_response (response_a, make_error_code (changed.error ()).message ());
 					}
 				},
-				work, generate_work);
+				generate_work);
 			}
 		}
 		// Because of change_async
@@ -3735,7 +3735,7 @@ void nano::json_handler::receive ()
 						bool generate_work (work == 0); // Disable work generation if "work" option is provided
 						auto response_a (response);
 						wallet->receive_async (
-						hash, representative, nano::dev::constants.genesis_amount, account, [response_a] (auto const & received) {
+						{ .account = account, .send_hash = hash, .amount = nano::dev::constants.genesis_amount, .representative = representative, .work = work }, [response_a] (auto const & received) {
 							if (received)
 							{
 								boost::property_tree::ptree response_l;
@@ -3749,7 +3749,7 @@ void nano::json_handler::receive ()
 								json_error_response (response_a, make_error_code (received.error ()).message ());
 							}
 						},
-						work, generate_work);
+						generate_work);
 					}
 				}
 				else
@@ -4113,7 +4113,7 @@ void nano::json_handler::send ()
 			auto response_a (response);
 			auto response_data (std::make_shared<boost::property_tree::ptree> (response_l));
 			wallet->send_async (
-			source, destination, amount.number (), [response_a, response_data] (auto const & sent) {
+			{ .source = source, .destination = destination, .amount = amount.number (), .work = work }, [response_a, response_data] (auto const & sent) {
 				if (sent)
 				{
 					response_data->put ("block", sent.value ().hash.to_string ());
@@ -4126,7 +4126,7 @@ void nano::json_handler::send ()
 					json_error_response (response_a, make_error_code (sent.error ()).message ());
 				}
 			},
-			work, generate_work, send_id);
+			generate_work, send_id);
 		}
 	}
 	// Because of send_async
@@ -5166,7 +5166,7 @@ void nano::json_handler::wallet_representative_set ()
 				for (auto & account : accounts)
 				{
 					wallet->change_async (
-					account, representative, [] (auto const &) {}, 0, false);
+					{ .account = account, .representative = representative }, [] (auto const &) {}, /* generate work */ false);
 				}
 			}
 		}

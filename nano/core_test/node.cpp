@@ -137,7 +137,7 @@ TEST (node, send_unkeyed)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (0)->lock ();
-	ASSERT_EQ (nano::error_wallet::wallet_locked, system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()).error ());
+	ASSERT_EQ (nano::error_wallet::wallet_locked, system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }).error ());
 }
 
 TEST (node, send_self)
@@ -146,7 +146,7 @@ TEST (node, send_self)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (0)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }));
 	ASSERT_TIMELY (10s, !system.nodes[0]->balance (key2.pub).is_zero ());
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - system.nodes[0]->config.receive_minimum.number (), system.nodes[0]->balance (nano::dev::genesis_key.pub));
 }
@@ -157,7 +157,7 @@ TEST (node, send_single)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (1)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }));
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - system.nodes[0]->config.receive_minimum.number (), system.nodes[0]->balance (nano::dev::genesis_key.pub));
 	ASSERT_TRUE (system.nodes[0]->balance (key2.pub).is_zero ());
 	ASSERT_TIMELY (10s, !system.nodes[0]->balance (key2.pub).is_zero ());
@@ -169,7 +169,7 @@ TEST (node, send_single_observing_peer)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (1)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }));
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - system.nodes[0]->config.receive_minimum.number (), system.nodes[0]->balance (nano::dev::genesis_key.pub));
 	ASSERT_TRUE (system.nodes[0]->balance (key2.pub).is_zero ());
 	ASSERT_TIMELY (10s, std::all_of (system.nodes.begin (), system.nodes.end (), [&] (std::shared_ptr<nano::node> const & node_a) { return !node_a->balance (key2.pub).is_zero (); }));
@@ -282,7 +282,7 @@ TEST (node, auto_bootstrap)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (0)->insert_adhoc (key2.prv);
-	auto send1 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node0->config.receive_minimum.number ()).value ());
+	auto send1 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node0->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send1);
 	ASSERT_TIMELY_EQ (10s, node0->balance (key2.pub), node0->config.receive_minimum.number ());
 	auto node1 (std::make_shared<nano::node> (system.get_available_port (), nano::unique_path (), system.work, node_flags));
@@ -309,7 +309,7 @@ TEST (node, auto_bootstrap_reverse)
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (0)->insert_adhoc (key2.prv);
 	auto node1 (std::make_shared<nano::node> (system.get_available_port (), nano::unique_path (), system.work, node_flags));
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node0->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node0->config.receive_minimum.number () }));
 	node1->start ();
 	system.nodes.push_back (node1);
 	ASSERT_NE (nullptr, nano::test::establish_tcp (system, *node0, node1->network.endpoint ()));
@@ -322,7 +322,7 @@ TEST (node, search_receivable)
 	auto node (system.nodes[0]);
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	system.wallet (0)->insert_adhoc (key2.prv);
 	ASSERT_TRUE (system.wallet (0)->search_receivable ());
 	ASSERT_TIMELY (10s, !node->balance (key2.pub).is_zero ());
@@ -334,8 +334,8 @@ TEST (node, search_receivable_same)
 	auto node (system.nodes[0]);
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()));
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	system.wallet (0)->insert_adhoc (key2.prv);
 	ASSERT_TRUE (system.wallet (0)->search_receivable ());
 	ASSERT_TIMELY_EQ (10s, node->balance (key2.pub), 2 * node->config.receive_minimum.number ());
@@ -349,10 +349,10 @@ TEST (node, search_receivable_multiple)
 	nano::keypair key3;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (0)->insert_adhoc (key3.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key3.pub, node->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key3.pub, .amount = node->config.receive_minimum.number () }));
 	ASSERT_TIMELY (10s, !node->balance (key3.pub).is_zero ());
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()));
-	ASSERT_TRUE (system.wallet (0)->send_action (key3.pub, key2.pub, node->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = key3.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	system.wallet (0)->insert_adhoc (key2.prv);
 	ASSERT_TRUE (system.wallet (0)->search_receivable ());
 	ASSERT_TIMELY_EQ (10s, node->balance (key2.pub), 2 * node->config.receive_minimum.number ());
@@ -368,11 +368,11 @@ TEST (node, search_receivable_confirmed)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
-	auto send1 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()).value ());
+	auto send1 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send1);
 	ASSERT_TIMELY (5s, nano::test::confirmed (*node, { send1 }));
 
-	auto send2 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()).value ());
+	auto send2 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send2);
 	ASSERT_TIMELY (5s, nano::test::confirmed (*node, { send2 }));
 
@@ -401,9 +401,9 @@ TEST (node, search_receivable_pruned)
 	auto node2 = system.add_node (config, node_flags);
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	auto send1 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node2->config.receive_minimum.number ()).value ());
+	auto send1 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node2->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send1);
-	auto send2 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node2->config.receive_minimum.number ()).value ());
+	auto send2 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node2->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send2);
 
 	// Confirmation
@@ -434,7 +434,7 @@ TEST (node, unlock_search)
 	nano::uint128_t balance (node->balance (nano::dev::genesis_key.pub));
 	ASSERT_TRUE (system.wallet (0)->rekey (""));
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	ASSERT_TIMELY (10s, node->balance (nano::dev::genesis_key.pub) != balance);
 	ASSERT_TIMELY (10s, node->active.empty ());
 	system.wallet (0)->insert_adhoc (key2.prv);
@@ -487,7 +487,7 @@ TEST (node, coherent_observer)
 	});
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	nano::keypair key;
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, 1);
+	system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1 });
 }
 
 /**
@@ -1057,10 +1057,10 @@ TEST (node, fork_no_vote_quorum)
 	auto & node3 (*system.nodes[2]);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	auto key4 = system.wallet (0)->deterministic_insert ().value ();
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key4, nano::dev::constants.genesis_amount / 4);
+	system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key4, .amount = nano::dev::constants.genesis_amount / 4 });
 	auto key1 = system.wallet (1)->deterministic_insert ().value ();
 	ASSERT_TRUE (system.wallet (1)->set_representative (key1));
-	auto block = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1, node1.config.receive_minimum.number ()).value ();
+	auto block = system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key1, .amount = node1.config.receive_minimum.number () }).value ();
 	ASSERT_NE (nullptr, block);
 	ASSERT_TIMELY (30s, node3.balance (key1) == node1.config.receive_minimum.number () && node2.balance (key1) == node1.config.receive_minimum.number () && node1.balance (key1) == node1.config.receive_minimum.number ());
 	ASSERT_EQ (node1.config.receive_minimum.number (), node1.weight (key1));
@@ -1130,10 +1130,10 @@ TEST (node, DISABLED_fork_pre_confirm)
 	nano::keypair key2;
 	system.wallet (2)->insert_adhoc (key2.prv);
 	ASSERT_TRUE (system.wallet (2)->set_representative (key2.pub));
-	auto block0 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, nano::dev::constants.genesis_amount / 3).value ());
+	auto block0 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = nano::dev::constants.genesis_amount / 3 }).value ());
 	ASSERT_NE (nullptr, block0);
 	ASSERT_TIMELY (30s, node0.balance (key1.pub) != 0);
-	auto block1 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, nano::dev::constants.genesis_amount / 3).value ());
+	auto block1 (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = nano::dev::constants.genesis_amount / 3 }).value ());
 	ASSERT_NE (nullptr, block1);
 	ASSERT_TIMELY (30s, node0.balance (key2.pub) != 0);
 	nano::keypair key3;
@@ -1597,7 +1597,7 @@ TEST (node, unconfirmed_send)
 
 	// firstly, send two units from node1 to node2 and expect that both nodes see the block as confirmed
 	// (node1 will start an election for it, vote on it and node2 gets synced up)
-	auto send1 = wallet1->send_action (nano::dev::genesis_key.pub, key2.pub, 2 * nano::nano_ratio).value ();
+	auto send1 = wallet1->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = 2 * nano::nano_ratio }).value ();
 	ASSERT_TIMELY (5s, node1.block_confirmed (send1->hash ()));
 	ASSERT_TIMELY (5s, node2.block_confirmed (send1->hash ()));
 
@@ -1619,7 +1619,7 @@ TEST (node, unconfirmed_send)
 				 .build ();
 	ASSERT_EQ (nano::block_status::progress, node2.process (send2));
 
-	auto send3 = wallet2->send_action (key2.pub, nano::dev::genesis_key.pub, nano::nano_ratio).value ();
+	auto send3 = wallet2->send_action ({ .source = key2.pub, .destination = nano::dev::genesis_key.pub, .amount = nano::nano_ratio }).value ();
 	ASSERT_TIMELY (5s, node2.block_confirmed (send2->hash ()));
 	ASSERT_TIMELY (5s, node1.block_confirmed (send2->hash ()));
 	ASSERT_TIMELY (5s, node2.block_confirmed (send3->hash ()));
@@ -1645,7 +1645,7 @@ TEST (node, no_voting)
 	nano::keypair key1;
 	wallet1->insert_adhoc (key1.prv);
 	// Broadcast a confirm so others should know this is a rep node
-	wallet1->send_action (nano::dev::genesis_key.pub, key1.pub, nano::nano_ratio);
+	wallet1->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = nano::nano_ratio });
 	ASSERT_TIMELY (10s, node0.active.empty ());
 	ASSERT_EQ (0, node0.stats.count (nano::stat::type::message, nano::stat::detail::confirm_ack, nano::stat::dir::in));
 }
@@ -1660,7 +1660,7 @@ TEST (node, send_callback)
 	node0.config.http_callbacks->address = "localhost";
 	node0.config.http_callbacks->port = 8010;
 	node0.config.http_callbacks->target = "/";
-	ASSERT_TRUE (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, node0.config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node0.config.receive_minimum.number () }));
 	ASSERT_TIMELY (10s, node0.balance (key2.pub).is_zero ());
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - node0.config.receive_minimum.number (), node0.balance (nano::dev::genesis_key.pub));
 }
@@ -1682,7 +1682,7 @@ TEST (node, balance_observer)
 		}
 	});
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, 1);
+	system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1 });
 	system.deadline_set (10s);
 	auto done (false);
 	while (!done)

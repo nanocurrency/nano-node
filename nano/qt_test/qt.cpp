@@ -448,9 +448,9 @@ TEST (qt_wallet, create_open_receive)
 	nano::keypair key;
 	nano::test::system system (1);
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv));
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, 100);
+	system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 100 });
 	nano::block_hash latest1 (system.nodes[0]->latest (nano::dev::genesis_key.pub));
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, 100);
+	system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 100 });
 	nano::block_hash latest2 (system.nodes[0]->latest (nano::dev::genesis_key.pub));
 	ASSERT_NE (latest1, latest2);
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (key.prv));

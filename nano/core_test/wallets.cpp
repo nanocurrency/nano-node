@@ -445,9 +445,9 @@ TEST (wallets, signer_multiple)
 	system.wallet (0)->insert_adhoc (rep2.prv);
 
 	auto const amount = 100 * nano::Knano_ratio;
-	system.wallet (0)->send_sync (nano::dev::genesis_key.pub, rep2.pub, amount);
+	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = rep2.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (rep2.pub) == amount);
-	system.wallet (0)->change_sync (rep2.pub, rep2.pub);
+	system.wallet (0)->change_sync ({ .account = rep2.pub, .representative = rep2.pub });
 	node.wallets.refresh_reps ();
 	ASSERT_EQ (2, node.wallets.reps ().voting);
 
@@ -481,9 +481,9 @@ TEST (wallets, signer_below_weight)
 
 	// Give below_minimum account less than vote_minimum
 	auto const amount = nano::Knano_ratio - 1;
-	system.wallet (0)->send_sync (nano::dev::genesis_key.pub, below_minimum.pub, amount);
+	system.wallet (0)->send_sync ({ .source = nano::dev::genesis_key.pub, .destination = below_minimum.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (below_minimum.pub) == amount);
-	system.wallet (0)->change_sync (below_minimum.pub, below_minimum.pub);
+	system.wallet (0)->change_sync ({ .account = below_minimum.pub, .representative = below_minimum.pub });
 
 	ASSERT_EQ (0, node.weight (zero_weight.pub));
 	ASSERT_TRUE (node.weight (below_minimum.pub) > 0);
@@ -1386,7 +1386,7 @@ TEST (wallets, cancel_actions_on_stop)
 
 	// A send to itself leaves a receivable for the queued receive
 	auto amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action (source.pub, source.pub, amount, 0, false).value ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, /* generate work */ false).value ();
 	ASSERT_NE (nullptr, send);
 	nano::test::shared_counter cancelled;
 	auto callback = [cancelled] (auto const & made) {
@@ -1395,14 +1395,14 @@ TEST (wallets, cancel_actions_on_stop)
 	};
 
 	// Keep the action worker unstarted so all three requests are still queued when stop runs
-	wallet->send_async (source.pub, source.pub, 1, callback);
-	wallet->change_async (source.pub, source.pub, callback);
-	wallet->receive_async (send->hash (), source.pub, amount, source.pub, callback);
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
+	wallet->change_async ({ .account = source.pub, .representative = source.pub }, callback);
+	wallet->receive_async ({ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub }, callback);
 	wallets.stop ();
 	EXPECT_EQ (3, cancelled.value ());
 
 	// A send queued after the stop completes at once with a cancellation
-	wallet->send_async (source.pub, source.pub, 1, callback);
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
 	wallets.stop ();
 	EXPECT_EQ (4, cancelled.value ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));
@@ -1424,7 +1424,7 @@ TEST (wallets, cancel_actions_for_deleted_wallet)
 
 	// The send is queued while the worker is stopped, then the wallet is deleted
 	nano::test::shared_counter cancelled;
-	wallet->send_async (source.pub, source.pub, 1, [cancelled] (auto const & sent) {
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, [cancelled] (auto const & sent) {
 		EXPECT_EQ (nano::error_wallet::action_cancelled, sent.error ());
 		cancelled.inc ();
 	});
@@ -1462,9 +1462,9 @@ TEST (wallets, cancel_actions_queued_after_delete)
 		EXPECT_EQ (nano::error_wallet::action_cancelled, made.error ());
 		cancelled.inc ();
 	};
-	wallet->send_async (source.pub, source.pub, 1, callback);
-	wallet->change_async (source.pub, source.pub, callback);
-	wallet->receive_async (nano::dev::genesis->hash (), source.pub, 1, source.pub, callback);
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
+	wallet->change_async ({ .account = source.pub, .representative = source.pub }, callback);
+	wallet->receive_async ({ .account = source.pub, .send_hash = nano::dev::genesis->hash (), .amount = 1, .representative = source.pub }, callback);
 	EXPECT_EQ (3, cancelled.value ());
 	EXPECT_EQ (nano::dev::genesis->hash (), node.latest (source.pub));
 }
@@ -1700,20 +1700,20 @@ TEST (wallets, destroyed_wallet_block_actions)
 
 	// A send to itself leaves the wallet a receivable, so each of the three actions could succeed
 	auto const amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action (source.pub, source.pub, amount, /* work */ 0, /* generate work */ false).value ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, /* generate work */ false).value ();
 	ASSERT_NE (nullptr, send);
 
 	// The wallet is destroyed while the test keeps its pointer
 	ASSERT_TRUE (wallets.destroy (id));
 
 	// None of the actions makes a block
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->send_action (source.pub, source.pub, 1, /* work */ 0, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_action (source.pub, source.pub, /* work */ 0, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->receive_action (send->hash (), source.pub, amount, source.pub, /* work */ 0, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = 1 }, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_action ({ .account = source.pub, .representative = source.pub }, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->receive_action ({ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub }, /* generate work */ false).error ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));
 
 	// The destroyed wallet is the reason also for a receive it would have refused for its amount
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->receive_action (send->hash (), source.pub, amount - 1, source.pub, /* work */ 0, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->receive_action ({ .account = source.pub, .send_hash = send->hash (), .amount = amount - 1, .representative = source.pub }, /* generate work */ false).error ());
 }
 
 /*
@@ -1747,10 +1747,10 @@ TEST (wallets, destroyed_wallet_running_send)
 		// Queue the send and wait until the worker holds it
 		nano::test::shared_result<nano::wallet::wallet_result<nano::wallet::wallet::send_result>> sent;
 		wallet->send_async (
-		source.pub, source.pub, 1, [sent] (auto const & result) {
+		{ .source = source.pub, .destination = source.pub, .amount = 1 }, [sent] (auto const & result) {
 			sent.set (result);
 		},
-		/* work */ 0, /* generate work */ false, send_id);
+		/* generate work */ false, send_id);
 		wallets.start ();
 		ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
 
@@ -1869,9 +1869,9 @@ TEST (wallets, destroy_waits_for_reads)
 		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.entries (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
-		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.send_action (unknown.pub, unknown.pub, 1, /* work */ 0, /* generate work */ false); },
-		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.change_action (unknown.pub, unknown.pub, /* work */ 0, /* generate work */ false); },
-		[send, key, amount] (nano::wallet::wallet & wallet) { std::ignore = wallet.receive_action (send->hash (), key.pub, amount, key.pub, /* work */ 0, /* generate work */ false); },
+		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.send_action ({ .source = unknown.pub, .destination = unknown.pub, .amount = 1 }, /* generate work */ false); },
+		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.change_action ({ .account = unknown.pub, .representative = unknown.pub }, /* generate work */ false); },
+		[send, key, amount] (nano::wallet::wallet & wallet) { std::ignore = wallet.receive_action ({ .account = key.pub, .send_hash = send->hash (), .amount = amount, .representative = key.pub }, /* generate work */ false); },
 	};
 
 	for (auto const & read : reads)
@@ -2043,10 +2043,10 @@ TEST (wallets, receive_cemented_send)
 
 	// Two sends to itself, the first one received by hand, so that only the second is still receivable once both are cemented
 	auto const amount = node.config.receive_minimum.number ();
-	auto received = wallet->send_action (source.pub, source.pub, amount, /* work */ 0, /* generate work */ false).value ();
+	auto received = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, /* generate work */ false).value ();
 	ASSERT_NE (nullptr, received);
-	ASSERT_TRUE (wallet->receive_action (received->hash (), source.pub, amount, source.pub, /* work */ 0, /* generate work */ false));
-	auto receivable = wallet->send_action (source.pub, source.pub, amount, /* work */ 0, /* generate work */ false).value ();
+	ASSERT_TRUE (wallet->receive_action ({ .account = source.pub, .send_hash = received->hash (), .amount = amount, .representative = source.pub }, /* generate work */ false));
+	auto receivable = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, /* generate work */ false).value ();
 	ASSERT_NE (nullptr, receivable);
 	nano::test::confirm (node.ledger, receivable);
 	ASSERT_EQ (0, wallets.actions.size ());
@@ -2241,18 +2241,18 @@ TEST (wallets, cancel_sync_actions_after_stop)
 
 	// A send to itself leaves a receivable for the receive
 	auto amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action (source.pub, source.pub, amount, 0, false).value ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, /* generate work */ false).value ();
 	ASSERT_NE (nullptr, send);
 	wallets.stop ();
 
 	// Each call returns the cancellation
-	auto const sent = wallet->send_sync (source.pub, source.pub, 1);
+	auto const sent = wallet->send_sync ({ .source = source.pub, .destination = source.pub, .amount = 1 });
 	ASSERT_FALSE (sent);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, sent.error ());
-	auto const changed = wallet->change_sync (source.pub, source.pub);
+	auto const changed = wallet->change_sync ({ .account = source.pub, .representative = source.pub });
 	ASSERT_FALSE (changed);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, changed.error ());
-	auto const received = wallet->receive_sync (send, source.pub, amount);
+	auto const received = wallet->receive_sync ({ .account = send->destination (), .send_hash = send->hash (), .amount = amount, .representative = source.pub });
 	ASSERT_FALSE (received);
 	EXPECT_EQ (nano::error_wallet::action_cancelled, received.error ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));

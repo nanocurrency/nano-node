@@ -1446,7 +1446,7 @@ void nano_qt::wallet::start ()
 							this_l->node.workers.post ([this_w, wallet_l = this_l->wallet_m, source = this_l->account, account_l, actual] () {
 								if (auto this_l = this_w.lock ())
 								{
-									wallet_l->send_async (source, account_l, actual, [this_w] (auto const & sent) {
+									wallet_l->send_async ({ .source = source, .destination = account_l, .amount = actual }, [this_w] (auto const & sent) {
 										if (auto this_l = this_w.lock ())
 										{
 											auto succeeded = sent.has_value ();
@@ -1912,7 +1912,7 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 				// Fails only for a destroyed wallet, which the change below makes no block for either
 				std::ignore = this->wallet.wallet_m->set_representative (representative_l);
 				// An account without blocks has no representative to change, so the outcome is not shown
-				this->wallet.wallet_m->change_sync (this->wallet.account, representative_l);
+				this->wallet.wallet_m->change_sync ({ .account = this->wallet.account, .representative = representative_l });
 				change_rep->setEnabled (true);
 				show_button_success (*change_rep);
 				change_rep->setText ("Representative was changed");

@@ -1193,7 +1193,7 @@ void wallet::write_backup (std::filesystem::path const & path)
 	}
 }
 
-auto wallet::receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work, bool generate_work) -> result<std::shared_ptr<nano::block>>
+auto wallet::receive_action (receive_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
@@ -1206,10 +1206,10 @@ auto wallet::receive_action (nano::block_hash const & send_hash, nano::account c
 			return nano::error_wallet::wallet_not_found;
 		}
 
-		if (amount.number () < wallets.config.receive_minimum.number ())
+		if (params.amount < wallets.config.receive_minimum.number ())
 		{
 			// Someone sent us something below the threshold of receiving
-			logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", send_hash);
+			logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", params.send_hash);
 			return nano::error_wallet::amount_below_minimum;
 		}
 
@@ -1217,57 +1217,58 @@ auto wallet::receive_action (nano::block_hash const & send_hash, nano::account c
 		auto transaction (wallets.tx_begin_read ());
 
 		// The key the block is signed with, which a locked wallet does not give out
-		auto prv_result = store.fetch (transaction, account);
+		auto prv_result = store.fetch (transaction, params.account);
 		if (!prv_result)
 		{
 			logger.warn (nano::log::type::wallet, "Unable to receive block: {} to account: {} ({})",
-			send_hash,
-			account,
+			params.send_hash,
+			params.account,
 			make_error_code (prv_result.error ()).message ());
 			return prv_result.error ();
 		}
 
-		if (!wallets.ledger.any.block_exists_or_pruned (ledger_txn, send_hash))
+		if (!wallets.ledger.any.block_exists_or_pruned (ledger_txn, params.send_hash))
 		{
 			// Ledger doesn't have this block anymore
-			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block no longer exists or pruned", send_hash);
+			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block no longer exists or pruned", params.send_hash);
 			return nano::error_wallet::block_not_found;
 		}
 
-		auto pending_info = wallets.ledger.any.pending_get (ledger_txn, nano::pending_key (account, send_hash));
+		auto pending_info = wallets.ledger.any.pending_get (ledger_txn, nano::pending_key (params.account, params.send_hash));
 		if (!pending_info)
 		{
 			// Ledger doesn't have this marked as available to receive anymore
-			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block already received", send_hash);
+			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block already received", params.send_hash);
 			return nano::error_wallet::block_not_receivable;
 		}
 
 		logger.info (nano::log::type::wallet, "Receiving block: {} from account: {}, amount: {} raw",
-		send_hash,
-		account,
+		params.send_hash,
+		params.account,
 		nano::log::as_raw_nano (pending_info->amount));
 
+		auto work = params.work;
 		if (work == 0)
 		{
-			auto const cached = store.work_get (transaction, account);
+			auto const cached = store.work_get (transaction, params.account);
 			work = cached ? cached.value () : 0;
 		}
-		auto info = wallets.ledger.any.account_get (ledger_txn, account);
+		auto info = wallets.ledger.any.account_get (ledger_txn, params.account);
 		if (info)
 		{
 			// The receive goes on the account's frontier and keeps its representative
-			block = std::make_shared<nano::state_block> (account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), send_hash, prv_result.value (), account, work);
+			block = std::make_shared<nano::state_block> (params.account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), params.send_hash, prv_result.value (), params.account, work);
 			details.epoch = std::max (info->epoch (), pending_info->epoch);
 		}
 		else
 		{
 			// The receive opens the account, with the representative given for new accounts
-			block = std::make_shared<nano::state_block> (account, 0, representative, pending_info->amount, reinterpret_cast<nano::link const &> (send_hash), prv_result.value (), account, work);
+			block = std::make_shared<nano::state_block> (params.account, 0, params.representative, pending_info->amount, reinterpret_cast<nano::link const &> (params.send_hash), prv_result.value (), params.account, work);
 			details.epoch = pending_info->epoch;
 		}
 	}
 
-	auto const completed = action_complete (block, account, generate_work, details);
+	auto const completed = action_complete (block, params.account, generate_work, details);
 	if (!completed)
 	{
 		return completed.error ();
@@ -1275,7 +1276,7 @@ auto wallet::receive_action (nano::block_hash const & send_hash, nano::account c
 	return block;
 }
 
-auto wallet::change_action (nano::account const & source, nano::account const & representative, uint64_t work, bool generate_work) -> result<std::shared_ptr<nano::block>>
+auto wallet::change_action (change_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
@@ -1291,36 +1292,37 @@ auto wallet::change_action (nano::account const & source, nano::account const & 
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
 
 		// The key the block is signed with, which a locked wallet does not give out
-		auto prv_result = store.fetch (transaction, source);
+		auto prv_result = store.fetch (transaction, params.account);
 		if (!prv_result)
 		{
-			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed ({})", source, make_error_code (prv_result.error ()).message ());
+			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed ({})", params.account, make_error_code (prv_result.error ()).message ());
 			return prv_result.error ();
 		}
 
 		// The block goes on the account's frontier, which an account without blocks does not have
-		auto info = wallets.ledger.any.account_get (ledger_txn, source);
+		auto info = wallets.ledger.any.account_get (ledger_txn, params.account);
 		if (!info)
 		{
-			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, account has no blocks", source);
+			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, account has no blocks", params.account);
 			return nano::error_wallet::account_not_opened;
 		}
 
 		logger.info (nano::log::type::wallet, "Changing representative for account: {} to: {}",
-		source,
-		representative);
+		params.account,
+		params.representative);
 
+		auto work = params.work;
 		if (work == 0)
 		{
-			auto const cached = store.work_get (transaction, source);
+			auto const cached = store.work_get (transaction, params.account);
 			work = cached ? cached.value () : 0;
 		}
 		// The change keeps the balance and only replaces the representative
-		block = std::make_shared<nano::state_block> (source, info->head, representative, info->balance, 0, prv_result.value (), source, work);
+		block = std::make_shared<nano::state_block> (params.account, info->head, params.representative, info->balance, 0, prv_result.value (), params.account, work);
 		details.epoch = info->epoch ();
 	}
 
-	auto const completed = action_complete (block, source, generate_work, details);
+	auto const completed = action_complete (block, params.account, generate_work, details);
 	if (!completed)
 	{
 		return completed.error ();
@@ -1328,9 +1330,9 @@ auto wallet::change_action (nano::account const & source, nano::account const & 
 	return block;
 }
 
-auto wallet::send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work) -> result<std::shared_ptr<nano::block>>
+auto wallet::send_action (send_params params, bool generate_work) -> result<std::shared_ptr<nano::block>>
 {
-	auto const sent = send_action_impl (source, destination, amount, work, generate_work, /* id */ std::nullopt);
+	auto const sent = send_action_impl (params, generate_work, /* id */ std::nullopt);
 	if (!sent)
 	{
 		return sent.error ();
@@ -1338,7 +1340,7 @@ auto wallet::send_action (nano::account const & source, nano::account const & de
 	return sent.value ().block;
 }
 
-auto wallet::send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id) -> result<send_result>
+auto wallet::send_action_impl (send_params params, bool generate_work, std::optional<std::string> const & id) -> result<send_result>
 {
 	// What there is to complete: a new block, or nothing when the send was made earlier under the same id
 	struct prepared_send
@@ -1348,26 +1350,27 @@ auto wallet::send_action_impl (nano::account const & source, nano::account const
 		nano::block_details details;
 	};
 
-	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &source, &amount, &work, &destination, &id] (auto const & transaction) -> result<prepared_send> {
+	auto work = params.work;
+	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &params, &work, &id] (auto const & transaction) -> result<prepared_send> {
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
 		nano::block_details details;
 		details.is_send = true;
 
 		// The key the block is signed with, which a locked wallet does not give out
-		auto prv_result = store.fetch (transaction, source);
+		auto prv_result = store.fetch (transaction, params.source);
 		if (!prv_result)
 		{
-			logger.warn (nano::log::type::wallet, "Unable to send from account: {} ({})", source, make_error_code (prv_result.error ()).message ());
+			logger.warn (nano::log::type::wallet, "Unable to send from account: {} ({})", params.source, make_error_code (prv_result.error ()).message ());
 			return prv_result.error ();
 		}
 
 		// The block goes on the account's frontier, which an account without blocks does not have
-		auto balance (wallets.ledger.any.account_balance (ledger_txn, source));
+		auto balance (wallets.ledger.any.account_balance (ledger_txn, params.source));
 		if (!balance)
 		{
 			logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: unknown",
-			source,
-			nano::log::as_raw_nano (amount));
+			params.source,
+			nano::log::as_raw_nano (params.amount));
 			return nano::error_wallet::account_not_opened;
 		}
 
@@ -1402,28 +1405,28 @@ auto wallet::send_action_impl (nano::account const & source, nano::account const
 		}
 
 		// Checked after the id, a send made earlier stands whatever the account holds now
-		if (balance.value ().number () < amount)
+		if (balance.value ().number () < params.amount)
 		{
 			logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: {} raw",
-			source,
-			nano::log::as_raw_nano (amount),
+			params.source,
+			nano::log::as_raw_nano (params.amount),
 			nano::log::as_raw_nano (balance.value ()));
 			return nano::error_wallet::insufficient_balance;
 		}
 
 		logger.info (nano::log::type::wallet, "Sending from account: {} to: {}, amount: {} raw",
-		source,
-		destination,
-		nano::log::as_raw_nano (amount));
+		params.source,
+		params.destination,
+		nano::log::as_raw_nano (params.amount));
 
-		auto info = wallets.ledger.any.account_get (ledger_txn, source);
-		release_assert (info, "could not find account info for account in wallet send_action", source.to_account ());
+		auto info = wallets.ledger.any.account_get (ledger_txn, params.source);
+		release_assert (info, "could not find account info for account in wallet send_action", params.source.to_account ());
 		if (work == 0)
 		{
-			auto const cached = store.work_get (transaction, source);
+			auto const cached = store.work_get (transaction, params.source);
 			work = cached ? cached.value () : 0;
 		}
-		std::shared_ptr<nano::block> block = std::make_shared<nano::state_block> (source, info->head, info->representative, balance.value ().number () - amount, destination, prv_result.value (), source, work);
+		std::shared_ptr<nano::block> block = std::make_shared<nano::state_block> (params.source, info->head, info->representative, balance.value ().number () - params.amount, params.destination, prv_result.value (), params.source, work);
 		details.epoch = info->epoch ();
 		if (id)
 		{
@@ -1482,7 +1485,7 @@ auto wallet::send_action_impl (nano::account const & source, nano::account const
 		return send_result{ earlier, block };
 	}
 
-	auto const completed = action_complete (block, source, generate_work, details);
+	auto const completed = action_complete (block, params.source, generate_work, details);
 	if (!completed)
 	{
 		return completed.error ();
@@ -1531,51 +1534,51 @@ auto wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::
 	return {};
 }
 
-auto wallet::change_sync (nano::account const & source, nano::account const & representative) -> result<std::shared_ptr<nano::block>>
+auto wallet::change_sync (change_params params) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
-	change_async (source, representative, [&promise] (auto const & changed) {
+	change_async (params, [&promise] (auto const & changed) {
 		promise.set_value (changed);
 	});
 	return future.get ();
 }
 
-void wallet::change_async (nano::account const & source, nano::account const & representative, block_callback const & action, uint64_t work, bool generate_work)
+void wallet::change_async (change_params params, block_callback const & callback, bool generate_work)
 {
-	auto run = [source, representative, action, work, generate_work] (wallet & wallet) {
-		action (wallet.change_action (source, representative, work, generate_work));
+	auto run = [params, callback, generate_work] (wallet & wallet) {
+		callback (wallet.change_action (params, generate_work));
 	};
-	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [action] {
-		action (nano::error_wallet::action_cancelled);
+	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [callback] {
+		callback (nano::error_wallet::action_cancelled);
 	});
 }
 
-auto wallet::receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount) -> result<std::shared_ptr<nano::block>>
+auto wallet::receive_sync (receive_params params) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
-	receive_async (block->hash (), representative, amount, block->destination (), [&promise] (auto const & received) {
+	receive_async (params, [&promise] (auto const & received) {
 		promise.set_value (received);
 	});
 	return future.get ();
 }
 
-void wallet::receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, block_callback const & action, uint64_t work, bool generate_work)
+void wallet::receive_async (receive_params params, block_callback const & callback, bool generate_work)
 {
-	auto run = [hash, representative, amount, account, action, work, generate_work] (wallet & wallet) {
-		action (wallet.receive_action (hash, representative, amount, account, work, generate_work));
+	auto run = [params, callback, generate_work] (wallet & wallet) {
+		callback (wallet.receive_action (params, generate_work));
 	};
-	wallets.queue_wallet_action (amount, shared_from_this (), std::move (run), [action] {
-		action (nano::error_wallet::action_cancelled);
+	wallets.queue_wallet_action (params.amount, shared_from_this (), std::move (run), [callback] {
+		callback (nano::error_wallet::action_cancelled);
 	});
 }
 
-auto wallet::send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount) -> result<std::shared_ptr<nano::block>>
+auto wallet::send_sync (send_params params) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
-	send_async (source, destination, amount, [&promise] (auto const & sent) {
+	send_async (params, [&promise] (auto const & sent) {
 		// A send without an id always comes with its block
 		if (sent)
 		{
@@ -1589,13 +1592,13 @@ auto wallet::send_sync (nano::account const & source, nano::account const & dest
 	return future.get ();
 }
 
-void wallet::send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, send_callback const & action, uint64_t work, bool generate_work, std::optional<std::string> id)
+void wallet::send_async (send_params params, send_callback const & callback, bool generate_work, std::optional<std::string> id)
 {
-	auto run = [source, destination, amount, action, work, generate_work, id] (wallet & wallet) {
-		action (wallet.send_action_impl (source, destination, amount, work, generate_work, id));
+	auto run = [params, callback, generate_work, id] (wallet & wallet) {
+		callback (wallet.send_action_impl (params, generate_work, id));
 	};
-	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [action] {
-		action (nano::error_wallet::action_cancelled);
+	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [callback] {
+		callback (nano::error_wallet::action_cancelled);
 	});
 }
 
@@ -1711,7 +1714,7 @@ auto wallet::search_receivable () -> result<void>
 				if (confirmed)
 				{
 					// Receive confirmed block
-					receive_async (hash, representative, amount, account, [] (auto const &) {});
+					receive_async ({ .account = account, .send_hash = hash, .amount = amount, .representative = representative }, [] (auto const &) {});
 				}
 				else if (!wallets.node.cementing_set.contains (hash))
 				{
@@ -2800,7 +2803,7 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 		if (pending)
 		{
 			auto amount (pending->amount.number ());
-			wallet->receive_async (send_hash, representative, amount, destination, [] (auto const &) {});
+			wallet->receive_async ({ .account = destination, .send_hash = send_hash, .amount = amount, .representative = representative }, [] (auto const &) {});
 		}
 		else
 		{
