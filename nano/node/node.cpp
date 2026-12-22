@@ -384,11 +384,6 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 		std::exit (1);
 	}
 
-	if (flags.enable_voting)
-	{
-		config.enable_voting = true;
-	}
-
 	// The wallets log their representatives once their first scan has found them
 	if (config.enable_voting)
 	{
