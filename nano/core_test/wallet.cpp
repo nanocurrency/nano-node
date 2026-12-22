@@ -2,6 +2,7 @@
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/work_version.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
@@ -13,6 +14,7 @@
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/store/db_val_templ.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/hooked_wallets_backend.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 #include <nano/wallet/lmdb/wallets_backend_lmdb.hpp>
@@ -21,6 +23,7 @@
 #include <gtest/gtest.h>
 
 #include <future>
+#include <stdexcept>
 #include <system_error>
 #include <tuple>
 
@@ -2996,4 +2999,68 @@ TEST (wallet_store, unreadable_json)
 	nano::wallet::wallet_store imported (kdf, transaction, backend, 1, "1", json);
 	ASSERT_EQ (entries.size (), imported.entries (transaction).size ());
 	ASSERT_TRUE (imported.valid_password (transaction));
+}
+
+/*
+ * An import opens the export as one more wallet, so a store that has no room for one refuses it with that reason and the wallet stays as it was
+ * Once there is room the same export is taken over
+ */
+TEST (wallet, import_table_limit)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// A store of its own with two wallets, which leave no room next to the backend's own table
+	nano::wallet::lmdb::wallets_backend_lmdb backend{ nano::unique_path () / "wallets.ldb", nano::lmdb_config{ .max_databases = 3 } };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const exported_id = nano::random_wallet_id ();
+	auto const exported = wallets.create (exported_id).value ();
+	auto const wallet = wallets.create (nano::random_wallet_id ()).value ();
+
+	// The export of one of them, which holds a key
+	nano::keypair const key;
+	ASSERT_TRUE (exported->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	std::string json;
+	exported->serialize_json (json);
+
+	// The other one cannot import it, which says nothing about the export
+	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, wallet->import (json, "").error ());
+	ASSERT_FALSE (wallet->exists (key.pub));
+
+	// It can once the exported wallet is gone
+	ASSERT_TRUE (wallets.destroy (exported_id));
+	ASSERT_TRUE (wallet->import (json, ""));
+	ASSERT_TRUE (wallet->exists (key.pub));
+}
+
+/*
+ * An import that fails for a reason without a value of its own is reported as wallet_import_failed, and the wallet stays as it was
+ */
+TEST (wallet, import_failed)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that can be made to fail, and the export of one that holds a key
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const exported = wallets.create (nano::random_wallet_id ()).value ();
+	auto const wallet = wallets.create (nano::random_wallet_id ()).value ();
+	nano::keypair const key;
+	ASSERT_TRUE (exported->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	std::string json;
+	exported->serialize_json (json);
+
+	// The backend does not open the export
+	backend.before_open = [] () {
+		throw std::runtime_error ("no code");
+	};
+	ASSERT_EQ (nano::error_wallet::wallet_import_failed, wallet->import (json, "").error ());
+	ASSERT_FALSE (wallet->exists (key.pub));
+
+	// It does once the backend works again
+	backend.before_open = nullptr;
+	ASSERT_TRUE (wallet->import (json, ""));
+	ASSERT_TRUE (wallet->exists (key.pub));
 }

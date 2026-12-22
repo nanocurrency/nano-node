@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <system_error>
 
 /*
@@ -76,4 +77,35 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Wallet is locked", make_error_code (nano::error_wallet::wallet_locked).message ());
 	ASSERT_EQ ("Wallet not found", make_error_code (nano::error_wallet::wallet_not_found).message ());
 	ASSERT_EQ ("Work generation cancellation or failure", make_error_code (nano::error_wallet::work_generation_failed).message ());
+}
+
+/*
+ * An error thrown with a wallet's reason gives that reason back, whether value () of a failed result threw it or a store that added what went wrong
+ * Any other error gives the fallback, also when it has a code of another category with the number of a wallet's reason
+ */
+TEST (wallet_result, to_error_wallet)
+{
+	auto const fallback = nano::error_wallet::generic;
+
+	// The error that value () of a failed result throws
+	nano::wallet::wallet_result<int> const failed{ nano::error_wallet::account_not_found };
+	try
+	{
+		failed.value ();
+		FAIL () << "value () of a failed result returned";
+	}
+	catch (std::exception const & error)
+	{
+		ASSERT_EQ (nano::error_wallet::account_not_found, nano::wallet::to_error_wallet (error, fallback));
+	}
+
+	// An error with a text of its own next to the reason
+	std::system_error const detailed{ make_error_code (nano::error_wallet::wallet_import_failed), "detail" };
+	ASSERT_EQ (nano::error_wallet::wallet_import_failed, nano::wallet::to_error_wallet (detailed, fallback));
+
+	// An error without a code, and one whose code is no wallet's reason
+	std::runtime_error const plain{ "no code" };
+	ASSERT_EQ (fallback, nano::wallet::to_error_wallet (plain, fallback));
+	std::system_error const foreign{ static_cast<int> (nano::error_wallet::account_not_found), std::generic_category () };
+	ASSERT_EQ (fallback, nano::wallet::to_error_wallet (foreign, fallback));
 }

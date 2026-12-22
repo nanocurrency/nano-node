@@ -404,7 +404,7 @@ public:
 	[[nodiscard]] result<void> search_receivable ();
 
 	// Import/export
-	// Takes over the entries of a wallet exported as JSON, which password has to unlock
+	// Takes over the entries of a wallet exported as JSON, which password has to unlock, and needs room in the store to open the export as one more wallet
 	[[nodiscard]] result<void> import (std::string const & json, std::string const & password);
 	// Sets json to the wallet's export, a destroyed wallet leaves it as it is
 	void serialize_json (std::string & json);

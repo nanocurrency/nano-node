@@ -1153,6 +1153,7 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 
 	nano::uint256_union id;
 	random_pool::generate_block (id.bytes.data (), id.bytes.size ());
+	auto reason = nano::error_wallet::wallet_import_failed;
 	try
 	{
 		// The export is opened as a wallet of its own for as long as its entries are taken over
@@ -1168,8 +1169,9 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 	catch (std::exception const & ex)
 	{
 		logger.error (nano::log::type::wallet, "Failed to import wallet: {}", ex.what ());
+		reason = to_error_wallet (ex, reason);
 	}
-	return nano::error_wallet::wallet_import_failed;
+	return reason;
 }
 
 void wallet::serialize_json (std::string & json)
@@ -2378,12 +2380,7 @@ auto wallets::create_impl (nano::wallet_id const & id, std::function<std::shared
 	catch (std::exception const & ex)
 	{
 		logger.error (nano::log::type::wallet, "Failed to create wallet {}: {}", id, ex.what ());
-		// A std::system_error from the wallet store holds the reason
-		auto const * error = dynamic_cast<std::system_error const *> (&ex);
-		if (error != nullptr && error->code ().category () == nano::error_wallet_category ())
-		{
-			reason = static_cast<nano::error_wallet> (error->code ().value ());
-		}
+		reason = to_error_wallet (ex, reason);
 	}
 	return reason;
 }
