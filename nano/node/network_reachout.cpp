@@ -29,6 +29,15 @@ void nano::network_reachout::start ()
 {
 	auto const & config = *node.config.network;
 
+	if (!node.flags.disable_add_initial_peers)
+	{
+		reachout_cached ();
+	}
+	else
+	{
+		node.logger.warn (nano::log::type::network, "Not reaching out to cached peers at start because `disable_add_initial_peers` flag is set");
+	}
+
 	if (!node.flags.disable_reachout && config.peer_reachout.count () > 0)
 	{
 		live_thread = std::thread ([this] () {
@@ -224,5 +233,17 @@ void nano::network_reachout::reachout_preconfigured ()
 				node_l->logger.paced (1h, peer).info (nano::log::type::network, "Connected to preconfigured peer '{}' ({})", peer, endpoint);
 			}
 		});
+	}
+}
+
+void nano::network_reachout::reachout_cached ()
+{
+	auto const cached_peers = node.peer_history.peers ();
+
+	node.logger.info (nano::log::type::network, "Reaching out to cached peers: {}", cached_peers.size ());
+
+	for (auto const & peer : cached_peers)
+	{
+		node.network.merge_peer (peer);
 	}
 }

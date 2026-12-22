@@ -16,6 +16,7 @@
 #include <nano/node/inactive_node.hpp>
 #include <nano/node/local_block_broadcaster.hpp>
 #include <nano/node/network.hpp>
+#include <nano/node/network_reachout.hpp>
 #include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
@@ -2438,7 +2439,7 @@ TEST (node, peer_history_restart)
 		system.nodes.push_back (node3);
 		// Check cached peers after restart
 		node3->network.start ();
-		node3->add_initial_peers ();
+		node3->network_reachout.reachout_cached ();
 
 		auto & store = node3->store;
 		{

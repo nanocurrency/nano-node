@@ -29,6 +29,8 @@ public:
 	void reachout (std::string const & address, uint16_t port, nano::transport::connect_callback callback = noop<nano::transport::connect_callback> ());
 	// Reaches out to every preconfigured peer
 	void reachout_preconfigured ();
+	// Reaches out to every peer in the peer history at once
+	void reachout_cached ();
 	// Makes the preconfigured loop reach out now instead of at its next interval
 	void trigger ();
 

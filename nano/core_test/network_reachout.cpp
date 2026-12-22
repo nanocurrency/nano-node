@@ -213,6 +213,75 @@ TEST (network_reachout, reconnect_cached)
 }
 
 /*
+ * A starting node contacts its cached peers even with the reachout loops off, unless the flag against that is set
+ */
+TEST (network_reachout, cached_at_start)
+{
+	nano::test::system system;
+
+	// Starts a node whose database holds one peer, at an endpoint nothing listens on
+	auto const start_node = [&system] (nano::node_flags const & flags) {
+		auto node = std::make_shared<nano::node> (nano::unique_path (), system.default_config (), system.work, flags);
+		system.register_node (node);
+		{
+			auto transaction = node->store.tx_begin_write ();
+			node->store.peer.put (transaction, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 9 }, /* timestamp */ 37);
+		}
+		node->start ();
+		return node;
+	};
+
+	// With the loops off, the attempt comes from the start itself
+	nano::node_flags flags;
+	flags.disable_reachout = true;
+	auto const node = start_node (flags);
+	ASSERT_EQ (1, node->stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+
+	// The flag leaves the cached peer alone
+	flags.disable_add_initial_peers = true;
+	auto const flagged = start_node (flags);
+	ASSERT_EQ (0, flagged->stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+}
+
+/*
+ * A starting node contacts its cached peers before the peer history can erase any of them, however short its cutoff
+ */
+TEST (network_reachout, cached_before_expiry)
+{
+	nano::test::system system;
+
+	// With no cutoff the stored peer expires in the first pass of the history, and the trigger makes that pass due as soon as the history starts
+	nano::node_config node_config = system.default_config ();
+	node_config.peer_history->erase_cutoff = 0s;
+	nano::node_flags flags;
+	flags.disable_reachout = true;
+	auto const node = std::make_shared<nano::node> (nano::unique_path (), node_config, system.work, flags);
+	system.register_node (node);
+	nano::endpoint const cached{ boost::asio::ip::address_v6::loopback (), 9 };
+	{
+		auto transaction = node->store.tx_begin_write ();
+		node->store.peer.put (transaction, cached, /* timestamp */ 37);
+	}
+	node->peer_history.trigger ();
+
+	std::future<void> starting;
+	{
+		// The start has to wait for the write queue on its way to the reachout
+		auto const guard = node->store.write_queue.wait (nano::store::writer::testing);
+		starting = std::async (std::launch::async, [&node] () { node->start (); });
+		ASSERT_TIMELY (5s, node->store.write_queue.contains (nano::store::writer::online_weight));
+
+		// However long that takes, the peer stays stored
+		ASSERT_ALWAYS (250ms, node->peer_history.exists (cached));
+	}
+	starting.get ();
+
+	// The peer was contacted before it expired
+	ASSERT_EQ (1, node->stats.count (nano::stat::type::network, nano::stat::detail::merge_peer));
+	ASSERT_TIMELY (5s, !node->peer_history.exists (cached));
+}
+
+/*
  * The cached loop waits the configured interval before each attempt, between the peers of one round as well as between rounds
  */
 TEST (network_reachout, cached_interval)
