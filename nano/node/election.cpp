@@ -559,18 +559,10 @@ bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 	// An overdue election ends before it tallies again
 	expire_if_overdue_locked (std::chrono::steady_clock::now ());
 
-	// A sealed election no longer admits blocks
-	if (sealed_locked ())
+	// Only the full ballot of a live election weighs a new block, so the cached votes behind it are looked up only then, without holding the election mutex
+	nano::uint128_t cached_tally{ 0 };
+	if (!sealed_locked () && ballot.full () && !ballot.contains_block (block->hash ()))
 	{
-		return false;
-	}
-
-	auto result = ballot.insert (block);
-
-	// Only a full ballot consults the cached tally, so try the plain insert first and pay the vote cache scan and weight lookups only on rejection
-	if (result.outcome == nano::election_ballot::insert_outcome::rejected)
-	{
-		// The ballot is full: look up the vote cache weight backing the new fork without holding the election mutex, then retry
 		lock.unlock ();
 
 		std::vector<nano::account> reps;
@@ -580,21 +572,21 @@ bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 		}
 
 		// One batched read, so a weight moving between two of these reps while they are summed is counted once
-		nano::uint128_t cached_tally{ 0 };
 		for (auto const & [rep, weight] : node.ledger.weights (reps))
 		{
 			cached_tally += weight;
 		}
 
 		lock.lock ();
-
-		if (sealed_locked ())
-		{
-			return false;
-		}
-
-		result = ballot.insert (block, cached_tally);
 	}
+
+	// A sealed election no longer admits blocks
+	if (sealed_locked ())
+	{
+		return false;
+	}
+
+	auto const result = ballot.insert (block, cached_tally);
 
 	switch (result.outcome)
 	{

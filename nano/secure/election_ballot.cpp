@@ -446,6 +446,11 @@ size_t nano::election_ballot::block_count () const
 	return blocks_m.size ();
 }
 
+bool nano::election_ballot::full () const
+{
+	return blocks_m.size () >= max_blocks;
+}
+
 nano::election_ballot::hash_list nano::election_ballot::block_hashes () const
 {
 	hash_list result;

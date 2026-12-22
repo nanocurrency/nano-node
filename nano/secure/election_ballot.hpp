@@ -220,6 +220,9 @@ public: // Queries
 	// Number of held blocks
 	size_t block_count () const;
 
+	// Whether the block limit is reached, so that a new block has to outweigh a held one to get in
+	bool full () const;
+
 	// Hashes of the held blocks, winner included
 	hash_list block_hashes () const;
 
