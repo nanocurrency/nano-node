@@ -120,7 +120,7 @@ bool vote_relay_req::deserialize (nano::stream_reader & stream)
 			reps.push_back (rep);
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -256,7 +256,7 @@ bool vote_relay_ack::deserialize (nano::stream_reader & stream, nano::vote_uniqu
 			}
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

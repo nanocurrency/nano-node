@@ -95,7 +95,7 @@ bool confirm_req::deserialize (nano::stream_reader & stream)
 		// No vote version precedes the first
 		result = roots_hashes.empty () || (roots_hashes.size () != count) || header.vote_version () < nano::vote_version::v1;
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		result = true;
 	}

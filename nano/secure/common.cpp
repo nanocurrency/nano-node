@@ -45,7 +45,7 @@ bool nano::unchecked_info::deserialize (nano::stream_reader & stream)
 			// The database holds this value in the byte order of the machine
 			stream.read (modified_m, std::endian::native);
 		}
-		catch (std::runtime_error const &)
+		catch (nano::deserialization_error const &)
 		{
 			error = true;
 		}
@@ -84,7 +84,7 @@ bool nano::confirmation_height_info::deserialize (nano::stream_reader & stream)
 		stream.read (height, std::endian::native);
 		stream.read (frontier);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -135,7 +135,7 @@ bool nano::unchecked_key::deserialize (nano::stream_reader & stream)
 		stream.read (previous.bytes);
 		stream.read (hash.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -176,7 +176,7 @@ bool nano::topo_key::deserialize (nano::stream_reader & stream)
 		stream.read (topo_height, std::endian::big);
 		stream.read (hash.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

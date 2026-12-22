@@ -24,7 +24,7 @@ bool nano::account_delegator_by_weight_key::deserialize (nano::stream_reader & s
 		stream.read (weight.bytes);
 		stream.read (delegator.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

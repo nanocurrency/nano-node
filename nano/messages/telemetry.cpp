@@ -96,7 +96,7 @@ bool telemetry_ack::deserialize (nano::stream_reader & stream)
 			data.deserialize (stream, size ());
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -164,7 +164,7 @@ void telemetry_data::deserialize (nano::stream_reader & stream, uint16_t payload
 	// Converting a count the clock cannot hold would overflow its representation
 	if (timestamp_l > max_timestamp_ms)
 	{
-		throw std::runtime_error ("Telemetry timestamp out of range");
+		throw nano::deserialization_error{};
 	}
 	timestamp = std::chrono::system_clock::time_point (std::chrono::milliseconds (timestamp_l));
 	stream.read (active_difficulty, std::endian::big);

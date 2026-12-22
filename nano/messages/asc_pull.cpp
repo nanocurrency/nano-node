@@ -56,7 +56,7 @@ bool asc_pull_req::deserialize (nano::stream_reader & stream)
 
 		deserialize_payload (stream);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -110,7 +110,7 @@ void asc_pull_req::deserialize_payload (nano::stream_reader & stream)
 			break;
 		}
 		default:
-			throw std::runtime_error ("Unknown asc_pull_type");
+			throw nano::deserialization_error{}; // Unknown type
 	}
 }
 
@@ -306,7 +306,7 @@ void asc_pull_req::topo_index_payload::deserialize (nano::stream_reader & stream
 {
 	if (start.deserialize (stream))
 	{
-		throw std::runtime_error ("Failed to deserialize topo_key");
+		throw nano::deserialization_error{};
 	}
 	stream.read (count, std::endian::big);
 }
@@ -366,7 +366,7 @@ bool asc_pull_ack::deserialize (nano::stream_reader & stream)
 
 		deserialize_payload (stream);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -421,7 +421,7 @@ void asc_pull_ack::deserialize_payload (nano::stream_reader & stream)
 			break;
 		}
 		default:
-			throw std::runtime_error ("Unknown asc_pull_type");
+			throw nano::deserialization_error{}; // Unknown type
 	}
 }
 
@@ -509,7 +509,7 @@ void asc_pull_ack::blocks_payload::deserialize (nano::stream_reader & stream)
 		auto block = nano::deserialize_block (stream, type);
 		if (!block)
 		{
-			throw std::runtime_error ("Failed to deserialize block");
+			throw nano::deserialization_error{};
 		}
 		blocks.push_back (block);
 		stream.read (type);
@@ -648,14 +648,14 @@ void asc_pull_ack::topo_index_payload::deserialize (nano::stream_reader & stream
 	nano::topo_key current;
 	if (current.deserialize (stream))
 	{
-		throw std::runtime_error ("Failed to deserialize topo_key");
+		throw nano::deserialization_error{};
 	}
 	while ((current.topo_height != 0 || !current.hash.is_zero ()) && entries.size () < max_entries)
 	{
 		entries.push_back (current);
 		if (current.deserialize (stream))
 		{
-			throw std::runtime_error ("Failed to deserialize topo_key");
+			throw nano::deserialization_error{};
 		}
 	}
 }

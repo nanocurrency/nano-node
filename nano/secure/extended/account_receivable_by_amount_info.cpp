@@ -21,7 +21,7 @@ bool nano::account_receivable_by_amount_info::deserialize (nano::stream_reader &
 		stream.read (source.bytes);
 		stream.read (epoch);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

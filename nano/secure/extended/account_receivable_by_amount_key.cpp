@@ -24,7 +24,7 @@ bool nano::account_receivable_by_amount_key::deserialize (nano::stream_reader & 
 		stream.read (amount.bytes);
 		stream.read (send_block_hash.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

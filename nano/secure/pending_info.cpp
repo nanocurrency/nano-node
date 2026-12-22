@@ -20,7 +20,7 @@ bool nano::pending_info::deserialize (nano::stream_reader & stream)
 		stream.read (amount.bytes);
 		stream.read (epoch);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -47,7 +47,7 @@ bool nano::pending_key::deserialize (nano::stream_reader & stream)
 		stream.read (account.bytes);
 		stream.read (hash.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

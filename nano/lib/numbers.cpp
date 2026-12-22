@@ -114,7 +114,7 @@ bool nano::block_hash::deserialize (nano::stream_reader & stream)
 	{
 		stream.read (bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		return true;
 	}
@@ -556,7 +556,7 @@ bool nano::compact_root::deserialize (nano::stream_reader & stream)
 
 		return unknown_shape || noncanonical_zero;
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		// The stream ended inside the form
 	}

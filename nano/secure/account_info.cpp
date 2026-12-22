@@ -27,7 +27,7 @@ bool nano::account_info::deserialize (nano::stream_reader & stream)
 		stream.read (block_count, std::endian::native);
 		stream.read (epoch_m);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -88,7 +88,7 @@ bool nano::account_info_v22::deserialize (nano::stream_reader & stream)
 		stream.read (block_count, std::endian::native);
 		stream.read (epoch_m);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

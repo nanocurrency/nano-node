@@ -53,7 +53,7 @@ bool nano::block_details::deserialize (nano::stream_reader & stream)
 		stream.read (packed);
 		unpack (packed);
 	}
-	catch (std::runtime_error &)
+	catch (nano::deserialization_error const &)
 	{
 		result = true;
 	}
@@ -228,7 +228,7 @@ bool nano::block_sideband::deserialize (nano::stream_reader & stream, nano::bloc
 			source_epoch = nano::epoch::epoch_0;
 		}
 	}
-	catch (std::runtime_error &)
+	catch (nano::deserialization_error const &)
 	{
 		result = true;
 	}
@@ -341,7 +341,7 @@ bool nano::block_sideband_v25::deserialize (nano::stream_reader & stream, nano::
 			source_epoch = nano::epoch::epoch_0;
 		}
 	}
-	catch (std::runtime_error &)
+	catch (nano::deserialization_error const &)
 	{
 		result = true;
 	}

@@ -80,7 +80,7 @@ bool node_id_handshake::deserialize (nano::stream_reader & stream)
 			response = pld;
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

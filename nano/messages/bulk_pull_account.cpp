@@ -43,7 +43,7 @@ bool bulk_pull_account::deserialize (nano::stream_reader & stream)
 		stream.read (minimum_amount);
 		stream.read (flags);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

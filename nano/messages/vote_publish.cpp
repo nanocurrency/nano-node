@@ -81,7 +81,7 @@ bool vote_publish::deserialize (nano::stream_reader & stream, nano::vote_uniquer
 			vote = uniquer ? uniquer->unique (parsed) : parsed;
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

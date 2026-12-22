@@ -89,7 +89,7 @@ bool bulk_pull::deserialize (nano::stream_reader & stream)
 			count = 0;
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

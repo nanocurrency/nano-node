@@ -72,7 +72,7 @@ std::optional<nano::vote::frame> nano::vote::read_frame (nano::stream_reader & s
 		stream.read (result.version);
 		return result;
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		// The stream ended inside the frame
 	}
@@ -134,7 +134,7 @@ bool nano::vote::deserialize_body (nano::stream_reader & stream, uint8_t count)
 			}
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

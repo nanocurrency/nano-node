@@ -21,7 +21,7 @@ bool nano::account_block_by_height_key::deserialize (nano::stream_reader & strea
 		stream.read (account.bytes);
 		stream.read (height, std::endian::big);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

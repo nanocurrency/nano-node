@@ -101,7 +101,7 @@ bool vote_req::deserialize (nano::stream_reader & stream)
 			roots_hashes.push_back (qual_hash);
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -233,7 +233,7 @@ bool vote_ack::deserialize (nano::stream_reader & stream, nano::vote_uniquer * u
 			}
 		}
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

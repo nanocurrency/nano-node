@@ -38,7 +38,7 @@ bool frontier_req::deserialize (nano::stream_reader & stream)
 		stream.read (age, std::endian::little);
 		stream.read (count, std::endian::little);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}

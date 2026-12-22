@@ -404,7 +404,7 @@ nano::send_hashables::send_hashables (bool & error_a, nano::stream_reader & stre
 		stream_a.read (destination.bytes);
 		stream_a.read (balance.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error_a = true;
 	}
@@ -460,7 +460,7 @@ bool nano::send_block::deserialize (nano::stream_reader & stream)
 		stream.read (signature.bytes);
 		stream.read (work, std::endian::little);
 	}
-	catch (std::exception const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -540,7 +540,7 @@ nano::send_block::send_block (bool & error_a, nano::stream_reader & stream_a) :
 			stream_a.read (signature.bytes);
 			stream_a.read (work, std::endian::little);
 		}
-		catch (std::runtime_error const &)
+		catch (nano::deserialization_error const &)
 		{
 			error_a = true;
 		}
@@ -668,7 +668,7 @@ nano::open_hashables::open_hashables (bool & error_a, nano::stream_reader & stre
 		stream_a.read (representative.bytes);
 		stream_a.read (account.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error_a = true;
 	}
@@ -728,7 +728,7 @@ nano::open_block::open_block (bool & error_a, nano::stream_reader & stream_a) :
 			stream_a.read (signature);
 			stream_a.read (work, std::endian::little);
 		}
-		catch (std::runtime_error const &)
+		catch (nano::deserialization_error const &)
 		{
 			error_a = true;
 		}
@@ -807,7 +807,7 @@ bool nano::open_block::deserialize (nano::stream_reader & stream)
 		stream.read (signature);
 		stream.read (work, std::endian::little);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -953,7 +953,7 @@ nano::change_hashables::change_hashables (bool & error_a, nano::stream_reader & 
 		stream_a.read (previous);
 		stream_a.read (representative);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error_a = true;
 	}
@@ -1000,7 +1000,7 @@ nano::change_block::change_block (bool & error_a, nano::stream_reader & stream_a
 			stream_a.read (signature);
 			stream_a.read (work, std::endian::little);
 		}
-		catch (std::runtime_error const &)
+		catch (nano::deserialization_error const &)
 		{
 			error_a = true;
 		}
@@ -1072,7 +1072,7 @@ bool nano::change_block::deserialize (nano::stream_reader & stream)
 		stream.read (signature);
 		stream.read (work, std::endian::little);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -1225,7 +1225,7 @@ nano::state_hashables::state_hashables (bool & error_a, nano::stream_reader & st
 		stream_a.read (balance);
 		stream_a.read (link);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error_a = true;
 	}
@@ -1290,7 +1290,7 @@ nano::state_block::state_block (bool & error_a, nano::stream_reader & stream_a) 
 			stream_a.read (signature);
 			stream_a.read (work, std::endian::big);
 		}
-		catch (std::runtime_error const &)
+		catch (nano::deserialization_error const &)
 		{
 			error_a = true;
 		}
@@ -1380,7 +1380,7 @@ bool nano::state_block::deserialize (nano::stream_reader & stream)
 		stream.read (signature);
 		stream.read (work, std::endian::big);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -1681,7 +1681,7 @@ bool nano::receive_block::deserialize (nano::stream_reader & stream)
 		stream.read (signature.bytes);
 		stream.read (work, std::endian::little);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
@@ -1755,7 +1755,7 @@ nano::receive_block::receive_block (bool & error_a, nano::stream_reader & stream
 			stream_a.read (signature);
 			stream_a.read (work, std::endian::little);
 		}
-		catch (std::runtime_error const &)
+		catch (nano::deserialization_error const &)
 		{
 			error_a = true;
 		}
@@ -1870,7 +1870,7 @@ nano::receive_hashables::receive_hashables (bool & error_a, nano::stream_reader 
 		stream_a.read (previous.bytes);
 		stream_a.read (source.bytes);
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error_a = true;
 	}

@@ -61,7 +61,7 @@ bool message_header::deserialize (nano::stream_reader & stream)
 		stream.read (extensions_l, std::endian::little);
 		extensions = extensions_l;
 	}
-	catch (std::runtime_error const &)
+	catch (nano::deserialization_error const &)
 	{
 		error = true;
 	}
