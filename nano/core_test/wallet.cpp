@@ -2575,8 +2575,9 @@ TEST (wallet_store, account_count)
 }
 
 /*
- * Submitting a block gives it valid work and has the node process it. It names the reason when either fails: no
- * work could be generated, the node did not accept the block, or the node did not report what became of it
+ * Submitting a block gives it valid work and has the node process it.
+ * It names the reason when either fails: no work could be generated, the node did not take the block, or the node did not report what became of it.
+ * A block that is in the ledger already and a fork are not reported as rejected.
  */
 TEST (wallet, submit_block)
 {
@@ -2623,13 +2624,23 @@ TEST (wallet, submit_block)
 	ASSERT_TRUE (wallet->submit_block (send, genesis.pub, nano::wallet::next_work::on_demand, details));
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 
-	// Another send off the same frontier is a fork, which the node does not accept
-	ASSERT_EQ (nano::error_wallet::block_rejected, wallet->submit_block (make_send (2, valid_work), genesis.pub, nano::wallet::next_work::on_demand, details).error ());
+	// The same send made once more is in the ledger already
+	ASSERT_EQ (nano::error_wallet::block_old, wallet->submit_block (make_send (1, valid_work), genesis.pub, nano::wallet::next_work::on_demand, details).error ());
+	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
+
+	// Another send off the same frontier is a fork, which leaves the first in place until an election decides
+	ASSERT_EQ (nano::error_wallet::block_fork, wallet->submit_block (make_send (2, valid_work), genesis.pub, nano::wallet::next_work::on_demand, details).error ());
+	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
+
+	// A send with a bad signature is rejected
+	auto const tampered = make_send (3, valid_work);
+	tampered->signature.bytes[0] ^= 1;
+	ASSERT_EQ (nano::error_wallet::block_rejected, wallet->submit_block (tampered, genesis.pub, nano::wallet::next_work::on_demand, details).error ());
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 
 	// With the block processor stopped the node reports no outcome, not even for a block it would reject
 	node.block_processor.stop ();
-	ASSERT_EQ (nano::error_wallet::block_outcome_unknown, wallet->submit_block (make_send (3, valid_work), genesis.pub, nano::wallet::next_work::on_demand, details).error ());
+	ASSERT_EQ (nano::error_wallet::block_outcome_unknown, wallet->submit_block (tampered, genesis.pub, nano::wallet::next_work::on_demand, details).error ());
 	ASSERT_EQ (send->hash (), node.latest (genesis.pub));
 }
 
@@ -3063,4 +3074,92 @@ TEST (wallet, import_failed)
 	backend.before_open = nullptr;
 	ASSERT_TRUE (wallet->import (json, ""));
 	ASSERT_TRUE (wallet->exists (key.pub));
+}
+
+/*
+ * A block that waits for a missing one is not reported as rejected.
+ * The node keeps it, and it lands without being submitted again once the missing block arrives.
+ */
+TEST (wallet, submit_block_gap)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.enable_voting = false;
+	auto & node = *system.add_node (config);
+	auto wallet = system.wallet (0);
+	auto const & genesis = nano::dev::genesis_key;
+	auto const root = nano::dev::genesis->hash ();
+	nano::keypair key;
+	nano::block_details const send_details{ nano::epoch::epoch_0, /* is send */ true, /* is receive */ false, /* is epoch */ false };
+	nano::block_details const receive_details{ nano::epoch::epoch_0, /* is send */ false, /* is receive */ true, /* is epoch */ false };
+
+	// A send the node does not have yet
+	nano::block_builder builder;
+	auto const missing = builder.state ()
+						 .account (genesis.pub)
+						 .previous (root)
+						 .representative (genesis.pub)
+						 .balance (nano::dev::constants.genesis_amount - 1)
+						 .link (key.pub)
+						 .sign (genesis.prv, genesis.pub)
+						 .work (system.work.generate (root).value ())
+						 .build ();
+
+	// The send that follows it on the same account
+	auto const next = builder.state ()
+					  .account (genesis.pub)
+					  .previous (missing->hash ())
+					  .representative (genesis.pub)
+					  .balance (nano::dev::constants.genesis_amount - 2)
+					  .link (key.pub)
+					  .sign (genesis.prv, genesis.pub)
+					  .work (system.work.generate (missing->hash ()).value ())
+					  .build ();
+
+	// The receive that opens the destination with it
+	auto const open = builder.state ()
+					  .account (key.pub)
+					  .previous (0)
+					  .representative (key.pub)
+					  .balance (1)
+					  .link (missing->hash ())
+					  .sign (key.prv, key.pub)
+					  .work (system.work.generate (key.pub).value ())
+					  .build ();
+
+	// Each reports what it is missing and stays out of the ledger for now
+	ASSERT_EQ (nano::error_wallet::block_gap_previous, wallet->submit_block (next, genesis.pub, nano::wallet::next_work::on_demand, send_details).error ());
+	ASSERT_EQ (nano::error_wallet::block_gap_source, wallet->submit_block (open, key.pub, nano::wallet::next_work::on_demand, receive_details).error ());
+	ASSERT_EQ (root, node.latest (genesis.pub));
+	ASSERT_TRUE (node.latest (key.pub).is_zero ());
+
+	// The arrival of the missing send lands both
+	ASSERT_TRUE (wallet->submit_block (missing, genesis.pub, nano::wallet::next_work::on_demand, send_details));
+	ASSERT_TIMELY_EQ (5s, next->hash (), node.latest (genesis.pub));
+	ASSERT_TIMELY_EQ (5s, open->hash (), node.latest (key.pub));
+}
+
+/*
+ * Only a block the node dropped for good reads as rejected.
+ * One that is in the ledger already, or can still get there, has a reason of its own, so that it is not taken for a failure and made again.
+ */
+TEST (wallet, to_error_wallet)
+{
+	// In the ledger already
+	ASSERT_EQ (nano::error_wallet::block_old, nano::wallet::to_error_wallet (nano::block_status::old));
+
+	// Can still get there
+	ASSERT_EQ (nano::error_wallet::block_fork, nano::wallet::to_error_wallet (nano::block_status::fork));
+	ASSERT_EQ (nano::error_wallet::block_gap_previous, nano::wallet::to_error_wallet (nano::block_status::gap_previous));
+	ASSERT_EQ (nano::error_wallet::block_gap_source, nano::wallet::to_error_wallet (nano::block_status::gap_source));
+
+	// Dropped for good
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::bad_signature));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::balance_mismatch));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::block_position));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::insufficient_work));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::negative_spend));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::opened_burn_account));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::representative_mismatch));
+	ASSERT_EQ (nano::error_wallet::block_rejected, nano::wallet::to_error_wallet (nano::block_status::unreceivable));
 }

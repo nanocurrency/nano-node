@@ -229,10 +229,14 @@ enum class error_wallet
 	amount_below_minimum, // The amount to receive is below the wallet's receive minimum
 	bad_private_key, // The key data stored for the account does not yield its key
 	bad_public_key, // The key is one of the wallet's own entries, not an account
+	block_fork, // The account has another block in the same place, an election can still choose this one
+	block_gap_previous, // The previous block is not in the ledger, the node may still process this one once it arrives
+	block_gap_source, // The source block is not in the ledger, the node may still process this one once it arrives
 	block_not_found, // The block to receive is not in the ledger
 	block_not_receivable, // The block has nothing for the account to receive, or it was received already
+	block_old, // The block is in the ledger already
 	block_outcome_unknown, // The node gave no outcome for the block, which may have reached the ledger all the same
-	block_rejected, // The node did not accept the block the wallet made
+	block_rejected, // The node found the block invalid and dropped it
 	insufficient_balance, // The account holds less than the amount to send
 	invalid_password, // The password does not unlock the wallet
 	send_id_rejected, // The id the send was to be recorded under could not be stored

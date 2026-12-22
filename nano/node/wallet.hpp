@@ -686,4 +686,7 @@ private:
 
 /** Opens the wallet \p config points at and points \p config at one of its accounts, falling back to an existing wallet or account and creating one when there is none */
 wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets &, nano::wallet_config & config);
+
+// Reason the wallet reports for a block that made no progress, block_rejected only when the node dropped it for good
+nano::error_wallet to_error_wallet (nano::block_status);
 }

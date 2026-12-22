@@ -358,10 +358,18 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Bad private key";
 		case nano::error_wallet::bad_public_key:
 			return "Bad public key";
+		case nano::error_wallet::block_fork:
+			return "Block is a fork";
+		case nano::error_wallet::block_gap_previous:
+			return "Previous block is missing";
+		case nano::error_wallet::block_gap_source:
+			return "Source block is missing";
 		case nano::error_wallet::block_not_found:
 			return "Block not found";
 		case nano::error_wallet::block_not_receivable:
 			return "Unreceivable";
+		case nano::error_wallet::block_old:
+			return "Block is already in the ledger";
 		case nano::error_wallet::block_outcome_unknown:
 			return "Node did not report the outcome of the block";
 		case nano::error_wallet::block_rejected:

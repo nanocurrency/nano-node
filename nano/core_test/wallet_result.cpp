@@ -64,8 +64,12 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Amount is below the receive minimum", make_error_code (nano::error_wallet::amount_below_minimum).message ());
 	ASSERT_EQ ("Bad private key", make_error_code (nano::error_wallet::bad_private_key).message ());
 	ASSERT_EQ ("Bad public key", make_error_code (nano::error_wallet::bad_public_key).message ());
+	ASSERT_EQ ("Block is a fork", make_error_code (nano::error_wallet::block_fork).message ());
+	ASSERT_EQ ("Previous block is missing", make_error_code (nano::error_wallet::block_gap_previous).message ());
+	ASSERT_EQ ("Source block is missing", make_error_code (nano::error_wallet::block_gap_source).message ());
 	ASSERT_EQ ("Block not found", make_error_code (nano::error_wallet::block_not_found).message ());
 	ASSERT_EQ ("Unreceivable", make_error_code (nano::error_wallet::block_not_receivable).message ());
+	ASSERT_EQ ("Block is already in the ledger", make_error_code (nano::error_wallet::block_old).message ());
 	ASSERT_EQ ("Node did not report the outcome of the block", make_error_code (nano::error_wallet::block_outcome_unknown).message ());
 	ASSERT_EQ ("Block was rejected by the node", make_error_code (nano::error_wallet::block_rejected).message ());
 	ASSERT_EQ ("Insufficient balance", make_error_code (nano::error_wallet::insufficient_balance).message ());
