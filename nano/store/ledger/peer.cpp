@@ -19,6 +19,7 @@ nano::millis_t peer_view::get (nano::store::transaction const & txn, nano::endpo
 	nano::store::db_val value;
 	auto status = backend.get (txn, nano::store::table::peers, endpoint, value);
 	release_assert (backend.success (status) || backend.not_found (status), backend.error_string (status));
+	// Peers stored by V26 and older have an empty value
 	if (backend.success (status) && value.size () > 0)
 	{
 		result = static_cast<nano::millis_t> (value);
@@ -56,5 +57,20 @@ auto peer_view::begin (nano::store::transaction const & txn) const -> iterator
 auto peer_view::end (nano::store::transaction const & txn) const -> iterator
 {
 	return iterator{ backend.end (txn, nano::store::table::peers) };
+}
+
+std::deque<nano::endpoint_key> peer_view::find_outside (nano::store::transaction const & txn, nano::millis_t from, nano::millis_t to) const
+{
+	std::deque<nano::endpoint_key> result;
+	for (auto it = begin (txn); it != end (txn); ++it)
+	{
+		auto const & endpoint = it->first;
+		auto const timestamp = get (txn, endpoint);
+		if (timestamp < from || timestamp > to)
+		{
+			result.push_back (endpoint);
+		}
+	}
+	return result;
 }
 }

@@ -105,29 +105,18 @@ void nano::peer_history::run_one ()
 
 	// Erase old peers
 	auto const now = std::chrono::system_clock::now ();
-	auto const cutoff = now - config.erase_cutoff;
-
-	std::deque<nano::store::ledger::peer_view::iterator::value_type> to_remove;
-
-	for (auto it = store.peer.begin (transaction); it != store.peer.end (transaction); ++it)
+	auto const from = nano::milliseconds_since_epoch (now - config.erase_cutoff);
+	auto const to = nano::milliseconds_since_epoch (now);
+	for (auto const & endpoint : store.peer.find_outside (transaction, from, to))
 	{
-		auto const [endpoint, timestamp_millis] = *it;
-		auto timestamp = nano::from_milliseconds_since_epoch (timestamp_millis);
-		if (timestamp > now || timestamp < cutoff)
-		{
-			to_remove.push_back (*it);
+		auto const timestamp = nano::from_milliseconds_since_epoch (store.peer.get (transaction, endpoint));
 
-			stats.inc (nano::stat::type::peer_history, nano::stat::detail::erased);
-			logger.debug (nano::log::type::peer_history, "Erased peer: {} (not seen for {}s)",
-			endpoint.endpoint (),
-			nano::log::seconds_delta (timestamp));
-		}
-	}
+		store.peer.del (transaction, endpoint);
 
-	// Remove entries after iterating to avoid iterator invalidation
-	for (auto const & entry : to_remove)
-	{
-		store.peer.del (transaction, entry.first);
+		stats.inc (nano::stat::type::peer_history, nano::stat::detail::erased);
+		logger.debug (nano::log::type::peer_history, "Erased peer: {} (not seen for {}s)",
+		endpoint.endpoint (),
+		nano::log::seconds_delta (timestamp, now));
 	}
 }
 
@@ -137,8 +126,7 @@ std::vector<nano::endpoint> nano::peer_history::peers () const
 	std::vector<nano::endpoint> peers;
 	for (auto it = store.peer.begin (transaction); it != store.peer.end (transaction); ++it)
 	{
-		auto const [endpoint, timestamp_millis] = *it;
-		peers.push_back (endpoint.endpoint ());
+		peers.push_back (it->first.endpoint ());
 	}
 	return peers;
 }
