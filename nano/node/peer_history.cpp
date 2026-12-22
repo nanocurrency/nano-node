@@ -163,12 +163,16 @@ nano::peer_history_config::peer_history_config (nano::network_constants const & 
 
 nano::error nano::peer_history_config::serialize (nano::tomlconfig & toml) const
 {
-	// TODO: Serialization / deserialization
+	toml.put ("erase_cutoff", erase_cutoff.count (), "Time a peer stays in the history without being connected, in seconds. Only time since the node started counts. \ntype:seconds");
+	toml.put ("check_interval", check_interval.count (), "Interval between updates of the peer history in seconds. \ntype:seconds");
+
 	return toml.get_error ();
 }
 
 nano::error nano::peer_history_config::deserialize (nano::tomlconfig & toml)
 {
-	// TODO: Serialization / deserialization
+	toml.get_duration ("erase_cutoff", erase_cutoff);
+	toml.get_duration ("check_interval", check_interval);
+
 	return toml.get_error ();
 }

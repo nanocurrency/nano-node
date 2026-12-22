@@ -1,5 +1,6 @@
 #include <nano/lib/stats.hpp>
 #include <nano/lib/timer.hpp>
+#include <nano/lib/tomlconfig.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/peer_history.hpp>
@@ -15,6 +16,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <sstream>
 
 using namespace std::chrono_literals;
 
@@ -201,4 +203,30 @@ TEST (peer_history, trigger_during_pass)
 	// Each trigger got one pass
 	ASSERT_TIMELY_EQ (5s, 2, context.stats.count (nano::stat::type::peer_history, nano::stat::detail::loop));
 	ASSERT_ALWAYS_EQ (250ms, 2, context.stats.count (nano::stat::type::peer_history, nano::stat::detail::loop));
+}
+
+/*
+ * Settings written to a config file are the ones read back from it
+ */
+TEST (peer_history, config_round_trip)
+{
+	// Neither value is a default
+	nano::peer_history_config written{ nano::dev::network_params.network };
+	written.erase_cutoff = 123s;
+	written.check_interval = 45s;
+
+	nano::tomlconfig written_toml;
+	ASSERT_FALSE (written.serialize (written_toml));
+
+	// The settings pass through the text of a config file, the only form they are read from
+	std::stringstream file;
+	written_toml.write (file);
+	nano::tomlconfig read_toml;
+	ASSERT_FALSE (read_toml.read (file));
+
+	// Both settings replace the defaults
+	nano::peer_history_config read{ nano::dev::network_params.network };
+	ASSERT_FALSE (read.deserialize (read_toml));
+	ASSERT_EQ (123s, read.erase_cutoff);
+	ASSERT_EQ (45s, read.check_interval);
 }
