@@ -2197,7 +2197,7 @@ nano::logger & logger_a) :
 	logger{ logger_a },
 	observer{ [] (bool) {} },
 	kdf{ network_params.kdf_work },
-	workers{ config.wallet_threads, nano::thread_role::name::wallet_worker, /* auto_start */ true }
+	workers{ config.wallet_threads, nano::thread_role::name::wallet_worker }
 {
 	logger.info (nano::log::type::wallet, "Loading wallets from: {}", backend.database_path ().string ());
 
@@ -2269,6 +2269,8 @@ wallets::~wallets ()
 
 void wallets::start ()
 {
+	workers.start ();
+
 	thread = std::thread{ [this] () {
 		nano::thread_role::set (nano::thread_role::name::wallet_actions);
 		do_wallet_actions ();

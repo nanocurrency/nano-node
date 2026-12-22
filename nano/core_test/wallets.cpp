@@ -1801,12 +1801,18 @@ TEST (wallets, destroyed_wallet_running_precache)
 		}
 	};
 
-	// Inserting an account queues the precache of its work, at the highest priority, and the worker takes it first
+	// Inserting an account schedules the precache of its work, which the worker takes once the wallets start
 	nano::keypair key;
 	ASSERT_TRUE (wallet->insert_adhoc (key.prv));
-	ASSERT_TIMELY_EQ (5s, 0, wallets.delayed_work->count (key.pub));
 	wallets.start ();
 	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
+
+	// The precache is neither scheduled nor queued any more, so it is the action the worker holds
+	ASSERT_EQ (0, wallets.delayed_work->count (key.pub));
+	{
+		nano::lock_guard<nano::mutex> guard{ wallets.action_mutex };
+		ASSERT_TRUE (wallets.actions.empty ());
+	}
 
 	// Destroy the wallet under the parked precache, then let it run
 	ASSERT_TRUE (wallets.destroy (id));
