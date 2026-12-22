@@ -455,7 +455,7 @@ void fuzz_message_parsing (uint8_t const * data, size_t size)
 	{
 		auto const payload = buffer.subspan (header_size);
 		auto const declared = payload.first (std::min (payload.size (), header.value ().payload_length_bytes ()));
-		auto const message = nano::try_deserialize_message_payload (declared, header.value (), network, /* digest */ 0, &block_uniquer, &vote_uniquer);
+		auto const message = nano::try_deserialize_message_payload (declared, header.value (), /* digest */ 0, &block_uniquer, &vote_uniquer);
 		if (message)
 		{
 			check_message (*message.value (), header.value (), buffer.first (header_size + declared.size ()));

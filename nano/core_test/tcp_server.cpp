@@ -425,7 +425,7 @@ TEST (tcp_server, send_node_id_handshake_tcp)
 }
 
 /*
- * A publish whose block carries too little work is refused by the server and counted as an insufficient work error
+ * A publish whose block carries too little work is read like any other message and refused by the block processor, and the connection carries on
  */
 TEST (tcp_server, send_insufficient_work)
 {
@@ -445,10 +445,15 @@ TEST (tcp_server, send_insufficient_work)
 					   .build ();
 	ASSERT_TRUE (nano::dev::network_params.network.work.validate_entry (*block));
 
-	// The server counts the rejection and passes nothing on
+	// The block processor refuses the block, and the server finds nothing wrong with the message
 	ASSERT_TRUE (peer.send (nano::messages::publish{ nano::dev::network_params.network, block }));
-	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::detail::insufficient_work, nano::stat::dir::in));
-	ASSERT_EQ (0, node.stats.count (nano::stat::type::message, nano::stat::detail::publish, nano::stat::dir::in));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::insufficient_work));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::dir::in));
+
+	// The next message arrives over the same connection
+	ASSERT_TRUE (peer.send (nano::messages::keepalive{ nano::dev::network_params.network }));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message, nano::stat::detail::keepalive, nano::stat::dir::in));
+	ASSERT_TRUE (peer.alive ());
 }
 
 /*

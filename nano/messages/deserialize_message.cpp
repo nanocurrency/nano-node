@@ -3,7 +3,6 @@
 #include <nano/lib/duplicate_filter.hpp>
 #include <nano/lib/enum_util.hpp>
 #include <nano/lib/stream.hpp>
-#include <nano/lib/work.hpp>
 #include <nano/messages/asc_pull.hpp>
 #include <nano/messages/bulk_pull.hpp>
 #include <nano/messages/bulk_pull_account.hpp>
@@ -95,7 +94,6 @@ auto nano::try_deserialize_message_header (nano::buffer_view buffer, nano::netwo
 auto nano::try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
-nano::network_constants const & network_constants,
 nano::filter_digest const & digest,
 nano::block_uniquer * block_uniquer,
 nano::vote_uniquer * vote_uniquer)
@@ -122,14 +120,7 @@ nano::vote_uniquer * vote_uniquer)
 			auto message = std::make_unique<nano::messages::publish> (error, stream, header, digest, block_uniquer);
 			if (!error && stream.at_end () && message->block)
 			{
-				if (!network_constants.work.validate_entry (*message->block))
-				{
-					return message;
-				}
-				else
-				{
-					return deserialize_message_status::insufficient_work;
-				}
+				return message;
 			}
 			return deserialize_message_status::invalid_publish_message;
 		}
@@ -326,7 +317,7 @@ nano::vote_uniquer * vote_uniquer)
 		return deserialize_message_status::payload_length_mismatch;
 	}
 
-	return try_deserialize_message_payload (payload, header.value (), network_constants, /* digest */ 0, block_uniquer, vote_uniquer);
+	return try_deserialize_message_payload (payload, header.value (), /* digest */ 0, block_uniquer, vote_uniquer);
 }
 
 nano::stat::detail nano::to_stat_detail (nano::deserialize_message_status status)

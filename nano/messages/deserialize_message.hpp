@@ -17,7 +17,6 @@ namespace nano
 enum class deserialize_message_status
 {
 	success,
-	insufficient_work,
 	invalid_header,
 	invalid_message_type,
 	payload_length_mismatch,
@@ -61,7 +60,6 @@ auto try_deserialize_message_header (nano::buffer_view, nano::network_constants 
 auto try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
-nano::network_constants const &,
 nano::filter_digest const & digest = 0,
 nano::block_uniquer * = nullptr,
 nano::vote_uniquer * = nullptr)

@@ -381,7 +381,7 @@ auto nano::test::peer::read_messages () -> boost::asio::awaitable<void>
 			break; // The connection ended
 		}
 
-		auto message = nano::try_deserialize_message_payload (nano::buffer_view{ buffer.data (), payload_size }, header.value (), node.network_params.network);
+		auto message = nano::try_deserialize_message_payload (nano::buffer_view{ buffer.data (), payload_size }, header.value ());
 		if (!message)
 		{
 			ADD_FAILURE () << "The node sent a message the test peer cannot parse: " << to_string (message.error ());

@@ -50,8 +50,8 @@ bool nano::transport::channel::send_buffer_as_message (nano::shared_const_buffer
 	nano::shared_buffer const bytes = buffer;
 	// Parsed like network input, minus the duplicate filter, which would drop repeats a caller sends on purpose
 	auto const message = nano::try_deserialize_message (*bytes, node.network_params.network, &node.block_uniquer, &node.vote_uniquer);
-	// A message serialized in this process can only fail on its content, any other failure means serializing and parsing disagree
-	debug_assert (message || message.error () == nano::deserialize_message_status::insufficient_work, nano::to_string (message.error ()));
+	// A message serialized in this process parses, unless serializing and parsing disagree
+	debug_assert (message.has_value (), nano::to_string (message.error ()));
 	if (!message)
 	{
 		return false;

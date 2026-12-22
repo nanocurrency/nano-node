@@ -1,3 +1,4 @@
+#include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/messages/asc_pull.hpp>
@@ -14,6 +15,7 @@
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_replier.hpp>
 #include <nano/node/wallet.hpp>
+#include <nano/secure/network_params.hpp>
 #include <nano/secure/vote.hpp>
 #include <nano/test_common/chains.hpp>
 #include <nano/test_common/system.hpp>
@@ -394,4 +396,46 @@ TEST (message_dispatcher, confirm_req_vote_version)
 	auto const ack = future.get ();
 	ASSERT_EQ (nano::vote_version::v2, ack.vote->version);
 	ASSERT_EQ (nano::vote_version::v2, ack.header.vote_version ());
+}
+
+/*
+ * A block refused for lack of room leaves the duplicate filter, so a resend gets another chance, while one without enough work stays in it, since the same bytes would be refused again
+ */
+TEST (message_dispatcher, publish_refused)
+{
+	nano::test::system system;
+	nano::node_config config = system.default_config ();
+	config.block_processor->max_peer_queue = 0; // The block processor takes no blocks from peers
+	auto & node = *system.add_node (config);
+	auto channel = nano::test::fake_channel (node);
+
+	// Delivers the block as if its publish had come through the filter, returning the digest it went in under
+	auto deliver = [&] (std::shared_ptr<nano::block> const & block) {
+		nano::messages::publish message{ nano::dev::network_params.network, block };
+		message.digest = node.network.filter.hash (*block);
+		EXPECT_TRUE (node.network.filter.insert (message.digest));
+		node.inbound (message, channel);
+		return message.digest;
+	};
+
+	// A block with enough work finds no room, and is cleared from the filter
+	auto const no_room = deliver (nano::dev::genesis);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::publish, nano::stat::dir::in));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::insufficient_work));
+	ASSERT_FALSE (node.network.filter.contains (no_room));
+
+	// Work zero is not enough for any block, so this one stays in the filter
+	nano::block_builder builder;
+	auto const workless = builder
+						  .send ()
+						  .previous (0)
+						  .destination (1)
+						  .balance (20)
+						  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+						  .work (0)
+						  .build ();
+	auto const low_work = deliver (workless);
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::message_drop, nano::stat::detail::publish, nano::stat::dir::in));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::insufficient_work));
+	ASSERT_TRUE (node.network.filter.contains (low_work));
 }

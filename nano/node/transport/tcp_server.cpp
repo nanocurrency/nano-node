@@ -386,7 +386,6 @@ auto nano::transport::tcp_server::read_message (std::optional<nano::messages::me
 	}
 
 	auto result = nano::try_deserialize_message_payload (payload_buffer, header,
-	node.network_params.network,
 	digest,
 	&node.block_uniquer,
 	&node.vote_uniquer);
