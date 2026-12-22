@@ -2026,7 +2026,8 @@ TEST (wallets, destroy_concurrent_operations)
 
 /*
  * A cemented send is received into the wallet that holds its destination for as long as it is receivable, and
- * only then: one that was received already queues nothing, and neither does one to an account no wallet holds
+ * only then: one that was received already queues nothing, and neither does one below the receive minimum or one
+ * to an account no wallet holds
  */
 TEST (wallets, receive_cemented_send)
 {
@@ -2041,11 +2042,13 @@ TEST (wallets, receive_cemented_send)
 	auto const & source = nano::dev::genesis_key;
 	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
-	// Two sends to itself, the first one received by hand, so that only the second is still receivable once both are cemented
+	// Three sends to itself, all cemented: one received by hand, one below the receive minimum, and one left to receive
 	auto const amount = node.config.receive_minimum.number ();
 	auto received = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, received);
 	ASSERT_TRUE (wallet->receive_action ({ .account = source.pub, .send_hash = received->hash (), .amount = amount, .representative = source.pub }, nano::wallet::next_work::on_demand));
+	auto small = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount - 1 }, nano::wallet::next_work::on_demand).value ().block;
+	ASSERT_NE (nullptr, small);
 	auto receivable = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, receivable);
 	nano::test::confirm (node.ledger, receivable);
@@ -2053,6 +2056,10 @@ TEST (wallets, receive_cemented_send)
 
 	// The send that was received already queues nothing
 	wallets.receive_cemented_send (received->hash (), source.pub);
+	EXPECT_EQ (0, wallets.actions.size ());
+
+	// Nor does the one below the receive minimum
+	wallets.receive_cemented_send (small->hash (), source.pub);
 	EXPECT_EQ (0, wallets.actions.size ());
 
 	// Nor does a send to an account that no wallet holds

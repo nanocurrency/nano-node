@@ -2795,8 +2795,12 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 		auto pending = ledger.any.pending_get (ledger.tx_begin_read (), nano::pending_key (destination, send_hash));
 		if (pending)
 		{
-			auto amount (pending->amount.number ());
-			wallet->receive_async ({ .account = destination, .send_hash = send_hash, .amount = amount, .representative = representative }, [] (auto const &) {});
+			// A send below the receive minimum is left alone, as the receivable search leaves it
+			auto const amount = pending->amount.number ();
+			if (config.receive_minimum.number () <= amount)
+			{
+				wallet->receive_async ({ .account = destination, .send_hash = send_hash, .amount = amount, .representative = representative }, [] (auto const &) {});
+			}
 		}
 		else
 		{
