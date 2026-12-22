@@ -45,14 +45,11 @@ void nano::election::confirm_once (nano::unique_lock<nano::mutex> & lock)
 	debug_assert (!mutex.try_lock ());
 
 	// The record of a sealed election is final, a repeated or late confirmation attempt is a no-op
-	if (sealed_locked ())
+	if (!transition (nano::election_state::confirmed))
 	{
 		lock.unlock ();
 		return;
 	}
-
-	state_m = nano::election_state::confirmed;
-	state_start = std::chrono::steady_clock::now ();
 
 	election_end = std::chrono::system_clock::now (); // Timestamp as system time
 	election_duration = std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - election_start);
@@ -84,21 +81,16 @@ void nano::election::confirm_once (nano::unique_lock<nano::mutex> & lock)
 	node.cementing_set.add (status_l.winner->hash (), shared_from_this ());
 
 	lock.unlock ();
-
-	if (update_action)
-	{
-		node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
-			update_action_l (qualified_root_l);
-		});
-	}
 }
 
-bool nano::election::valid_change (nano::election_state expected_a, nano::election_state desired_a) const
+bool nano::election::can_transition (nano::election_state desired) const
 {
-	switch (expected_a)
+	debug_assert (!mutex.try_lock ());
+
+	switch (state_m)
 	{
 		case nano::election_state::passive:
-			switch (desired_a)
+			switch (desired)
 			{
 				case nano::election_state::active:
 				case nano::election_state::confirmed:
@@ -110,7 +102,7 @@ bool nano::election::valid_change (nano::election_state expected_a, nano::electi
 			}
 			break;
 		case nano::election_state::active:
-			switch (desired_a)
+			switch (desired)
 			{
 				case nano::election_state::confirmed:
 				case nano::election_state::expired_unconfirmed:
@@ -121,7 +113,7 @@ bool nano::election::valid_change (nano::election_state expected_a, nano::electi
 			}
 			break;
 		case nano::election_state::confirmed:
-			switch (desired_a)
+			switch (desired)
 			{
 				case nano::election_state::expired_confirmed:
 					return true; // Valid
@@ -138,26 +130,26 @@ bool nano::election::valid_change (nano::election_state expected_a, nano::electi
 	return false;
 }
 
-bool nano::election::state_change (nano::election_state expected_a, nano::election_state desired_a)
+bool nano::election::transition (nano::election_state desired)
 {
-	bool result = true;
-	if (valid_change (expected_a, desired_a))
-	{
-		if (state_m == expected_a)
-		{
-			state_m = desired_a;
-			state_start = std::chrono::steady_clock::now ();
-			result = false;
+	debug_assert (!mutex.try_lock ());
 
-			if (update_action)
-			{
-				node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
-					update_action_l (qualified_root_l);
-				});
-			}
-		}
+	if (!can_transition (desired))
+	{
+		return false;
 	}
-	return result;
+
+	state_m = desired;
+	state_start = std::chrono::steady_clock::now ();
+
+	if (update_action)
+	{
+		node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
+			update_action_l (qualified_root_l);
+		});
+	}
+
+	return true;
 }
 
 void nano::election::request_sent ()
@@ -208,14 +200,14 @@ bool nano::election::transition_priority ()
 bool nano::election::transition_active ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
-	return !state_change (nano::election_state::passive, nano::election_state::active); // Invert since false => success
+	return transition (nano::election_state::active);
 }
 
 nano::election::transition_result nano::election::cancel ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
 	auto const previous = state_m;
-	state_change (state_m, nano::election_state::cancelled);
+	transition (nano::election_state::cancelled);
 	return { .previous = previous, .current = state_m };
 }
 
@@ -319,7 +311,7 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 		{
 			if (node.network_params.election.passive_duration < now - state_start)
 			{
-				state_change (nano::election_state::passive, nano::election_state::active);
+				transition (nano::election_state::active);
 			}
 		}
 		break;
@@ -337,7 +329,7 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 			// Ensure the election winner is broadcast
 			actions.flood_block = pacing.due_flood (ballot.winner ()->hash (), now);
 			actions.directed_broadcast = pacing.due_directed (ballot.winner ()->hash (), now);
-			state_change (nano::election_state::confirmed, nano::election_state::expired_confirmed);
+			transition (nano::election_state::expired_confirmed);
 		}
 		break;
 		case nano::election_state::expired_unconfirmed:
@@ -374,7 +366,7 @@ bool nano::election::expire_if_overdue_locked (std::chrono::steady_clock::time_p
 	}
 
 	// A cancelled or already expired election stays as it is
-	if (state_change (state_m, nano::election_state::expired_unconfirmed))
+	if (!transition (nano::election_state::expired_unconfirmed))
 	{
 		return false;
 	}

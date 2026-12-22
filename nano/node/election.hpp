@@ -69,8 +69,10 @@ private: // State management
 
 	std::chrono::steady_clock::time_point state_start{ std::chrono::steady_clock::now () };
 
-	bool valid_change (nano::election_state, nano::election_state) const;
-	bool state_change (nano::election_state, nano::election_state);
+	// Whether the current state allows a move to the given one
+	bool can_transition (nano::election_state) const;
+	// Move to the given state if the current one allows it and ask to be ticked, returns whether the election moved
+	bool transition (nano::election_state);
 
 public: // State transitions
 	// Advance the election state machine and return the outbound actions that are due
