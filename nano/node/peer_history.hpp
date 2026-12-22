@@ -19,8 +19,8 @@ public:
 	nano::error serialize (nano::tomlconfig & toml) const;
 
 public:
-	std::chrono::seconds erase_cutoff{ 60 * 60s };
-	std::chrono::seconds check_interval{ 15s };
+	std::chrono::seconds erase_cutoff{ 60 * 60s }; // How long a peer stays recorded without being connected, only time since the start counts
+	std::chrono::seconds check_interval{ 15s }; // Time between passes
 };
 
 class peer_history final
@@ -44,7 +44,8 @@ public:
 
 private:
 	void run ();
-	void run_one ();
+	// Records the connected peers and erases the expired ones, `uptime` being how long the history has been running
+	void run_one (std::chrono::steady_clock::duration uptime);
 
 private: // Dependencies
 	peer_history_config const & config;

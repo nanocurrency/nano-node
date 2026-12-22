@@ -68,6 +68,8 @@ void nano::peer_history::trigger ()
 
 void nano::peer_history::run ()
 {
+	auto const start = std::chrono::steady_clock::now ();
+
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
@@ -80,15 +82,18 @@ void nano::peer_history::run ()
 
 			lock.unlock ();
 
-			run_one ();
+			auto const uptime = std::chrono::steady_clock::now () - start;
+			run_one (uptime);
 
 			lock.lock ();
 		}
 	}
 }
 
-void nano::peer_history::run_one ()
+void nano::peer_history::run_one (std::chrono::steady_clock::duration uptime)
 {
+	auto const now = std::chrono::system_clock::now ();
+
 	// The network lists closed channels until its next purge
 	auto live_peers = network.list (/* max_count */ 0, [] (auto const & channel) { return channel->alive (); });
 	auto transaction = store.tx_begin_write ();
@@ -98,7 +103,7 @@ void nano::peer_history::run_one ()
 	{
 		auto const endpoint = peer->get_peering_endpoint ();
 		bool const exists = store.peer.exists (transaction, endpoint);
-		store.peer.put (transaction, endpoint, nano::milliseconds_since_epoch ());
+		store.peer.put (transaction, endpoint, nano::milliseconds_since_epoch (now));
 		if (!exists)
 		{
 			stats.inc (nano::stat::type::peer_history, nano::stat::detail::inserted);
@@ -110,8 +115,13 @@ void nano::peer_history::run_one ()
 		}
 	}
 
+	// A peer cannot have been seen while the node was down, so nothing expires until the history has run for the whole cutoff
+	if (uptime < config.erase_cutoff)
+	{
+		return;
+	}
+
 	// Erase old peers
-	auto const now = std::chrono::system_clock::now ();
 	auto const from = nano::milliseconds_since_epoch (now - config.erase_cutoff);
 	auto const to = nano::milliseconds_since_epoch (now);
 	for (auto const & endpoint : store.peer.find_outside (transaction, from, to))
