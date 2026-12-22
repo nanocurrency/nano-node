@@ -570,8 +570,8 @@ int main (int argc, char * const * argv)
 		}
 		else if (vm.count ("debug_opencl"))
 		{
-			bool error (false);
-			nano::opencl_environment environment (error);
+			bool error = !nano::opencl_loaded;
+			nano::opencl_environment environment;
 			if (!error)
 			{
 				unsigned short platform (0);
