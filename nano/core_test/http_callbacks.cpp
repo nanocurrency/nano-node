@@ -5,14 +5,18 @@
 #include <nano/boost/beast/http.hpp>
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/files.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/fork_cache.hpp>
 #include <nano/node/http_callbacks.hpp>
+#include <nano/node/node_observers.hpp>
+#include <nano/node/node_scope_guard.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/transport/inproc.hpp>
 #include <nano/node/vote_processor.hpp>
+#include <nano/secure/election_status.hpp>
 #include <nano/test_common/common.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -299,4 +303,55 @@ TEST (http_callbacks, max_in_flight)
 	ASSERT_TIMELY_EQ (5s, second_request.wait_for (0s), std::future_status::ready);
 	ASSERT_NE (std::string::npos, second_request.get ().find (change3->hash ().to_string ()));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::http_callbacks, nano::stat::detail::overfill));
+}
+
+/*
+ * A node that is built but not started can already be told of a confirmation, as block_confirm does on the inactive node behind --debug_rpc
+ * Its callback waits for the node to start and is sent then
+ */
+TEST (http_callbacks, confirmation_before_start)
+{
+	nano::test::system system;
+
+	// The test listens for the callback on a port of its own, and reads one request whenever it polls the context
+	boost::asio::io_context io_ctx;
+	boost::asio::ip::tcp::acceptor acceptor{ io_ctx, boost::asio::ip::tcp::endpoint{ boost::asio::ip::address_v6::loopback (), 0 } };
+	boost::asio::ip::tcp::socket socket{ io_ctx };
+	boost::beast::flat_buffer buffer;
+	boost::beast::http::request<boost::beast::http::string_body> request;
+	bool received = false;
+	acceptor.async_accept (socket, [&] (boost::system::error_code const & accept_error) {
+		if (!accept_error)
+		{
+			boost::beast::http::async_read (socket, buffer, request, [&] (boost::system::error_code const & read_error, std::size_t) {
+				received = !read_error;
+			});
+		}
+	});
+
+	// The node is built with callbacks configured but not started
+	nano::node_config config = system.default_config ();
+	config.http_callbacks->address = "::1";
+	config.http_callbacks->port = acceptor.local_endpoint ().port ();
+	config.http_callbacks->target = "/";
+	nano::node_scope_guard node{ std::make_shared<nano::node> (nano::unique_path (), config, system.work, nano::node_flags{}) };
+
+	// The cemented genesis block is reported confirmed, as block_confirm reports a block that is already cemented
+	nano::block_confirmation_info const confirmation{
+		.status = { .winner = nano::dev::genesis, .block_count = 1 },
+		.type = nano::confirmation_type::active_confirmation_height,
+		.account = nano::dev::genesis_key.pub,
+		.amount = nano::dev::constants.genesis_amount,
+	};
+	node->observers.block_confirmed.notify (confirmation);
+
+	// The callback is taken up but nothing is sent yet
+	ASSERT_EQ (1, node->stats.count (nano::stat::type::http_callbacks_notified, nano::stat::detail::block_confirmed));
+	ASSERT_EQ (1, node->http_callbacks.in_flight ());
+	ASSERT_EQ (0, node->stats.count (nano::stat::type::http_callbacks, nano::stat::detail::initiate));
+
+	// Starting the node sends it, and the target receives the confirmation
+	node->start ();
+	ASSERT_TIMELY (5s, (io_ctx.poll (), received));
+	ASSERT_NE (std::string::npos, request.body ().find (nano::dev::genesis->hash ().to_string ()));
 }
