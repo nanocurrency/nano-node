@@ -578,6 +578,10 @@ public:
 	void search_receivable_all ();
 	// Receives a cemented send into every local wallet that holds its destination
 	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
+	// Receive minimum, the smallest amount the wallets receive on their own
+	nano::amount get_receive_minimum () const;
+	// Changes the receive minimum until the node restarts, leaving the configured one as it is
+	void set_receive_minimum (nano::amount const & amount);
 
 	// Wallet actions queue
 	// Runs the queued actions on the calling thread until the wallets stop
@@ -677,6 +681,9 @@ private:
 
 	// Local representatives as the last completed refresh counted them, none before the first one or with voting disabled
 	nano::locked<std::optional<representative_counts>> rep_counts;
+
+	// Receive minimum in effect, which starts out as the configured one
+	nano::locked<nano::amount> receive_minimum;
 
 	// Lets one full refresh of the local representatives run at a time, so that the counts published last are the newest, taken before mutex
 	nano::mutex reps_refresh_mutex;
