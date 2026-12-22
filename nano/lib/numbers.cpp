@@ -323,6 +323,15 @@ bool nano::public_key::decode_account (std::string const & source)
 	return error;
 }
 
+namespace
+{
+// Hex numbers have no sign, but the stream extractors take one: a minus negates the number, and Boost's throws when no digit follows
+bool has_sign (std::string const & text)
+{
+	return text.find_first_of ("+-") != std::string::npos;
+}
+}
+
 /*
  * uint256_union
  */
@@ -372,7 +381,7 @@ void nano::uint256_union::encode_hex (std::ostream & stream) const
 bool nano::uint256_union::decode_hex (std::string const & text)
 {
 	auto error (false);
-	if (!text.empty () && text.size () <= 64)
+	if (!text.empty () && text.size () <= 64 && !has_sign (text))
 	{
 		std::stringstream stream (text);
 		stream << std::hex << std::noshowbase;
@@ -457,7 +466,7 @@ void nano::uint512_union::encode_hex (std::ostream & stream) const
 
 bool nano::uint512_union::decode_hex (std::string const & text)
 {
-	auto error (text.size () > 128);
+	auto error = text.size () > 128 || has_sign (text);
 	if (!error)
 	{
 		std::stringstream stream (text);
@@ -607,7 +616,7 @@ void nano::uint128_union::encode_hex (std::ostream & stream) const
 
 bool nano::uint128_union::decode_hex (std::string const & text)
 {
-	auto error (text.size () > 32);
+	auto error = text.size () > 32 || has_sign (text);
 	if (!error)
 	{
 		std::stringstream stream (text);
@@ -929,7 +938,7 @@ namespace
 template <typename Key>
 std::optional<Key> try_parse_key (std::string const & text)
 {
-	// decode_hex alone would zero-pad missing digits and take a 0x prefix or a minus sign
+	// decode_hex alone would zero-pad missing digits and take a 0x prefix
 	auto const is_hex_digit = [] (char c) {
 		return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 	};
