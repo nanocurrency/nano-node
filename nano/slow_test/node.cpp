@@ -1927,7 +1927,7 @@ TEST (node, aggressive_flooding)
 		nano::keypair keypair;
 		ASSERT_TRUE (node_wallet.second->set_representative (keypair.pub));
 		node_wallet.second->insert_adhoc (keypair.prv);
-		auto block (wallet1.send_action ({ .source = nano::dev::genesis_key.pub, .destination = keypair.pub, .amount = large_amount }).value ());
+		auto block (wallet1.send ({ .source = nano::dev::genesis_key.pub, .destination = keypair.pub, .amount = large_amount }).value ());
 		ASSERT_NE (nullptr, block);
 		genesis_blocks.push_back (block);
 	}
@@ -2003,7 +2003,7 @@ TEST (node, send_single_many_peers)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (1)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }));
+	ASSERT_TRUE (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }));
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - system.nodes[0]->config.receive_minimum.number (), system.nodes[0]->balance (nano::dev::genesis_key.pub));
 	ASSERT_TRUE (system.nodes[0]->balance (key2.pub).is_zero ());
 	ASSERT_TIMELY (3.5min, std::all_of (system.nodes.begin (), system.nodes.end (), [&] (std::shared_ptr<nano::node> const & node_a) { return !node_a->balance (key2.pub).is_zero (); }));
@@ -2139,7 +2139,7 @@ TEST (system, block_sequence)
 		{
 			std::cerr << "Block: " << std::to_string (i) << " ms: " << std::to_string (std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::system_clock::now () - start).count ()) << "\n";
 		}
-		auto block = wallet->send_action ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1 }).value ();
+		auto block = wallet->send ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1 }).value ();
 		debug_assert (block != nullptr);
 		blocks.push_back (block);
 	}

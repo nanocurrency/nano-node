@@ -48,7 +48,7 @@ TEST (system, DISABLED_generate_send_existing)
 	auto & node1 (*system.nodes[0]);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	nano::keypair stake_preserver;
-	auto send_block (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = stake_preserver.pub, .amount = nano::dev::constants.genesis_amount / 3 * 2, .work = true }).value ());
+	auto send_block (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = stake_preserver.pub, .amount = nano::dev::constants.genesis_amount / 3 * 2, .work = true }).value ());
 	auto info1 = node1.ledger.any.account_get (node1.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
 	ASSERT_TRUE (info1);
 	std::vector<nano::account> accounts;
@@ -102,7 +102,7 @@ TEST (system, DISABLED_generate_send_new)
 		ASSERT_EQ (node1.store.account.end (transaction), iterator1);
 	}
 	nano::keypair stake_preserver;
-	auto send_block (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = stake_preserver.pub, .amount = nano::dev::constants.genesis_amount / 3 * 2, .work = true }).value ());
+	auto send_block (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = stake_preserver.pub, .amount = nano::dev::constants.genesis_amount / 3 * 2, .work = true }).value ());
 	{
 		auto transaction = node1.ledger.tx_begin_write ();
 		nano::block_builder builder;

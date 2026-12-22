@@ -1386,7 +1386,7 @@ TEST (wallets, cancel_actions_on_stop)
 
 	// A send to itself leaves a receivable for the queued receive
 	auto amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, send);
 	nano::test::shared_counter cancelled;
 	auto callback = [cancelled] (auto const & made) {
@@ -1700,7 +1700,7 @@ TEST (wallets, destroyed_wallet_block_actions)
 
 	// A send to itself leaves the wallet a receivable, so each of the three actions could succeed
 	auto const amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, send);
 
 	// The wallet is destroyed while the test keeps its pointer
@@ -2043,10 +2043,10 @@ TEST (wallets, receive_cemented_send)
 
 	// Two sends to itself, the first one received by hand, so that only the second is still receivable once both are cemented
 	auto const amount = node.config.receive_minimum.number ();
-	auto received = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ();
+	auto received = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, received);
 	ASSERT_TRUE (wallet->receive_action ({ .account = source.pub, .send_hash = received->hash (), .amount = amount, .representative = source.pub }, nano::wallet::next_work::on_demand));
-	auto receivable = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ();
+	auto receivable = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, receivable);
 	nano::test::confirm (node.ledger, receivable);
 	ASSERT_EQ (0, wallets.actions.size ());
@@ -2241,7 +2241,7 @@ TEST (wallets, cancel_sync_actions_after_stop)
 
 	// A send to itself leaves a receivable for the receive
 	auto amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, send);
 	wallets.stop ();
 

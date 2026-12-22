@@ -1310,17 +1310,7 @@ auto wallet::change_action (change_params params, next_work next) -> result<std:
 	return submit_block (block, params.account, next, details);
 }
 
-auto wallet::send_action (send_params params, next_work next) -> result<std::shared_ptr<nano::block>>
-{
-	auto const sent = send_action_impl (params, next, /* id */ std::nullopt);
-	if (!sent)
-	{
-		return sent.error ();
-	}
-	return sent.value ().block;
-}
-
-auto wallet::send_action_impl (send_params params, next_work next, std::optional<std::string> const & id) -> result<send_result>
+auto wallet::send_action (send_params params, next_work next, std::optional<std::string> const & id) -> result<send_result>
 {
 	// What there is to complete: a new block, or nothing when the send was made earlier under the same id
 	struct prepared_send
@@ -1519,13 +1509,15 @@ uint64_t wallet::work_or_cached (nano::store::transaction const & wallet_txn, na
 	return cached ? cached.value () : 0;
 }
 
-auto wallet::change (change_params params) -> result<std::shared_ptr<nano::block>>
+auto wallet::change (change_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
-	change_async (params, [&promise] (auto const & changed) {
+	change_async (
+	params, [&promise] (auto const & changed) {
 		promise.set_value (changed);
-	});
+	},
+	next);
 	return future.get ();
 }
 
@@ -1537,13 +1529,15 @@ void wallet::change_async (change_params params, block_callback callback, next_w
 	queue_action (params.account, wallets::high_priority, std::move (run), std::move (callback));
 }
 
-auto wallet::receive (receive_params params) -> result<std::shared_ptr<nano::block>>
+auto wallet::receive (receive_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
-	receive_async (params, [&promise] (auto const & received) {
+	receive_async (
+	params, [&promise] (auto const & received) {
 		promise.set_value (received);
-	});
+	},
+	next);
 	return future.get ();
 }
 
@@ -1555,11 +1549,12 @@ void wallet::receive_async (receive_params params, block_callback callback, next
 	queue_action (params.account, params.amount, std::move (run), std::move (callback));
 }
 
-auto wallet::send (send_params params) -> result<std::shared_ptr<nano::block>>
+auto wallet::send (send_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::promise<result<std::shared_ptr<nano::block>>> promise;
 	auto future = promise.get_future ();
-	send_async (params, [&promise] (auto const & sent) {
+	send_async (
+	params, [&promise] (auto const & sent) {
 		// A send without an id always comes with its block
 		if (sent)
 		{
@@ -1569,14 +1564,15 @@ auto wallet::send (send_params params) -> result<std::shared_ptr<nano::block>>
 		{
 			promise.set_value (sent.error ());
 		}
-	});
+	},
+	next);
 	return future.get ();
 }
 
 void wallet::send_async (send_params params, send_callback callback, next_work next, std::optional<std::string> id)
 {
 	auto run = [params, callback, next, id = std::move (id)] (wallet & wallet) {
-		callback (wallet.send_action_impl (params, next, id));
+		callback (wallet.send_action (params, next, id));
 	};
 	queue_action (params.source, wallets::high_priority, std::move (run), std::move (callback));
 }

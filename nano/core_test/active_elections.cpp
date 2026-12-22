@@ -429,12 +429,12 @@ TEST (active_elections, DISABLED_keep_local)
 	nano::keypair key6{};
 
 	wallet.insert_adhoc (nano::dev::genesis_key.prv);
-	auto const send1 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = node.config.receive_minimum.number () }).value ();
-	auto const send2 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node.config.receive_minimum.number () }).value ();
-	auto const send3 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key3.pub, .amount = node.config.receive_minimum.number () }).value ();
-	auto const send4 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key4.pub, .amount = node.config.receive_minimum.number () }).value ();
-	auto const send5 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key5.pub, .amount = node.config.receive_minimum.number () }).value ();
-	auto const send6 = wallet.send_action ({ .source = nano::dev::genesis_key.pub, .destination = key6.pub, .amount = node.config.receive_minimum.number () }).value ();
+	auto const send1 = wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = node.config.receive_minimum.number () }).value ();
+	auto const send2 = wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node.config.receive_minimum.number () }).value ();
+	auto const send3 = wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = key3.pub, .amount = node.config.receive_minimum.number () }).value ();
+	auto const send4 = wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = key4.pub, .amount = node.config.receive_minimum.number () }).value ();
+	auto const send5 = wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = key5.pub, .amount = node.config.receive_minimum.number () }).value ();
+	auto const send6 = wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = key6.pub, .amount = node.config.receive_minimum.number () }).value ();
 	ASSERT_NE (nullptr, send1);
 	ASSERT_NE (nullptr, send2);
 	ASSERT_NE (nullptr, send3);
@@ -1273,7 +1273,7 @@ TEST (active_elections, confirmation_consistency)
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	for (unsigned i = 0; i < 10; ++i)
 	{
-		auto block (system.wallet (0)->send_action ({ .source = nano::dev::genesis_key.pub, .destination = nano::public_key (), .amount = node.config.receive_minimum.number () }).value ());
+		auto block (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = nano::public_key (), .amount = node.config.receive_minimum.number () }).value ());
 		ASSERT_NE (nullptr, block);
 		ASSERT_TIMELY (5s, node.block_confirmed (block->hash ()));
 		ASSERT_NO_ERROR (system.poll_until_true (1s, [&node, &block, i] {
