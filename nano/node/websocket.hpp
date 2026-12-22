@@ -1,6 +1,7 @@
 #pragma once
 
-#include <nano/boost/asio/steady_timer.hpp>
+#include <nano/lib/asio/accept_loop.hpp>
+#include <nano/lib/async.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/work.hpp>
 #include <nano/node/endpoint.hpp>
@@ -14,6 +15,7 @@
 
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -338,41 +340,42 @@ namespace websocket
 		void unsubscribe_all ();
 	};
 
-	/** Creates a new session for each incoming connection */
+	// Creates a new session for each incoming connection
 	class listener final : public std::enable_shared_from_this<listener>
 	{
 	public:
 		listener (nano::websocket::config const &, nano::logger &, nano::node &, nano::wallet::wallets & wallets_a, boost::asio::io_context & io_ctx_a, boost::asio::ip::tcp::endpoint endpoint_a);
 
-		/** Listen on the endpoint and start accepting connections, throws if the endpoint cannot be listened on */
+		// Listen on the endpoint and start accepting connections, throws if the endpoint cannot be listened on
 		void run ();
 
-		/** Close all websocket sessions and stop listening for new connections */
+		/*
+		 * Close all websocket sessions and stop listening for new connections
+		 * Waits for the accept loop to end, so the io_context must be running and the caller must not be one of its threads
+		 * A listener that ran must be stopped before it is released
+		 */
 		void stop ();
 
-		/** Broadcast block confirmation. The content of the message depends on subscription options (such as "include_block") */
+		// Broadcast a block confirmation, whose content depends on each session's subscription options (such as "include_block")
 		void broadcast_confirmation (nano::block_confirmation_info const & confirmation, std::string const & subtype);
 
-		/** Broadcast \p message to all session subscribing to the message topic. */
+		// Broadcast the message to every session subscribing to its topic
 		void broadcast (nano::websocket::message message_a);
 
-		/** Port the listener accepts connections on */
-		std::uint16_t listening_port ();
+		// Port the listener accepts connections on, none while it is not listening
+		std::optional<std::uint16_t> listening_port () const;
 
 		nano::wallet::wallets & get_wallets () const
 		{
 			return wallets;
 		}
 
-		/**
-		 * Per-topic subscribers check. Relies on all sessions correctly increasing and
-		 * decreasing the subscriber counts themselves.
-		 */
+		// Per-topic subscribers check, which relies on all sessions correctly increasing and decreasing the subscriber counts themselves
 		bool any_subscriber (nano::websocket::topic const & topic_a) const
 		{
 			return subscriber_count (topic_a) > 0;
 		}
-		/** Getter for subscriber count of a specific topic*/
+		// Getter for subscriber count of a specific topic
 		std::size_t subscriber_count (nano::websocket::topic const & topic_a) const
 		{
 			return topic_subscriber_count[static_cast<std::size_t> (topic_a)];
@@ -380,20 +383,30 @@ namespace websocket
 
 		nano::container_info container_info () const;
 
-	public: // Testing
-		/** Serve an accepted connection and accept the next one, or after a failed accept wait before accepting again */
-		void on_accept (boost::system::error_code ec_a);
-
 	private:
-		/** A websocket session can increase and decrease subscription counts. */
+		// A websocket session can increase and decrease subscription counts
 		friend nano::websocket::session;
 
-		/** Start accepting the next connection. The caller holds sessions_mutex */
-		void accept ();
+		// Hands the accept loop's connections and failed accepts to the listener, whose methods for them stay private
+		struct accept_handler final
+		{
+			nano::websocket::listener & owner;
 
-		/** Adds to subscription count of a specific topic*/
+			void on_accept (nano::async::tcp_accept_loop::socket_type);
+			void on_accept_error (boost::system::error_code const &);
+		};
+
+		// Starts a session for each accepted connection until the listener stops, and reports an exception that ends the accept loop
+		boost::asio::awaitable<void> run_impl ();
+
+		// Starts a session on an accepted connection, unless the listener is stopping
+		void on_accept (nano::async::tcp_accept_loop::socket_type);
+		// Counts and logs a failed accept
+		void on_accept_error (boost::system::error_code const &);
+
+		// Adds to subscription count of a specific topic
 		void increase_subscriber_count (nano::websocket::topic const & topic_a);
-		/** Removes from subscription count of a specific topic*/
+		// Removes from subscription count of a specific topic
 		void decrease_subscriber_count (nano::websocket::topic const & topic_a);
 
 		nano::websocket::config const & config;
@@ -401,18 +414,28 @@ namespace websocket
 		nano::node & node;
 		nano::wallet::wallets & wallets;
 
-		/** Bound when the listener runs, so a node that is built but never started does not hold it */
+		// Bound when the listener runs, so a node that is built but never started does not hold it
 		boost::asio::ip::tcp::endpoint const endpoint;
 
+		// The accept loop runs on this strand, and nothing else uses the acceptor while the loop runs
+		nano::async::strand strand;
+		// Listens on the endpoint while the listener runs
 		boost::asio::ip::tcp::acceptor acceptor;
-		socket_type socket;
+		// The accept loop, started by run and ended by stop
+		nano::async::task task;
+		// Keeps run and stop apart, so that a stop never misses the accept loop of a concurrent run
+		nano::mutex mutex;
 
-		/** Holds back the next accept after a failed one */
-		boost::asio::steady_timer accept_timer;
+		// Port the acceptor listens on, none while it is not listening
+		std::optional<std::uint16_t> port;
 
+		// Guards the sessions and the port, which other threads read while run, stop and the accept loop change them
 		mutable nano::mutex sessions_mutex;
+		// Sessions the listener accepted, held weakly so that each ends on its own
 		std::vector<std::weak_ptr<session>> sessions;
+		// Number of sessions subscribed to each topic
 		std::array<std::atomic<std::size_t>, number_topics> topic_subscriber_count;
+		// Set once stop begins, after which the listener neither runs again nor serves new connections
 		std::atomic<bool> stopped{ false };
 	};
 }

@@ -26,6 +26,8 @@ add_library(
   ${PLATFORM_SOURCES}
   asio.hpp
   asio.cpp
+  asio/accept_loop.hpp
+  asio/accept_loop.cpp
   assert.hpp
   assert.cpp
   background_pacer.hpp
