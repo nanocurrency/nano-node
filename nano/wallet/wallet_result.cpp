@@ -2,11 +2,6 @@
 
 #include <system_error>
 
-void nano::throw_exception_from_error (nano::error_wallet const & error, boost::source_location const &)
-{
-	throw std::system_error (make_error_code (error));
-}
-
 nano::error_wallet nano::wallet::to_error_wallet (std::exception const & error, nano::error_wallet fallback)
 {
 	auto const * held = dynamic_cast<std::system_error const *> (&error);

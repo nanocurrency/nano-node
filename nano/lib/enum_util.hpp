@@ -2,8 +2,12 @@
 
 #include <nano/lib/assert.hpp>
 
+#include <boost/assert/source_location.hpp>
+
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <type_traits>
 #include <vector>
 
 #include <magic_enum.hpp>
@@ -125,5 +129,20 @@ constexpr T enum_convert (S value)
 		return *conv;
 	},
 	value, T{});
+}
+
+// Lets value () of a failed boost::system::result throw when its error is an enum of this namespace: a std::system_error where the enum is registered as error codes, otherwise a std::runtime_error naming the case
+template <typename Error>
+	requires std::is_enum_v<Error>
+[[noreturn]] void throw_exception_from_error (Error const & error, boost::source_location const &)
+{
+	if constexpr (std::is_error_code_enum_v<Error>)
+	{
+		throw std::system_error (make_error_code (error));
+	}
+	else
+	{
+		throw std::runtime_error (std::string{ nano::enum_to_string (error) });
+	}
 }
 }
