@@ -601,7 +601,7 @@ void nano::test::system::generate_send_new (nano::node & node_a, std::vector<nan
 	}
 	if (!amount.is_zero ())
 	{
-		auto pub_result = node_a.wallets.all_wallets ().begin ()->second->deterministic_insert ();
+		auto pub_result = node_a.wallets.all_wallets ().begin ()->second->insert_deterministic ();
 		debug_assert (pub_result);
 		accounts_a.push_back (pub_result.value ());
 		[[maybe_unused]] auto const sent = wallet (0)->send ({ .source = source, .destination = pub_result.value (), .amount = amount });

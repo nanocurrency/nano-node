@@ -1056,9 +1056,9 @@ TEST (node, fork_no_vote_quorum)
 	auto & node2 (*system.nodes[1]);
 	auto & node3 (*system.nodes[2]);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	auto key4 = system.wallet (0)->deterministic_insert ().value ();
+	auto key4 = system.wallet (0)->insert_deterministic ().value ();
 	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key4, .amount = nano::dev::constants.genesis_amount / 4 });
-	auto key1 = system.wallet (1)->deterministic_insert ().value ();
+	auto key1 = system.wallet (1)->insert_deterministic ().value ();
 	ASSERT_TRUE (system.wallet (1)->set_representative (key1));
 	auto block = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1, .amount = node1.config.receive_minimum.number () }).value ();
 	ASSERT_NE (nullptr, block);
@@ -1080,7 +1080,7 @@ TEST (node, fork_no_vote_quorum)
 	nano::test::process (node1, { send1 });
 	nano::test::process (node2, { send1 });
 	nano::test::process (node3, { send1 });
-	auto key2 = system.wallet (2)->deterministic_insert ().value ();
+	auto key2 = system.wallet (2)->insert_deterministic ().value ();
 	auto send2 = nano::send_block_builder ()
 				 .previous (block->hash ())
 				 .destination (key2)

@@ -735,7 +735,7 @@ TEST (rpc, account_move)
 	ASSERT_TRUE (source->accounts ().empty ());
 
 	// Moving keys into the wallet that already holds them keeps the imported and the seed entry intact
-	auto deterministic = destination->deterministic_insert (nano::wallet::next_work::on_demand);
+	auto deterministic = destination->insert_deterministic (nano::wallet::next_work::on_demand);
 	ASSERT_TRUE (deterministic);
 	entry.put ("", deterministic.value ().to_account ());
 	request.get_child ("accounts").push_back (std::make_pair ("", entry));
@@ -1269,7 +1269,7 @@ TEST (rpc, account_history)
 	}
 
 	// Test filtering
-	auto account2 = system.wallet (0)->deterministic_insert ().value ();
+	auto account2 = system.wallet (0)->insert_deterministic ().value ();
 	auto send2 (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = account2, .amount = node0->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send2);
 	auto receive2 (system.wallet (0)->receive ({ .account = send2->destination (), .send_hash = send2->hash (), .amount = node0->config.receive_minimum.number (), .representative = account2 }).value ());
@@ -2701,7 +2701,7 @@ TEST (rpc, account_remove)
 {
 	nano::test::system system0;
 	auto node = add_ipc_enabled_node (system0);
-	auto key1 = system0.wallet (0)->deterministic_insert ().value ();
+	auto key1 = system0.wallet (0)->insert_deterministic ().value ();
 	ASSERT_TRUE (system0.wallet (0)->exists (key1));
 	auto const rpc_ctx = add_rpc (system0, node);
 	boost::property_tree::ptree request;
@@ -3225,9 +3225,9 @@ TEST (rpc, deterministic_key)
 	auto node = add_ipc_enabled_node (system0);
 	auto seed = system0.wallet (0)->get_seed ();
 	ASSERT_TRUE (seed);
-	auto account0 = system0.wallet (0)->deterministic_insert ().value ();
-	auto account1 = system0.wallet (0)->deterministic_insert ().value ();
-	auto account2 = system0.wallet (0)->deterministic_insert ().value ();
+	auto account0 = system0.wallet (0)->insert_deterministic ().value ();
+	auto account1 = system0.wallet (0)->insert_deterministic ().value ();
+	auto account2 = system0.wallet (0)->insert_deterministic ().value ();
 	auto const rpc_ctx = add_rpc (system0, node);
 	boost::property_tree::ptree request;
 	request.put ("action", "deterministic_key");
@@ -3574,9 +3574,9 @@ TEST (rpc, wallet_info)
 	auto send2 (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1 }).value ());
 	ASSERT_TIMELY (5s, node->block_confirmed (send2->hash ()));
 
-	auto account = system.wallet (0)->deterministic_insert ().value ();
+	auto account = system.wallet (0)->insert_deterministic ().value ();
 	ASSERT_TRUE (system.wallet (0)->remove_account (account));
-	account = system.wallet (0)->deterministic_insert ().value ();
+	account = system.wallet (0)->insert_deterministic ().value ();
 	auto const rpc_ctx = add_rpc (system, node);
 	boost::property_tree::ptree request;
 	request.put ("action", "wallet_info");
@@ -5910,7 +5910,7 @@ TEST (rpc, wallet_add_watch)
 	auto wallet = system.wallet (0);
 	nano::keypair owned;
 	ASSERT_TRUE (wallet->insert_adhoc (owned.prv, nano::wallet::next_work::on_demand));
-	auto deterministic = wallet->deterministic_insert (nano::wallet::next_work::on_demand);
+	auto deterministic = wallet->insert_deterministic (nano::wallet::next_work::on_demand);
 	ASSERT_TRUE (deterministic);
 	auto const rpc_ctx = add_rpc (system, node);
 	boost::property_tree::ptree request;
@@ -6000,7 +6000,7 @@ TEST (rpc, online_reps)
 	auto weight2 (item2->second.get<std::string> ("weight"));
 	ASSERT_EQ (node2->weight (nano::dev::genesis_key.pub).convert_to<std::string> (), weight2);
 	// Test accounts filter
-	auto new_rep = system.wallet (1)->deterministic_insert ().value ();
+	auto new_rep = system.wallet (1)->insert_deterministic ().value ();
 	auto send (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = new_rep, .amount = node1->config.receive_minimum.number () }).value ());
 	ASSERT_NE (nullptr, send);
 	ASSERT_TIMELY (10s, node2->block (send->hash ()));
@@ -8151,7 +8151,7 @@ TEST (rpc, malformed_seed_or_key)
 	auto const rpc_ctx = add_rpc (system, node);
 	// The wallet holds an account of its seed, which the wallet actions must leave alone
 	auto wallet = system.wallet (0);
-	auto account = wallet->deterministic_insert ().value ();
+	auto account = wallet->insert_deterministic ().value ();
 	auto seed = wallet->get_seed ().value ();
 	auto const wallet_id = node->wallets.wallet_ids ().front ().to_string ();
 	// A block for sign, which reads the key only once it has something to sign
@@ -8479,7 +8479,7 @@ TEST (rpc, account_remove_refused)
 	auto node = add_ipc_enabled_node (system);
 	auto const rpc_ctx = add_rpc (system, node);
 	auto wallet = system.wallet (0);
-	auto const held = wallet->deterministic_insert (nano::wallet::next_work::on_demand).value ();
+	auto const held = wallet->insert_deterministic (nano::wallet::next_work::on_demand).value ();
 	boost::property_tree::ptree request;
 	request.put ("action", "account_remove");
 	request.put ("wallet", node->wallets.wallet_ids ().front ().to_string ());

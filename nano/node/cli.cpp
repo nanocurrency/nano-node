@@ -331,7 +331,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				{
 					if (wallet->enter_password (password))
 					{
-						auto pub_result = wallet->deterministic_insert ();
+						auto pub_result = wallet->insert_deterministic ();
 						if (pub_result)
 						{
 							std::cout << boost::str (boost::format ("Account: %1%\n") % pub_result.value ().to_account ());

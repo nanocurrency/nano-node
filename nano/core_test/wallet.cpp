@@ -103,7 +103,7 @@ TEST (wallet_store, fetch_locked)
 	ASSERT_TRUE (wallet.valid_password (transaction));
 	nano::keypair key1;
 	ASSERT_EQ (key1.pub, wallet.insert_adhoc (transaction, wallet.unlock (transaction).value (), key1.prv));
-	auto key2 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key2 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	ASSERT_FALSE (key2.is_zero ());
 	nano::raw_key key3;
 	key3 = 1;
@@ -577,7 +577,7 @@ TEST (wallet_store, deterministic_keys)
 	ASSERT_EQ (0, wallet.deterministic_index_get (transaction));
 	wallet.deterministic_index_set (transaction, 1);
 	ASSERT_EQ (1, wallet.deterministic_index_get (transaction));
-	auto key4 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key4 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	auto key5_result = wallet.fetch (transaction, key4);
 	ASSERT_TRUE (key5_result);
 	ASSERT_EQ (key3, key5_result.value ());
@@ -586,9 +586,9 @@ TEST (wallet_store, deterministic_keys)
 	ASSERT_EQ (1, wallet.deterministic_index_get (transaction));
 	ASSERT_TRUE (wallet.erase (transaction, key4));
 	ASSERT_FALSE (wallet.exists (transaction, key4));
-	auto key8 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key8 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	ASSERT_EQ (key4, key8);
-	auto key6 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key6 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	auto key7_result = wallet.fetch (transaction, key6);
 	ASSERT_TRUE (key7_result);
 	ASSERT_NE (key5_result.value (), key7_result.value ());
@@ -617,18 +617,18 @@ TEST (wallet_store, reseed)
 	wallet.seed_set (transaction, wallet.unlock (transaction).value (), seed1);
 	auto seed3 = wallet.seed (transaction, wallet.unlock (transaction).value ());
 	ASSERT_EQ (seed1, seed3);
-	auto key1 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key1 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	ASSERT_EQ (1, wallet.deterministic_index_get (transaction));
 	wallet.seed_set (transaction, wallet.unlock (transaction).value (), seed2);
 	ASSERT_EQ (0, wallet.deterministic_index_get (transaction));
 	auto seed4 = wallet.seed (transaction, wallet.unlock (transaction).value ());
 	ASSERT_EQ (seed2, seed4);
-	auto key2 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key2 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	ASSERT_NE (key1, key2);
 	wallet.seed_set (transaction, wallet.unlock (transaction).value (), seed1);
 	auto seed5 = wallet.seed (transaction, wallet.unlock (transaction).value ());
 	ASSERT_EQ (seed1, seed5);
-	auto key3 (wallet.deterministic_insert (transaction, wallet.unlock (transaction).value ()));
+	auto key3 (wallet.insert_deterministic (transaction, wallet.unlock (transaction).value ()));
 	ASSERT_EQ (key1, key3);
 }
 
@@ -825,10 +825,10 @@ TEST (wallet, insert_deterministic_locked)
 	ASSERT_FALSE (wallet->is_locked ());
 	ASSERT_FALSE (wallet->enter_password (""));
 	ASSERT_TRUE (wallet->is_locked ());
-	auto insert_result = wallet->deterministic_insert ();
+	auto insert_result = wallet->insert_deterministic ();
 	ASSERT_FALSE (insert_result);
 	ASSERT_EQ (insert_result.error (), nano::error_wallet::wallet_locked);
-	ASSERT_EQ (wallet->deterministic_insert (uint32_t{ 1 }).error (), nano::error_wallet::wallet_locked);
+	ASSERT_EQ (wallet->insert_deterministic (uint32_t{ 1 }).error (), nano::error_wallet::wallet_locked);
 }
 
 /*
@@ -850,7 +850,7 @@ TEST (wallet, insert_lock_race)
 	});
 	for (int i = 0; i < 100; ++i)
 	{
-		auto insert_result = wallet->deterministic_insert (nano::wallet::next_work::on_demand);
+		auto insert_result = wallet->insert_deterministic (nano::wallet::next_work::on_demand);
 		ASSERT_TRUE (insert_result || insert_result.error () == nano::error_wallet::wallet_locked);
 	}
 	done = true;
@@ -1679,8 +1679,8 @@ TEST (wallet, precache_opened_deterministic_accounts)
 	ASSERT_EQ (first->account (), wallet->change_seed (seed).value ().account);
 	auto second = open (1);
 	auto third = open (2);
-	ASSERT_EQ (second->account (), wallet->deterministic_insert (nano::wallet::next_work::precache).value ());
-	ASSERT_EQ (third->account (), wallet->deterministic_insert (2u).value ());
+	ASSERT_EQ (second->account (), wallet->insert_deterministic (nano::wallet::next_work::precache).value ());
+	ASSERT_EQ (third->account (), wallet->insert_deterministic (2u).value ());
 
 	// The cached work of each account is valid for a block after its open block
 	for (auto const & block : { first, second, third })
@@ -1705,7 +1705,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 	ASSERT_NE (nullptr, source);
 
 	// The destination holds a seed account with cached work, and the source holds the same key as an imported one
-	auto account = destination->deterministic_insert (nano::wallet::next_work::on_demand);
+	auto account = destination->insert_deterministic (nano::wallet::next_work::on_demand);
 	ASSERT_TRUE (account);
 	auto prv = destination->fetch_prv (account.value ());
 	ASSERT_TRUE (prv);
@@ -1773,7 +1773,7 @@ TEST (wallet_store, deterministic_restore_existing_entries)
 
 	// Indexes 4 and 5 already sign, as an imported copy and as a seed entry, and both hold cached work
 	ASSERT_EQ (pub[4], wallet.insert_adhoc (transaction, cipher, prv[4]));
-	ASSERT_EQ (pub[5], wallet.deterministic_insert (transaction, cipher, 5u).account);
+	ASSERT_EQ (pub[5], wallet.insert_deterministic (transaction, cipher, 5u).account);
 	ASSERT_TRUE (wallet.work_put (transaction, pub[4], 9));
 	ASSERT_TRUE (wallet.work_put (transaction, pub[5], 9));
 
@@ -1810,7 +1810,7 @@ TEST (wallet_store, deterministic_restore_existing_entries)
  * Allocating the next seed account skips the indexes the wallet can already sign for and no others
  * A watch-only entry or key data that cannot sign at the next index gets the seed key, and that account is handed out
  */
-TEST (wallet_store, deterministic_insert_existing_entries)
+TEST (wallet_store, insert_deterministic_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
 	auto transaction (backend.tx_begin_write ());
@@ -1833,27 +1833,27 @@ TEST (wallet_store, deterministic_insert_existing_entries)
 	ASSERT_TRUE (wallet.insert_watch (transaction, pub[0]));
 	ASSERT_EQ (pub[1], wallet.insert_adhoc (transaction, cipher, prv[1]));
 	wallet.entry_put_raw (transaction, pub[2], nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 9));
-	ASSERT_EQ (pub[4], wallet.deterministic_insert (transaction, cipher, 4u).account);
-	ASSERT_EQ (pub[5], wallet.deterministic_insert (transaction, cipher, 5u).account);
+	ASSERT_EQ (pub[4], wallet.insert_deterministic (transaction, cipher, 4u).account);
+	ASSERT_EQ (pub[5], wallet.insert_deterministic (transaction, cipher, 5u).account);
 	ASSERT_EQ (0, wallet.deterministic_index_get (transaction));
 
 	// The watched account at the next index gets its seed key and is handed out
-	ASSERT_EQ (pub[0], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (pub[0], wallet.insert_deterministic (transaction, cipher));
 	ASSERT_EQ (1, wallet.deterministic_index_get (transaction));
 	ASSERT_EQ (nano::wallet::key_type::deterministic, wallet.key_type (wallet.entry_get_raw (transaction, pub[0])));
 	ASSERT_EQ (prv[0], wallet.fetch (transaction, cipher, pub[0]).value ());
 
 	// The imported copy is skipped and stays imported, the unusable entry after it is replaced and handed out
-	ASSERT_EQ (pub[2], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (pub[2], wallet.insert_deterministic (transaction, cipher));
 	ASSERT_EQ (3, wallet.deterministic_index_get (transaction));
 	ASSERT_EQ (nano::wallet::key_type::adhoc, wallet.key_type (wallet.entry_get_raw (transaction, pub[1])));
 	ASSERT_EQ (nano::wallet::key_type::deterministic, wallet.key_type (wallet.entry_get_raw (transaction, pub[2])));
 	ASSERT_EQ (prv[2], wallet.fetch (transaction, cipher, pub[2]).value ());
 
 	// A free index is allocated next, then both seed accounts inserted by index are skipped
-	ASSERT_EQ (pub[3], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (pub[3], wallet.insert_deterministic (transaction, cipher));
 	ASSERT_EQ (4, wallet.deterministic_index_get (transaction));
-	ASSERT_EQ (pub[6], wallet.deterministic_insert (transaction, cipher));
+	ASSERT_EQ (pub[6], wallet.insert_deterministic (transaction, cipher));
 	ASSERT_EQ (7, wallet.deterministic_index_get (transaction));
 }
 
@@ -1879,7 +1879,7 @@ TEST (wallet_store, import_existing_entries)
 	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_wallet::bad_private_key);
 
 	// It already signs for two more, as a seed account and as an imported key, both with cached work
-	auto seeded = destination.deterministic_insert (transaction, cipher);
+	auto seeded = destination.insert_deterministic (transaction, cipher);
 	auto seeded_prv = destination.fetch (transaction, cipher, seeded).value ();
 	nano::keypair imported;
 	ASSERT_EQ (imported.pub, destination.insert_adhoc (transaction, cipher, imported.prv));
@@ -1938,7 +1938,7 @@ TEST (wallet_store, move_existing_entries)
 	ASSERT_EQ (destination.fetch (transaction, cipher, unusable.pub).error (), nano::error_wallet::bad_private_key);
 
 	// It already signs for two more, as a seed account and as an imported key, both with cached work
-	auto seeded = destination.deterministic_insert (transaction, cipher);
+	auto seeded = destination.insert_deterministic (transaction, cipher);
 	auto seeded_prv = destination.fetch (transaction, cipher, seeded).value ();
 	nano::keypair imported;
 	ASSERT_EQ (imported.pub, destination.insert_adhoc (transaction, cipher, imported.prv));
@@ -2015,7 +2015,7 @@ TEST (wallet, insert_watch_accounts)
  * Creating the account at an explicit seed index writes its seed entry unless the wallet can already sign for that account, and reports which it did
  * An imported key and a seed entry keep their type and cached work, the cursor stays put, and a later seed change leaves the imported key in place
  */
-TEST (wallet_store, deterministic_insert_index_existing_entries)
+TEST (wallet_store, insert_deterministic_index_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
 	auto transaction (backend.tx_begin_write ());
@@ -2049,7 +2049,7 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 
 	// Index 5 is an imported key and a first call at index 6 writes its seed entry, then both get cached work
 	ASSERT_EQ (pub[5], wallet.insert_adhoc (transaction, cipher, prv[5]));
-	auto const first = wallet.deterministic_insert (transaction, cipher, 6u);
+	auto const first = wallet.insert_deterministic (transaction, cipher, 6u);
 	ASSERT_EQ (pub[6], first.account);
 	ASSERT_EQ (put_outcome::written, first.outcome);
 	ASSERT_TRUE (wallet.work_put (transaction, pub[5], 9));
@@ -2059,7 +2059,7 @@ TEST (wallet_store, deterministic_insert_index_existing_entries)
 	std::vector<put_outcome> const expected{ put_outcome::written, put_outcome::written, put_outcome::written, put_outcome::written, put_outcome::written, put_outcome::kept, put_outcome::kept };
 	for (uint32_t index = 0; index < 7; ++index)
 	{
-		auto const inserted = wallet.deterministic_insert (transaction, cipher, index);
+		auto const inserted = wallet.insert_deterministic (transaction, cipher, index);
 		ASSERT_EQ (pub[index], inserted.account) << index;
 		ASSERT_EQ (expected[index], inserted.outcome) << index;
 	}
@@ -2268,7 +2268,7 @@ TEST (wallet_store, work_put)
 	nano::keypair watched;
 	nano::keypair absent;
 	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
-	auto const seeded = wallet.deterministic_insert (transaction, cipher);
+	auto const seeded = wallet.insert_deterministic (transaction, cipher);
 	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
 
 	// The accounts with a key take the work
@@ -2395,7 +2395,7 @@ TEST (wallet_store, work_get)
 	nano::keypair watched;
 	nano::keypair absent;
 	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));
-	auto const seeded = wallet.deterministic_insert (transaction, cipher);
+	auto const seeded = wallet.insert_deterministic (transaction, cipher);
 	ASSERT_TRUE (wallet.insert_watch (transaction, watched.pub));
 
 	// The accounts with a key read as zero until work is cached for them
@@ -2505,7 +2505,7 @@ TEST (wallet, entries)
 	nano::keypair adhoc;
 	ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallet->set_work (adhoc.pub, /* work */ 42));
-	ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 	nano::keypair watched;
 	ASSERT_TRUE (wallet->insert_watch (watched.pub));
 	auto const entries = wallet->entries ();
@@ -2555,7 +2555,7 @@ TEST (wallet_store, account_count)
 	ASSERT_EQ (0, wallet.account_count (transaction));
 
 	// A seed account, an imported key and a watched account all count, the same as the accounts listed
-	wallet.deterministic_insert (transaction, cipher);
+	wallet.insert_deterministic (transaction, cipher);
 	nano::keypair imported;
 	nano::keypair watched;
 	ASSERT_EQ (imported.pub, wallet.insert_adhoc (transaction, cipher, imported.prv));

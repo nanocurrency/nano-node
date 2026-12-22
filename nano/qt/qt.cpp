@@ -223,7 +223,7 @@ nano_qt::accounts::accounts (nano_qt::wallet & wallet_a) :
 		this->wallet.pop_main_stack ();
 	});
 	QObject::connect (create_account, &QPushButton::released, [this] () {
-		auto result = this->wallet.wallet_m->deterministic_insert ();
+		auto result = this->wallet.wallet_m->insert_deterministic ();
 		if (result)
 		{
 			show_button_success (*create_account);
@@ -1710,7 +1710,7 @@ nano::wallet::wallet_result<void> nano_qt::wallet::select_wallet (nano::wallet_i
 	else
 	{
 		// Creating an account needs the seed, so this fails on a locked wallet
-		auto inserted = wallet_l->deterministic_insert ();
+		auto inserted = wallet_l->insert_deterministic ();
 		if (!inserted)
 		{
 			return inserted.error ();

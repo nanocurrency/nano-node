@@ -610,7 +610,7 @@ TEST (wallets, rep_scan)
 	{
 		for (auto i (0); i < 10000; ++i)
 		{
-			wallet->deterministic_insert ();
+			wallet->insert_deterministic ();
 		}
 	}
 	auto begin (std::chrono::steady_clock::now ());

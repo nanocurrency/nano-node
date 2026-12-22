@@ -119,7 +119,7 @@ TEST (wallets, create_from_json)
 		auto wallets = make_wallets (node);
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		auto account_result = wallet->deterministic_insert ();
+		auto account_result = wallet->insert_deterministic ();
 		ASSERT_TRUE (account_result);
 		account = account_result.value ();
 		wallet->serialize_json (json);
@@ -691,9 +691,9 @@ TEST (wallets, rep_keys_cache_insert_adhoc_qualifying)
 }
 
 /*
- * deterministic_insert with explicit index should update the rep keys cache
+ * insert_deterministic with explicit index should update the rep keys cache
  */
-TEST (wallets, rep_keys_cache_deterministic_insert_index)
+TEST (wallets, rep_keys_cache_insert_deterministic_index)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
@@ -747,7 +747,7 @@ TEST (wallets, rep_keys_cache_deterministic_insert_index)
 
 	// Set the seed and insert at index 0
 	system.wallet (0)->change_seed (seed);
-	auto result = system.wallet (0)->deterministic_insert (uint32_t{ 0 });
+	auto result = system.wallet (0)->insert_deterministic (uint32_t{ 0 });
 	ASSERT_TRUE (result);
 	ASSERT_EQ (det_pub, result.value ());
 
@@ -1159,7 +1159,7 @@ TEST (configured_wallet, lost_config)
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	auto wallet = system.wallet (0);
-	auto inserted = wallet->deterministic_insert ();
+	auto inserted = wallet->insert_deterministic ();
 	ASSERT_TRUE (inserted);
 	auto path = nano::unique_path ();
 	std::filesystem::create_directories (path);
@@ -1577,7 +1577,7 @@ TEST (wallets, destroyed_wallet_reads)
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
 	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
-	ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 	ASSERT_EQ (1, wallet->get_deterministic_index ());
 
 	// The wallet is destroyed while the test keeps its pointer, as a scan or an RPC handler does
@@ -1644,8 +1644,8 @@ TEST (wallets, destroyed_wallet_writes)
 	// Adding accounts reports the wallet as gone
 	nano::keypair added;
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, nano::wallet::next_work::on_demand).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (nano::wallet::next_work::on_demand).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_deterministic (nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_deterministic (uint32_t{ 1 }, nano::wallet::next_work::on_demand).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch (added.pub).error ());
 	nano::raw_key seed;
@@ -1926,7 +1926,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	wallets2.reload ();
 	auto held = wallets2.open (id);
 	ASSERT_NE (nullptr, held);
-	ASSERT_TRUE (held->deterministic_insert (nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (held->insert_deterministic (nano::wallet::next_work::on_demand));
 	ASSERT_EQ (1, held->accounts ().size ());
 
 	// Destroyed through wallets1, it is dropped and closed by the next reload of wallets2
@@ -1935,7 +1935,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	ASSERT_EQ (nullptr, wallets2.open (id));
 	EXPECT_TRUE (held->is_locked ());
 	EXPECT_TRUE (held->accounts ().empty ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->deterministic_insert (nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->insert_deterministic (nano::wallet::next_work::on_demand).error ());
 }
 
 /*
@@ -1968,7 +1968,7 @@ TEST (wallets, destroy_concurrent_operations)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 
 		// The reader lists the accounts and the writer adds one, each counting what it saw of the wallet
 		std::atomic<bool> done{ false };
@@ -1993,7 +1993,7 @@ TEST (wallets, destroy_concurrent_operations)
 		std::thread writer ([&] () {
 			while (!done)
 			{
-				auto const inserted = wallet->deterministic_insert (nano::wallet::next_work::on_demand);
+				auto const inserted = wallet->insert_deterministic (nano::wallet::next_work::on_demand);
 				if (inserted)
 				{
 					++writes_live;

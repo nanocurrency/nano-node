@@ -340,7 +340,7 @@ TEST (rpc, wallet_concurrent_lock_create)
 
 		// The wallet must be functional again once unlocked
 		ASSERT_TRUE (wallet->enter_password (""));
-		ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 	}
 }
 
@@ -363,7 +363,7 @@ TEST (rpc, wallet_concurrent_destroy_use)
 		auto id (nano::random_wallet_id ());
 		auto wallet = node->wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->deterministic_insert (nano::wallet::next_work::on_demand));
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 
 		std::vector<boost::property_tree::ptree> requests;
 		requests.push_back (account_list_request (id));
@@ -436,7 +436,7 @@ TEST (rpc, account_remove_concurrent)
 	// Repeated rounds give the removals more chances to overlap
 	for (auto round = 0; round < 10; ++round)
 	{
-		auto account = wallet->deterministic_insert (nano::wallet::next_work::on_demand);
+		auto account = wallet->insert_deterministic (nano::wallet::next_work::on_demand);
 		ASSERT_TRUE (account);
 
 		std::vector<boost::property_tree::ptree> requests (4, account_remove_request (id, account.value ()));

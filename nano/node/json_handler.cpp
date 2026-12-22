@@ -563,7 +563,7 @@ void nano::json_handler::account_create ()
 				}
 				else
 				{
-					auto key_result = wallet->deterministic_insert (index.value (), next);
+					auto key_result = wallet->insert_deterministic (index.value (), next);
 					if (key_result)
 					{
 						rpc_l->response_l.put ("account", key_result.value ().to_account ());
@@ -576,7 +576,7 @@ void nano::json_handler::account_create ()
 			}
 			else
 			{
-				auto key_result = wallet->deterministic_insert (next);
+				auto key_result = wallet->insert_deterministic (next);
 				if (key_result)
 				{
 					rpc_l->response_l.put ("account", key_result.value ().to_account ());
@@ -968,7 +968,7 @@ void nano::json_handler::accounts_create ()
 			// TODO: this should be atomic, either all accounts are created or none
 			for (decltype (count) i = 0; i < count; ++i)
 			{
-				auto key_result = wallet->deterministic_insert (next);
+				auto key_result = wallet->insert_deterministic (next);
 				if (!key_result)
 				{
 					rpc_l->ec = key_result.error ();

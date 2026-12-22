@@ -183,7 +183,7 @@ TEST (cli, wallet_malformed_seed_or_key)
 		nano::inactive_node node (path, flags);
 		auto wallet = node.node->wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		account = wallet->deterministic_insert ().value ();
+		account = wallet->insert_deterministic ().value ();
 		seed = wallet->get_seed ().value ();
 	}
 
