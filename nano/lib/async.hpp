@@ -39,51 +39,56 @@ inline asio::awaitable<nano::io_result<void>> sleep_for (auto duration)
 }
 
 // How a coroutine run through `settle` ended
+template <typename Value>
 struct settled
 {
-	boost::system::error_code ec; // Error it returned or threw, error_common::exception for an exception without a code
+	nano::io_result<Value> result; // What it returned, or the error of what it threw, error_common::exception for an exception without a code
 	std::optional<std::string> unexpected; // Message of the exception it threw, which nothing is expected to do
 };
 
 // Awaits a coroutine to its end and reports how it ended, letting no exception through
-template <typename Result>
-	requires std::same_as<Result, void> || std::same_as<Result, nano::io_result<void>>
-asio::awaitable<nano::async::settled> settle (asio::awaitable<Result> body)
+template <typename Value>
+asio::awaitable<nano::async::settled<Value>> settle (asio::awaitable<nano::io_result<Value>> body)
 {
-	nano::async::settled ended;
+	boost::system::error_code thrown;
+	std::optional<std::string> unexpected;
 	try
 	{
-		if constexpr (std::same_as<Result, void>)
-		{
-			co_await std::move (body);
-		}
-		else
-		{
-			auto const result = co_await std::move (body);
-			ended.ec = result.error (); // Empty on success
-		}
+		auto result = co_await std::move (body);
+		co_return nano::async::settled<Value>{ std::move (result), std::nullopt };
 	}
 	catch (boost::system::system_error const & ex)
 	{
-		ended.ec = ex.code ();
-		ended.unexpected = ex.what ();
+		thrown = ex.code ();
+		unexpected = ex.what ();
 	}
 	catch (std::system_error const & ex)
 	{
-		ended.ec = ex.code ();
-		ended.unexpected = ex.what ();
+		thrown = ex.code ();
+		unexpected = ex.what ();
 	}
 	catch (std::exception const & ex)
 	{
-		ended.ec = std::error_code{ nano::error_common::exception };
-		ended.unexpected = ex.what ();
+		thrown = std::error_code{ nano::error_common::exception };
+		unexpected = ex.what ();
 	}
 	catch (...)
 	{
-		ended.ec = std::error_code{ nano::error_common::exception };
-		ended.unexpected = "unknown exception";
+		thrown = std::error_code{ nano::error_common::exception };
+		unexpected = "unknown exception";
 	}
-	co_return ended;
+	co_return nano::async::settled<Value>{ nano::io_result<Value>{ boost::system::in_place_error, thrown }, std::move (unexpected) };
+}
+
+// Awaits a coroutine without a result to its end and reports how it ended, letting no exception through
+inline asio::awaitable<nano::async::settled<void>> settle (asio::awaitable<void> body)
+{
+	// It settles as a coroutine that succeeds once it ends
+	auto succeed = [] (asio::awaitable<void> body) -> asio::awaitable<nano::io_result<void>> {
+		co_await std::move (body);
+		co_return nano::io_success ();
+	};
+	co_return co_await nano::async::settle (succeed (std::move (body)));
 }
 
 /**

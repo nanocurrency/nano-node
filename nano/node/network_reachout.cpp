@@ -1,3 +1,4 @@
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/network_formatting.hpp>
 #include <nano/lib/thread_roles.hpp>
@@ -187,10 +188,10 @@ void nano::network_reachout::trigger ()
 	condition.notify_all ();
 }
 
-void nano::network_reachout::reachout (std::string const & address_a, uint16_t port_a, nano::transport::connect_callback callback_a)
+void nano::network_reachout::reachout (std::string const & address, uint16_t port, nano::transport::connect_callback callback)
 {
 	auto node_l (node.shared_from_this ());
-	resolver.async_resolve (address_a, std::to_string (port_a), [this, node_l, address_a, port_a, callback = std::move (callback_a)] (boost::system::error_code const & ec, boost::asio::ip::tcp::resolver::results_type results) {
+	resolver.async_resolve (address, std::to_string (port), [this, node_l, address, port, callback = std::move (callback)] (boost::system::error_code const & ec, boost::asio::ip::tcp::resolver::results_type results) {
 		if (!ec)
 		{
 			for (auto const & i : results)
@@ -209,7 +210,7 @@ void nano::network_reachout::reachout (std::string const & address_a, uint16_t p
 		}
 		else
 		{
-			node.logger.error (nano::log::type::network, "Error resolving address for reachout: {}:{} ({})", address_a, port_a, ec.message ());
+			node.logger.error (nano::log::type::network, "Error resolving address for reachout: {}:{} ({})", address, port, ec.message ());
 		}
 	});
 }
@@ -226,7 +227,11 @@ void nano::network_reachout::reachout_preconfigured ()
 	for (auto const & peer : node.config.preconfigured_peers)
 	{
 		reachout (peer, node.network_params.network.default_node_port, [node_l = node.shared_from_this (), peer] (nano::tcp_endpoint const & endpoint, std::error_code ec) {
-			if (ec)
+			if (ec == nano::error_handshake::channel_duplicate)
+			{
+				node_l->logger.debug (nano::log::type::network, "Already connected to preconfigured peer '{}' ({})", peer, endpoint);
+			}
+			else if (ec)
 			{
 				// Log connection failures to explicitly configured peers, so misconfiguration is visible
 				node_l->logger.paced (1h, peer).warn (nano::log::type::network, "Failed to connect to preconfigured peer '{}' ({}): {}", peer, endpoint, nano::log::as_error (ec));

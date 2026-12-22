@@ -173,8 +173,19 @@ public:
 	nano::container_info container_info () const;
 
 public: // Handshake
-	// Whether the response signs the cookie sent on its connection, none when no query is awaiting one, and is not this node, another genesis or a version this node does not accept
-	bool verify_handshake_response (nano::messages::node_id_handshake::response_payload const & response, std::optional<nano::uint256_union> const & cookie);
+	// Verdict on a peer's handshake response
+	enum class handshake_verdict
+	{
+		accepted, // Signs the cookie sent on its connection, from another node on the same genesis in a version this node accepts
+		own_node_id, // Carries this node's own id
+		unsupported_version, // Comes in a version this node does not accept
+		genesis_mismatch, // Names another genesis
+		missing_cookie, // Arrived on a connection with no query awaiting a response
+		invalid_signature, // Does not sign the cookie sent on its connection
+	};
+
+	// Checks a response against the cookie sent on its connection, none when no query is awaiting one
+	handshake_verdict check_handshake_response (nano::messages::node_id_handshake::response_payload const & response, std::optional<nano::uint256_union> const & cookie);
 	// A handshake query with a fresh cookie for the peer to sign
 	nano::messages::node_id_handshake::query_payload prepare_handshake_query () const;
 	// A handshake response with this node's id and whatever the version carries of salt, genesis and capabilities, none for a version this node does not answer in
@@ -214,6 +225,9 @@ private:
 public:
 	static std::size_t const buffer_size = 512;
 };
+
+// Maps a handshake response verdict to how the handshake goes, still going when accepted
+nano::transport::handshake_status to_handshake_status (nano::network::handshake_verdict);
 }
 
 template <std::ranges::input_range Channels>

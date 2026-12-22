@@ -175,3 +175,40 @@ TEST (socket_timeout, write_after_send)
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp, nano::stat::detail::tcp_write_error));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp, nano::stat::detail::tcp_io_timeout_drop, nano::stat::dir::out));
 }
+
+/*
+ * async_close closes the socket without waiting and runs its callback once the socket is closed, with no error.
+ * Closing it again reports the same, since the socket stays closed
+ */
+TEST (socket, async_close)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// A socket connected to a listener that holds the connection
+	nano::test::peer_listener listener{ node };
+	auto const socket = std::make_shared<nano::transport::tcp_socket> (node);
+	ASSERT_FALSE (socket->blocking_connect (listener.endpoint ()));
+
+	// The callback hears the close once the socket is closed
+	nano::test::shared_result<boost::system::error_code, bool> closed;
+	socket->async_close ([closed, socket] (boost::system::error_code const & ec) {
+		closed.set (ec, socket->alive ());
+	});
+	ASSERT_TIMELY (5s, closed.is_set ());
+	auto const [ec, alive] = closed.get ();
+	ASSERT_FALSE (ec);
+	ASSERT_FALSE (alive);
+
+	// A second close finds it closed and reports the same
+	nano::test::shared_result<boost::system::error_code> again;
+	socket->async_close ([again] (boost::system::error_code const & ec) {
+		again.set (ec);
+	});
+	ASSERT_TIMELY (5s, again.is_set ());
+	auto const [second] = again.get ();
+	ASSERT_FALSE (second);
+
+	// The blocking close waits for the strand and the checkup task, so the test holds the last reference when the socket goes
+	socket->close ();
+}
