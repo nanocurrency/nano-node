@@ -33,12 +33,6 @@ void nano::thread_pool::stop ()
 	{
 		stopped = true;
 
-		// TODO: Is this still needed?
-#if defined(BOOST_ASIO_HAS_IOCP)
-		// A hack needed for Windows to prevent deadlock during destruction, described here: https://github.com/chriskohlhoff/asio/issues/431
-		boost::asio::use_service<boost::asio::detail::win_iocp_io_context> (*thread_pool_impl).stop ();
-#endif
-
 		lock.unlock ();
 
 		thread_pool_impl->stop ();
