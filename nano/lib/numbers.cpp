@@ -325,7 +325,7 @@ bool nano::public_key::decode_account (std::string const & source)
 
 namespace
 {
-// Hex numbers have no sign, but the stream extractors take one: a minus negates the number, and Boost's throws when no digit follows
+// Unsigned numbers have no sign, but the stream extractors take one: a minus negates the number, and in hex text Boost's throws when no digit follows
 bool has_sign (std::string const & text)
 {
 	return text.find_first_of ("+-") != std::string::npos;
@@ -416,7 +416,7 @@ void nano::uint256_union::encode_dec (std::ostream & stream) const
 
 bool nano::uint256_union::decode_dec (std::string const & text)
 {
-	auto error (text.size () > 78 || (text.size () > 1 && text.front () == '0') || (!text.empty () && text.front () == '-'));
+	auto error = text.size () > 78 || (text.size () > 1 && text.front () == '0') || has_sign (text);
 	if (!error)
 	{
 		std::stringstream stream (text);
@@ -648,7 +648,7 @@ void nano::uint128_union::encode_dec (std::ostream & stream) const
 
 bool nano::uint128_union::decode_dec (std::string const & text, bool decimal)
 {
-	auto error (text.size () > 39 || (text.size () > 1 && text.front () == '0' && !decimal) || (!text.empty () && text.front () == '-'));
+	auto error = text.size () > 39 || (text.size () > 1 && text.front () == '0' && !decimal) || has_sign (text);
 	if (!error)
 	{
 		std::stringstream stream (text);

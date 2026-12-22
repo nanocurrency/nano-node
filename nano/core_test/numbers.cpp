@@ -1179,3 +1179,37 @@ TEST (numbers, from_string_hex_no_digits)
 		ASSERT_EQ (5, value) << testing::PrintToString (text);
 	}
 }
+
+/*
+ * Decimal text that holds a sign is refused by all three decimal decoders, also when whitespace in front hides it from a look at the first character.
+ * The digits behind a minus sign would otherwise decode as the negated number.
+ */
+TEST (numbers, decode_dec_sign)
+{
+	std::vector<std::string> const texts{
+		"-", // A minus sign alone
+		"+", // A plus sign alone
+		" -", // A sign behind a space
+		"-5", // A negative number
+		"+5", // A positive number
+		" -5", // A negative number behind a space
+		"\t-5", // A negative number behind a tab
+		" +5", // A positive number behind a space
+		"-0", // Negative zero
+		"5-", // A sign behind a number
+		"5+5", // A sign inside a number
+	};
+
+	// No decoder takes any of them
+	for (auto const & text : texts)
+	{
+		ASSERT_TRUE (nano::uint128_union{}.decode_dec (text)) << testing::PrintToString (text);
+		ASSERT_TRUE (nano::uint128_union{}.decode_dec (text, nano::nano_ratio)) << testing::PrintToString (text);
+		ASSERT_TRUE (nano::uint256_union{}.decode_dec (text)) << testing::PrintToString (text);
+	}
+
+	// Without the sign, the number behind the space decodes
+	nano::uint256_union value;
+	ASSERT_FALSE (value.decode_dec (" 5"));
+	ASSERT_EQ (5, value.number ());
+}
