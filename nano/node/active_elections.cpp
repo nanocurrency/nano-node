@@ -177,7 +177,7 @@ auto nano::active_elections::insert (std::shared_ptr<nano::block> const & block,
 				trigger (root);
 			};
 
-			result.election = std::make_shared<nano::election> (node, block, behavior, bucket, nullptr, nullptr, update_action);
+			result.election = std::make_shared<nano::election> (node, block, behavior, bucket, update_action);
 
 			// Store erased callback if provided
 			if (erased_callback)

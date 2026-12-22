@@ -103,7 +103,7 @@ TEST (active_elections, confirm_election_by_request)
 	ASSERT_FALSE (election->confirmed ());
 
 	// Expect that node2 has nobody to send a confirmation_request to (no reps)
-	ASSERT_EQ (0, election->confirmation_request_count);
+	ASSERT_EQ (0, election->get_status ().confirmation_request_count);
 
 	// Get random peer list (of size 1) from node2 -- so basically just node2
 	auto const peers = node2.network.random_set (1);
@@ -117,7 +117,7 @@ TEST (active_elections, confirm_election_by_request)
 
 	// There needs to be at least one request to get the election confirmed,
 	// Rep has this block already confirmed so should reply with final vote only
-	ASSERT_TIMELY (5s, election->confirmation_request_count >= 1);
+	ASSERT_TIMELY (5s, election->get_status ().confirmation_request_count >= 1);
 
 	// Expect election was confirmed
 	ASSERT_TIMELY (5s, election->confirmed ());
@@ -179,7 +179,7 @@ TEST (active_elections, confirm_frontier)
 	ASSERT_TIMELY (5s, nano::test::confirmed (node2, { send }));
 	ASSERT_TIMELY_EQ (5s, node2.ledger.cemented_count (), 2);
 	ASSERT_TIMELY (5s, node2.active.empty ());
-	ASSERT_GT (election2->confirmation_request_count, 0u);
+	ASSERT_GT (election2->get_status ().confirmation_request_count, 0u);
 }
 
 // Tests that confirming the other side of the initial fork works

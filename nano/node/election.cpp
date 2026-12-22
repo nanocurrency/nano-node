@@ -24,9 +24,7 @@ using namespace std::chrono;
  * election
  */
 
-nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> const & block_a, nano::election_behavior election_behavior_a, nano::bucket_index bucket_a, std::function<void (std::shared_ptr<nano::block> const &)> confirmation_action_a, std::function<void (nano::account const &)> vote_action_a, std::function<void (nano::qualified_root const &)> update_action_a) :
-	confirmation_action (std::move (confirmation_action_a)),
-	vote_action (std::move (vote_action_a)),
+nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> const & block_a, nano::election_behavior election_behavior_a, nano::bucket_index bucket_a, std::function<void (nano::qualified_root const &)> update_action_a) :
 	update_action (std::move (update_action_a)),
 	node (node_a),
 	pacing{ node_a.config.network_params.election },
@@ -41,74 +39,135 @@ nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> cons
 {
 }
 
-void nano::election::confirm_once (nano::unique_lock<nano::mutex> & lock)
+void nano::election::confirm_once (nano::election_effects & effects, std::chrono::steady_clock::time_point now)
 {
-	debug_assert (lock.owns_lock ());
 	debug_assert (!mutex.try_lock ());
 
 	// The record of a sealed election is final, a repeated or late confirmation attempt is a no-op
-	if (sealed_locked ())
+	if (!transition (nano::election_state::confirmed, effects, now))
 	{
-		node.stats.inc (nano::stat::type::election, nano::stat::detail::confirm_once_failed);
-		lock.unlock ();
 		return;
 	}
 
-	state_m = nano::election_state::confirmed;
-	state_start = std::chrono::steady_clock::now ();
-
 	election_end = std::chrono::system_clock::now (); // Timestamp as system time
-	election_duration = std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - election_start);
+	election_duration = duration (now);
 
-	auto const status_l = status_locked ();
+	effects.confirmed = status_locked ();
+}
 
-	node.active.recently_confirmed.put (qualified_root, status_l.winner->hash (), status_l);
+void nano::election::perform (nano::election_effects const & effects, std::chrono::steady_clock::time_point now)
+{
+	debug_assert (!mutex.try_lock ());
 
-	node.stats.inc (nano::stat::type::election, nano::stat::detail::confirm_once);
-
-	// The extended status copies the votes and blocks and tallies them, so it is only built when tracing can emit it
-	if constexpr (nano::is_tracing_enabled ())
+	if (effects.connect)
 	{
-		node.logger.trace (nano::log::type::election, nano::log::detail::election_confirmed,
-		nano::log::arg{ "id", id },
-		nano::log::arg{ "qualified_root", qualified_root },
-		nano::log::arg{ "status", extended_status_locked () });
+		node.vote_router.connect (effects.connect.value (), shared_from_this ());
 	}
 
-	node.logger.debug (nano::log::type::election, "Election confirmed with winner: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms, confirmation requests: {})",
-	status_l.winner->hash (),
-	to_string (behavior_m),
-	to_string (state_m),
-	status_l.voter_count,
-	status_l.block_count,
-	status_l.election_duration.count (),
-	status_l.confirmation_request_count);
+	if (effects.disconnect)
+	{
+		node.vote_router.disconnect (effects.disconnect.value (), shared_from_this ());
+	}
 
-	node.cementing_set.add (status_l.winner->hash (), shared_from_this ());
+	if (effects.unfilter)
+	{
+		node.network.filter.erase (*effects.unfilter);
+	}
 
-	lock.unlock ();
+	if (effects.switched)
+	{
+		auto const & change = effects.switched.value ();
 
-	if (update_action)
+		node.logger.debug (nano::log::type::election, "Winning fork changed from {} to {} for root: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms)",
+		change.previous,
+		change.winner->hash (),
+		qualified_root,
+		to_string (behavior_m),
+		to_string (state_m),
+		ballot.voter_count (),
+		ballot.block_count (),
+		duration (now).count ());
+
+		// The new winner might be missing from the ledger if its fork was processed first, force reprocessing
+		node.block_processor.force (change.winner);
+	}
+
+	if (effects.vote)
+	{
+		auto const & intent = effects.vote.value ();
+		bool const is_final = intent.type == nano::vote_type::final;
+
+		node.stats.inc (nano::stat::type::election, nano::stat::detail::broadcast_vote);
+		node.stats.inc (nano::stat::type::election, is_final ? nano::stat::detail::broadcast_vote_final : nano::stat::detail::broadcast_vote_normal);
+
+		node.logger.trace (nano::log::type::election, nano::log::detail::broadcast_vote,
+		nano::log::arg{ "id", id },
+		nano::log::arg{ "qualified_root", qualified_root },
+		nano::log::arg{ "hash", intent.hash },
+		nano::log::arg{ "type", is_final ? "final" : "normal" });
+
+		node.vote_generator.vote (intent, bucket);
+	}
+
+	if (effects.confirmed)
+	{
+		auto const & status_l = effects.confirmed.value ();
+
+		node.active.recently_confirmed.put (qualified_root, status_l.winner->hash (), status_l);
+
+		node.stats.inc (nano::stat::type::election, nano::stat::detail::confirm_once);
+
+		// The extended status copies the votes and blocks and tallies them, so it is only built when tracing can emit it
+		if constexpr (nano::is_tracing_enabled ())
+		{
+			node.logger.trace (nano::log::type::election, nano::log::detail::election_confirmed,
+			nano::log::arg{ "id", id },
+			nano::log::arg{ "qualified_root", qualified_root },
+			nano::log::arg{ "status", extended_status_locked () });
+		}
+
+		node.logger.debug (nano::log::type::election, "Election confirmed with winner: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms, confirmation requests: {})",
+		status_l.winner->hash (),
+		to_string (behavior_m),
+		to_string (state_m),
+		status_l.voter_count,
+		status_l.block_count,
+		status_l.election_duration.count (),
+		status_l.confirmation_request_count);
+
+		// The block might get rolled back while the election is confirming, reprocess it to ensure it is present in the ledger
+		node.block_processor.add (status_l.winner, nano::block_source::election);
+
+		node.cementing_set.add (status_l.winner->hash (), shared_from_this ());
+	}
+
+	if (effects.expired)
+	{
+		if constexpr (nano::is_tracing_enabled ())
+		{
+			node.logger.trace (nano::log::type::election, nano::log::detail::election_expired,
+			nano::log::arg{ "id", id },
+			nano::log::arg{ "qualified_root", qualified_root },
+			nano::log::arg{ "status", extended_status_locked () });
+		}
+	}
+
+	if (effects.changed && update_action)
 	{
 		node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
 			update_action_l (qualified_root_l);
 		});
 	}
-
-	if (confirmation_action)
-	{
-		node.election_workers.post ([status_l, confirmation_action_l = confirmation_action] () {
-			confirmation_action_l (status_l.winner);
-		});
-	}
 }
 
-bool nano::election::valid_change (nano::election_state expected_a, nano::election_state desired_a) const
+bool nano::election::can_transition (nano::election_state desired) const
 {
-	switch (expected_a)
+	debug_assert (!mutex.try_lock ());
+
+	switch (state_m)
 	{
 		case nano::election_state::passive:
-			switch (desired_a)
+			switch (desired)
 			{
 				case nano::election_state::active:
 				case nano::election_state::confirmed:
@@ -120,7 +179,7 @@ bool nano::election::valid_change (nano::election_state expected_a, nano::electi
 			}
 			break;
 		case nano::election_state::active:
-			switch (desired_a)
+			switch (desired)
 			{
 				case nano::election_state::confirmed:
 				case nano::election_state::expired_unconfirmed:
@@ -131,7 +190,7 @@ bool nano::election::valid_change (nano::election_state expected_a, nano::electi
 			}
 			break;
 		case nano::election_state::confirmed:
-			switch (desired_a)
+			switch (desired)
 			{
 				case nano::election_state::expired_confirmed:
 					return true; // Valid
@@ -148,34 +207,28 @@ bool nano::election::valid_change (nano::election_state expected_a, nano::electi
 	return false;
 }
 
-bool nano::election::state_change (nano::election_state expected_a, nano::election_state desired_a)
+bool nano::election::transition (nano::election_state desired, nano::election_effects & effects, std::chrono::steady_clock::time_point now)
 {
-	bool result = true;
-	if (valid_change (expected_a, desired_a))
-	{
-		if (state_m == expected_a)
-		{
-			state_m = desired_a;
-			state_start = std::chrono::steady_clock::now ();
-			result = false;
+	debug_assert (!mutex.try_lock ());
 
-			if (update_action)
-			{
-				node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
-					update_action_l (qualified_root_l);
-				});
-			}
-		}
+	if (!can_transition (desired))
+	{
+		return false;
 	}
-	return result;
+
+	state_m = desired;
+	state_start = now;
+	effects.changed = true;
+
+	return true;
 }
 
 void nano::election::request_sent ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
 
-	pacing.request_sent (std::chrono::steady_clock::now ());
-	++confirmation_request_count;
+	pacing.request_sent (now);
 
 	node.stats.inc (nano::stat::type::election, nano::stat::detail::confirmation_request);
 	node.logger.debug (nano::log::type::election, "Sent confirmation request for root: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms, confirmation requests: {})",
@@ -184,13 +237,14 @@ void nano::election::request_sent ()
 	to_string (state_m),
 	ballot.voter_count (),
 	ballot.block_count (),
-	duration ().count (),
-	confirmation_request_count.load ());
+	duration (now).count (),
+	pacing.request_count ());
 }
 
 bool nano::election::transition_priority ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
 
 	if (behavior_m == nano::election_behavior::priority || behavior_m == nano::election_behavior::manual)
 	{
@@ -204,14 +258,11 @@ bool nano::election::transition_priority ()
 	node.logger.debug (nano::log::type::election, "Transitioned election behavior to priority from {} for root: {} (duration: {}ms)",
 	to_string (previous_behavior),
 	qualified_root,
-	duration ().count ());
+	duration (now).count ());
 
-	if (update_action)
-	{
-		node.election_workers.post ([qualified_root_l = qualified_root, update_action_l = update_action] () {
-			update_action_l (qualified_root_l);
-		});
-	}
+	nano::election_effects effects;
+	effects.changed = true;
+	perform (effects, now);
 
 	return true;
 }
@@ -219,14 +270,25 @@ bool nano::election::transition_priority ()
 bool nano::election::transition_active ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
-	return !state_change (nano::election_state::passive, nano::election_state::active); // Invert since false => success
+	auto const now = std::chrono::steady_clock::now ();
+
+	nano::election_effects effects;
+	bool const moved = transition (nano::election_state::active, effects, now);
+	perform (effects, now);
+
+	return moved;
 }
 
 nano::election::transition_result nano::election::cancel ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
+
+	nano::election_effects effects;
 	auto const previous = state_m;
-	state_change (state_m, nano::election_state::cancelled);
+	transition (nano::election_state::cancelled, effects, now);
+	perform (effects, now);
+
 	return { .previous = previous, .current = state_m };
 }
 
@@ -257,9 +319,10 @@ bool nano::election::failed () const
 void nano::election::flood_sent (nano::block_hash const & winner)
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
 
 	bool const initial = pacing.is_first_flood ();
-	pacing.flood_sent (winner, std::chrono::steady_clock::now ());
+	pacing.flood_sent (winner, now);
 
 	node.stats.inc (nano::stat::type::election, initial ? nano::stat::detail::broadcast_block_initial : nano::stat::detail::broadcast_block_repeat);
 
@@ -270,14 +333,15 @@ void nano::election::flood_sent (nano::block_hash const & winner)
 	to_string (state_m),
 	ballot.voter_count (),
 	ballot.block_count (),
-	duration ().count ());
+	duration (now).count ());
 }
 
 void nano::election::broadcast_sent (nano::block_hash const & winner)
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
 
-	pacing.directed_sent (winner, std::chrono::steady_clock::now ());
+	pacing.directed_sent (winner, now);
 
 	node.logger.debug (nano::log::type::election, "Sent current winner to reps: {} for root: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms)",
 	winner,
@@ -286,7 +350,7 @@ void nano::election::broadcast_sent (nano::block_hash const & winner)
 	to_string (state_m),
 	ballot.voter_count (),
 	ballot.block_count (),
-	duration ().count ());
+	duration (now).count ());
 }
 
 nano::election_status nano::election::status_locked () const
@@ -298,8 +362,8 @@ nano::election_status nano::election::status_locked () const
 		.final_tally = last_round.final_winner_weight,
 		.election_end = election_end,
 		.election_duration = election_duration,
-		.confirmation_request_count = confirmation_request_count,
-		.vote_broadcast_count = vote_broadcast_count,
+		.confirmation_request_count = pacing.request_count (),
+		.vote_broadcast_count = pacing.vote_count (),
 		.block_count = nano::narrow_cast<unsigned> (ballot.block_count ()),
 		.voter_count = nano::narrow_cast<unsigned> (ballot.voter_count ()),
 	};
@@ -313,12 +377,23 @@ nano::election_status nano::election::get_status () const
 
 nano::election_actions nano::election::tick (std::chrono::steady_clock::time_point now)
 {
-	nano::unique_lock<nano::mutex> lock{ mutex };
+	nano::lock_guard<nano::mutex> guard{ mutex };
+
+	nano::election_effects effects;
+	auto const actions = tick_locked (effects, now);
+	perform (effects, now);
+
+	return actions;
+}
+
+nano::election_actions nano::election::tick_locked (nano::election_effects & effects, std::chrono::steady_clock::time_point now)
+{
+	debug_assert (!mutex.try_lock ());
 
 	nano::election_actions actions;
 
 	// An election past its time to live expires, unless it confirmed while the mutex was being acquired
-	if (expire_if_overdue_locked (now))
+	if (expire_if_overdue_locked (effects, now))
 	{
 		actions.cleanup = true; // Election expired and should be cleaned up
 		return actions;
@@ -330,13 +405,13 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 		{
 			if (node.network_params.election.passive_duration < now - state_start)
 			{
-				state_change (nano::election_state::passive, nano::election_state::active);
+				transition (nano::election_state::active, effects, now);
 			}
 		}
 		break;
 		case nano::election_state::active:
 		{
-			broadcast_vote_locked (now);
+			broadcast_vote_locked (effects, now);
 			actions.flood_block = pacing.due_flood (ballot.winner ()->hash (), now);
 			actions.directed_broadcast = pacing.due_directed (ballot.winner ()->hash (), now);
 			actions.request_votes = pacing.due_request (now);
@@ -348,7 +423,7 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 			// Ensure the election winner is broadcast
 			actions.flood_block = pacing.due_flood (ballot.winner ()->hash (), now);
 			actions.directed_broadcast = pacing.due_directed (ballot.winner ()->hash (), now);
-			state_change (nano::election_state::confirmed, nano::election_state::expired_confirmed);
+			transition (nano::election_state::expired_confirmed, effects, now);
 		}
 		break;
 		case nano::election_state::expired_unconfirmed:
@@ -375,7 +450,7 @@ nano::election_actions nano::election::tick (std::chrono::steady_clock::time_poi
 	return actions;
 }
 
-bool nano::election::expire_if_overdue_locked (std::chrono::steady_clock::time_point now)
+bool nano::election::expire_if_overdue_locked (nano::election_effects & effects, std::chrono::steady_clock::time_point now)
 {
 	debug_assert (!mutex.try_lock ());
 
@@ -385,18 +460,12 @@ bool nano::election::expire_if_overdue_locked (std::chrono::steady_clock::time_p
 	}
 
 	// A cancelled or already expired election stays as it is
-	if (state_change (state_m, nano::election_state::expired_unconfirmed))
+	if (!transition (nano::election_state::expired_unconfirmed, effects, now))
 	{
 		return false;
 	}
 
-	if constexpr (nano::is_tracing_enabled ())
-	{
-		node.logger.trace (nano::log::type::election, nano::log::detail::election_expired,
-		nano::log::arg{ "id", id },
-		nano::log::arg{ "qualified_root", qualified_root },
-		nano::log::arg{ "status", extended_status_locked () });
-	}
+	effects.expired = true;
 
 	return true;
 }
@@ -422,7 +491,7 @@ nano::tally_map nano::election::tally () const
 	return ballot.tally ();
 }
 
-nano::election_ballot::round nano::election::evaluate_locked ()
+nano::election_ballot::round nano::election::evaluate_locked (nano::election_effects & effects)
 {
 	debug_assert (!mutex.try_lock ());
 
@@ -446,20 +515,7 @@ nano::election_ballot::round nano::election::evaluate_locked ()
 
 	if (round.winner->hash () != last_round.winner->hash ())
 	{
-		auto const previous_winner = last_round.winner->hash ();
-
-		node.logger.debug (nano::log::type::election, "Winning fork changed from {} to {} for root: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms)",
-		previous_winner,
-		round.winner->hash (),
-		qualified_root,
-		to_string (behavior_m),
-		to_string (state_m),
-		ballot.voter_count (),
-		ballot.block_count (),
-		duration ().count ());
-
-		// The new winner might be missing from the ledger if its fork was processed first, force reprocessing
-		node.block_processor.force (round.winner);
+		effects.switched = { .previous = last_round.winner->hash (), .winner = round.winner };
 	}
 
 	last_round = round;
@@ -467,28 +523,26 @@ nano::election_ballot::round nano::election::evaluate_locked ()
 	return round;
 }
 
-void nano::election::confirm_if_quorum (nano::unique_lock<nano::mutex> & lock_a)
+void nano::election::confirm_if_quorum (nano::election_effects & effects, std::chrono::steady_clock::time_point now)
 {
-	debug_assert (lock_a.owns_lock ());
+	debug_assert (!mutex.try_lock ());
 
-	auto const round = evaluate_locked ();
+	auto const round = evaluate_locked (effects);
 	if (round.quorum)
 	{
-		// The first quorum casts this node's final vote at once instead of at the next paced broadcast
-		if (!is_quorum.exchange (true))
+		// The first quorum casts this node's final vote at once, ahead of the next paced broadcast
+		if (!is_quorum)
 		{
+			is_quorum = true;
 			if (auto const intent = voting_for_locked ())
 			{
-				++vote_broadcast_count;
-				node.vote_generator.vote (intent.value (), bucket);
+				pacing.early_vote_sent ();
+				effects.vote = intent;
 			}
 		}
 		if (round.final_quorum)
 		{
-			// The block might get rolled back while the election is confirming, reprocess it to ensure it is present in the ledger
-			node.block_processor.add (round.winner, nano::block_source::election);
-			confirm_once (lock_a);
-			debug_assert (!lock_a.owns_lock ());
+			confirm_once (effects, now);
 		}
 	}
 }
@@ -501,10 +555,47 @@ std::shared_ptr<nano::block> nano::election::find (nano::block_hash const & hash
 
 nano::vote_code nano::election::vote (nano::account const & representative, uint64_t timestamp, nano::block_hash const & block_hash, nano::vote_source source, nano::rep_tier tier)
 {
-	nano::unique_lock<nano::mutex> lock{ mutex };
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
+
+	nano::election_effects effects;
+	auto const code = vote_locked (representative, timestamp, block_hash, source, tier, effects, now);
+
+	if (code == nano::vote_code::vote)
+	{
+		node.stats.inc (nano::stat::type::election, nano::stat::detail::vote);
+		node.stats.inc (nano::stat::type::election_vote, to_stat_detail (source));
+
+		node.logger.trace (nano::log::type::election, nano::log::detail::vote_processed,
+		nano::log::arg{ "id", id },
+		nano::log::arg{ "qualified_root", qualified_root },
+		nano::log::arg{ "representative", representative },
+		nano::log::arg{ "hash", block_hash },
+		nano::log::arg{ "final", nano::vote::is_final_timestamp (timestamp) },
+		nano::log::arg{ "timestamp", timestamp },
+		nano::log::arg{ "vote_source", source },
+		nano::log::arg{ "tier", tier });
+
+		node.logger.debug (nano::log::type::election, "Vote received for hash: {} from: {} for root: {} (final: {}, tier: {}, source: {})",
+		block_hash,
+		representative,
+		qualified_root,
+		nano::vote::is_final_timestamp (timestamp),
+		to_string (tier),
+		to_string (source));
+	}
+
+	perform (effects, now);
+
+	return code;
+}
+
+nano::vote_code nano::election::vote_locked (nano::account const & representative, uint64_t timestamp, nano::block_hash const & block_hash, nano::vote_source source, nano::rep_tier tier, nano::election_effects & effects, std::chrono::steady_clock::time_point now)
+{
+	debug_assert (!mutex.try_lock ());
 
 	// An overdue election ends before it tallies again, so no tally counts votes older than its time to live
-	expire_if_overdue_locked (std::chrono::steady_clock::now ());
+	expire_if_overdue_locked (effects, now);
 
 	// A sealed election no longer records votes; answer as the vote router does once the election is erased
 	if (sealed_locked ())
@@ -521,7 +612,7 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 		cooldown = nano::calculate_vote_cooldown (tier, node.network_params.election);
 	}
 
-	switch (ballot.vote (representative, timestamp, block_hash, cooldown, std::chrono::steady_clock::now ()))
+	switch (ballot.vote (representative, timestamp, block_hash, cooldown, now))
 	{
 		case nano::election_ballot::vote_result::replay:
 			return vote_code::replay;
@@ -534,44 +625,17 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 	// The vote may have been dispatched before an earlier update released the route of its unheld target, so route the target again
 	if (!ballot.contains_block (block_hash))
 	{
-		node.vote_router.connect (block_hash, shared_from_this ());
+		effects.connect = block_hash;
 	}
 
 	// Stop routing an unheld hash once no current vote references it
 	if (previous_vote && previous_vote->hash != block_hash && !ballot.contains_block (previous_vote->hash) && !ballot.has_vote_for (previous_vote->hash))
 	{
-		node.vote_router.disconnect (previous_vote->hash, shared_from_this ());
-	}
-
-	node.stats.inc (nano::stat::type::election, nano::stat::detail::vote);
-	node.stats.inc (nano::stat::type::election_vote, to_stat_detail (source));
-
-	node.logger.trace (nano::log::type::election, nano::log::detail::vote_processed,
-	nano::log::arg{ "id", id },
-	nano::log::arg{ "qualified_root", qualified_root },
-	nano::log::arg{ "representative", representative },
-	nano::log::arg{ "hash", block_hash },
-	nano::log::arg{ "final", nano::vote::is_final_timestamp (timestamp) },
-	nano::log::arg{ "timestamp", timestamp },
-	nano::log::arg{ "vote_source", source },
-	nano::log::arg{ "tier", tier });
-
-	node.logger.debug (nano::log::type::election, "Vote received for hash: {} from: {} for root: {} (final: {}, tier: {}, source: {})",
-	block_hash,
-	representative,
-	qualified_root,
-	nano::vote::is_final_timestamp (timestamp),
-	to_string (tier),
-	to_string (source));
-
-	// Runs for every counted vote, before the tally is evaluated
-	if (vote_action)
-	{
-		vote_action (representative);
+		effects.disconnect = previous_vote->hash;
 	}
 
 	// Re-evaluate quorum with the newly recorded vote
-	confirm_if_quorum (lock);
+	confirm_if_quorum (effects, now);
 
 	return vote_code::vote;
 }
@@ -579,22 +643,17 @@ nano::vote_code nano::election::vote (nano::account const & representative, uint
 bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
+	auto now = std::chrono::steady_clock::now ();
+
+	nano::election_effects effects;
 
 	// An overdue election ends before it tallies again
-	expire_if_overdue_locked (std::chrono::steady_clock::now ());
+	expire_if_overdue_locked (effects, now);
 
-	// A sealed election no longer admits blocks
-	if (sealed_locked ())
+	// Only the full ballot of a live election weighs a new block, so the cached votes behind it are looked up only then, without holding the election mutex
+	nano::uint128_t cached_tally{ 0 };
+	if (!sealed_locked () && ballot.full () && !ballot.contains_block (block->hash ()))
 	{
-		return false;
-	}
-
-	auto result = ballot.insert (block);
-
-	// Only a full ballot consults the cached tally, so try the plain insert first and pay the vote cache scan and weight lookups only on rejection
-	if (result.outcome == nano::election_ballot::insert_outcome::rejected)
-	{
-		// The ballot is full: look up the vote cache weight backing the new fork without holding the election mutex, then retry
 		lock.unlock ();
 
 		std::vector<nano::account> reps;
@@ -604,27 +663,38 @@ bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 		}
 
 		// One batched read, so a weight moving between two of these reps while they are summed is counted once
-		nano::uint128_t cached_tally{ 0 };
 		for (auto const & [rep, weight] : node.ledger.weights (reps))
 		{
 			cached_tally += weight;
 		}
 
 		lock.lock ();
-
-		if (sealed_locked ())
-		{
-			return false;
-		}
-
-		result = ballot.insert (block, cached_tally);
+		now = std::chrono::steady_clock::now ();
 	}
+
+	bool const admitted = publish_locked (block, cached_tally, effects, now);
+	perform (effects, now);
+
+	return admitted;
+}
+
+bool nano::election::publish_locked (std::shared_ptr<nano::block> const & block, nano::uint128_t cached_tally, nano::election_effects & effects, std::chrono::steady_clock::time_point now)
+{
+	debug_assert (!mutex.try_lock ());
+
+	// A sealed election no longer admits blocks
+	if (sealed_locked ())
+	{
+		return false;
+	}
+
+	auto const result = ballot.insert (block, cached_tally);
 
 	switch (result.outcome)
 	{
 		case nano::election_ballot::insert_outcome::inserted:
 		{
-			node.vote_router.connect (block->hash (), shared_from_this ());
+			effects.connect = block->hash ();
 		}
 		break;
 		case nano::election_ballot::insert_outcome::updated:
@@ -636,26 +706,26 @@ bool nano::election::publish (std::shared_ptr<nano::block> const & block)
 			// Keep routing an evicted hash only while a current vote still references it
 			if (!ballot.has_vote_for (result.evicted->hash ()))
 			{
-				node.vote_router.disconnect (result.evicted->hash (), shared_from_this ());
+				effects.disconnect = result.evicted->hash ();
 			}
 
 			// Route votes for the admitted replacement
-			node.vote_router.connect (block->hash (), shared_from_this ());
+			effects.connect = block->hash ();
 
 			// Erase it from the network filter so the evicted block can be received again
-			node.network.filter.erase (*result.evicted);
+			effects.unfilter = result.evicted;
 		}
 		break;
 		case nano::election_ballot::insert_outcome::rejected:
 		{
 			// Not backed by enough weight to take part, allow receiving it again
-			node.network.filter.erase (*block);
+			effects.unfilter = block;
 			return false;
 		}
 	}
 
 	// The block may be admitted with retained weight already behind it, enough to decide the election, so re-evaluate immediately
-	confirm_if_quorum (lock);
+	confirm_if_quorum (effects, now);
 
 	return true;
 }
@@ -666,7 +736,7 @@ nano::election_snapshot nano::election::snapshot_locked () const
 	return {
 		.qualified_root = qualified_root,
 		.winner = ballot.winner (),
-		.quorum = is_quorum.load (),
+		.quorum = is_quorum,
 		.votes = ballot.votes (),
 	};
 }
@@ -702,7 +772,12 @@ std::shared_ptr<nano::block> nano::election::winner () const
 
 std::chrono::milliseconds nano::election::duration () const
 {
-	return std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now () - election_start);
+	return duration (std::chrono::steady_clock::now ());
+}
+
+std::chrono::milliseconds nano::election::duration (std::chrono::steady_clock::time_point now) const
+{
+	return std::chrono::duration_cast<std::chrono::milliseconds> (now - election_start);
 }
 
 std::optional<nano::vote_intent> nano::election::voting_for () const
@@ -734,15 +809,19 @@ std::optional<nano::vote_intent> nano::election::voting_for_locked () const
 void nano::election::broadcast_vote ()
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
-	broadcast_vote_locked (std::chrono::steady_clock::now ());
+	auto const now = std::chrono::steady_clock::now ();
+
+	nano::election_effects effects;
+	broadcast_vote_locked (effects, now);
+	perform (effects, now);
 }
 
-void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_point now)
+void nano::election::broadcast_vote_locked (nano::election_effects & effects, std::chrono::steady_clock::time_point now)
 {
 	debug_assert (!mutex.try_lock ());
 
 	// An overdue election ends before it tallies again
-	expire_if_overdue_locked (now);
+	expire_if_overdue_locked (effects, now);
 
 	// Nothing to broadcast while the node does not vote or once the election ended without a decision
 	if (!voting_for_locked ())
@@ -755,7 +834,7 @@ void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_poin
 	}
 
 	// Re-tally a live election so the outgoing vote references the current winner
-	evaluate_locked ();
+	evaluate_locked (effects);
 
 	// The wallets refresh their representatives on their own thread, so the node may have stopped voting since the check above
 	auto const intent = voting_for_locked ();
@@ -766,27 +845,18 @@ void nano::election::broadcast_vote_locked (std::chrono::steady_clock::time_poin
 
 	// Pacing counts only the votes that go out
 	pacing.vote_sent (now);
-
-	bool const is_final = intent.value ().type == nano::vote_type::final;
-
-	node.stats.inc (nano::stat::type::election, nano::stat::detail::broadcast_vote);
-	node.stats.inc (nano::stat::type::election, is_final ? nano::stat::detail::broadcast_vote_final : nano::stat::detail::broadcast_vote_normal);
-	++vote_broadcast_count;
-
-	node.logger.trace (nano::log::type::election, nano::log::detail::broadcast_vote,
-	nano::log::arg{ "id", id },
-	nano::log::arg{ "qualified_root", qualified_root },
-	nano::log::arg{ "winner", ballot.winner () },
-	nano::log::arg{ "type", is_final ? "final" : "normal" });
-
-	node.vote_generator.vote (intent.value (), bucket);
+	effects.vote = intent;
 }
 
 void nano::election::force_confirm ()
 {
 	release_assert (node.network_params.network.is_dev_network ());
-	nano::unique_lock<nano::mutex> lock{ mutex };
-	confirm_once (lock);
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	auto const now = std::chrono::steady_clock::now ();
+
+	nano::election_effects effects;
+	confirm_once (effects, now);
+	perform (effects, now);
 }
 
 nano::election_ballot::hash_list nano::election::blocks_hashes () const

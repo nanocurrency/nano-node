@@ -2156,9 +2156,10 @@ TEST (system, block_sequence)
 				message += boost::str (boost::format ("N:%1% b:%2% c:%3% a:%4% s:%5% p:%6%\n") % std::to_string (i->network.port) % std::to_string (i->ledger.block_count ()) % std::to_string (i->ledger.cemented_count ()) % std::to_string (i->active.size ()) % std::to_string (i->scheduler.priority.size ()) % std::to_string (i->network.size ()));
 				for (auto const & election : i->active.list_active ())
 				{
-					if (election->confirmation_request_count > 10)
+					auto const request_count = election->get_status ().confirmation_request_count;
+					if (request_count > 10)
 					{
-						message += boost::str (boost::format ("\t r:%1% i:%2%\n") % election->root.to_string () % std::to_string (election->confirmation_request_count));
+						message += boost::str (boost::format ("\t r:%1% i:%2%\n") % election->root.to_string () % std::to_string (request_count));
 						for (auto const & k : election->votes ())
 						{
 							message += boost::str (boost::format ("\t\t r:%1% t:%2%\n") % k.first.to_account () % std::to_string (k.second.timestamp));

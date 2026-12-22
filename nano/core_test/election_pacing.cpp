@@ -60,11 +60,16 @@ TEST (election_pacing, vote_reset)
 	auto pacing = make_pacing ();
 	auto now = start_time ();
 
+	// A vote that went out is counted and holds the next one back
+	ASSERT_EQ (0, pacing.vote_count ());
 	pacing.vote_sent (now);
+	ASSERT_EQ (1, pacing.vote_count ());
 	ASSERT_FALSE (pacing.due_vote (now));
 
+	// A reset makes the next vote due at once and keeps the count
 	pacing.reset_vote ();
 	ASSERT_TRUE (pacing.due_vote (now));
+	ASSERT_EQ (1, pacing.vote_count ());
 }
 
 TEST (election_pacing, flood_due_initially)
@@ -256,15 +261,40 @@ TEST (election_pacing, request_backoff_not_sent)
 	auto now = start_time ();
 
 	// After the first request the next one is due once a base latency passed
+	ASSERT_EQ (0, pacing.request_count ());
 	pacing.request_sent (now);
+	ASSERT_EQ (1, pacing.request_count ());
 	ASSERT_EQ (base_latency, pacing.request_interval ());
 	ASSERT_TRUE (pacing.due_request (now + base_latency * 2));
 
-	// Nothing went out, so the request stays due and the interval does not grow however long it waits
+	// Nothing went out, so the request stays due, is not counted and the interval does not grow however long it waits
 	ASSERT_TRUE (pacing.due_request (now + base_latency * 20));
 	ASSERT_EQ (base_latency, pacing.request_interval ());
+	ASSERT_EQ (1, pacing.request_count ());
 
-	// The next request that goes out doubles it
+	// The next request that goes out is counted and doubles it
 	pacing.request_sent (now + base_latency * 20);
+	ASSERT_EQ (2, pacing.request_count ());
 	ASSERT_EQ (base_latency * 2, pacing.request_interval ());
+}
+
+/*
+ * A vote sent ahead of its turn is counted and does not move the next paced vote, whether or not a paced vote went out before it.
+ */
+TEST (election_pacing, early_vote_keeps_pace)
+{
+	auto pacing = make_pacing ();
+	auto const now = start_time ();
+
+	// Before any paced vote the next one stays due at once
+	pacing.early_vote_sent ();
+	ASSERT_EQ (1, pacing.vote_count ());
+	ASSERT_TRUE (pacing.due_vote (now));
+
+	// After a paced vote the next one stays due one interval after that vote
+	pacing.vote_sent (now);
+	pacing.early_vote_sent ();
+	ASSERT_EQ (3, pacing.vote_count ());
+	ASSERT_FALSE (pacing.due_vote (now + vote_interval - 1ms));
+	ASSERT_TRUE (pacing.due_vote (now + vote_interval));
 }

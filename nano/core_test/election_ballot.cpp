@@ -528,7 +528,9 @@ TEST (election_ballot, insert_rejected_when_full)
 
 	// Capacity 3: the initial block plus two forks fill the ballot
 	ASSERT_EQ (nano::election_ballot::insert_outcome::inserted, ballot.insert (create_block ()).outcome);
+	ASSERT_FALSE (ballot.full ());
 	ASSERT_EQ (nano::election_ballot::insert_outcome::inserted, ballot.insert (create_block ()).outcome);
+	ASSERT_TRUE (ballot.full ());
 	ASSERT_EQ (3, ballot.block_count ());
 
 	// Without backing weight the new fork cannot displace anything
