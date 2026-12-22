@@ -1089,6 +1089,10 @@ TEST (numbers, decode_hex)
 	// Every width reads the same number from it
 	for (auto const & [text, number] : texts)
 	{
+		uint64_t value64 = 1;
+		ASSERT_FALSE (nano::from_string_hex (text, value64)) << "\"" << text << "\"";
+		ASSERT_EQ (number, value64) << "\"" << text << "\"";
+
 		nano::uint128_union value128;
 		ASSERT_FALSE (value128.decode_hex (text)) << "\"" << text << "\"";
 		ASSERT_EQ (number, value128.number ()) << "\"" << text << "\"";
@@ -1129,12 +1133,16 @@ TEST (numbers, decode_hex_sign)
 	// No width takes any of them
 	for (auto const & text : texts)
 	{
+		uint64_t value64;
+		ASSERT_TRUE (nano::from_string_hex (text, value64)) << "\"" << text << "\"";
 		ASSERT_TRUE (nano::uint128_union{}.decode_hex (text)) << "\"" << text << "\"";
 		ASSERT_TRUE (nano::uint256_union{}.decode_hex (text)) << "\"" << text << "\"";
 		ASSERT_TRUE (nano::uint512_union{}.decode_hex (text)) << "\"" << text << "\"";
 	}
 
 	// Nor text as long as the width, with a sign in place of the first digit
+	uint64_t value64;
+	ASSERT_TRUE (nano::from_string_hex ("-" + std::string (15, 'F'), value64));
 	ASSERT_TRUE (nano::uint128_union{}.decode_hex ("-" + std::string (31, 'F')));
 	ASSERT_TRUE (nano::uint256_union{}.decode_hex ("-" + std::string (63, 'F')));
 	ASSERT_TRUE (nano::uint512_union{}.decode_hex ("-" + std::string (127, 'F')));
@@ -1152,4 +1160,22 @@ TEST (numbers, uint128_union_max_hex)
 
 	// One digit more
 	ASSERT_TRUE (value.decode_hex ("0" + std::string (32, 'F')));
+}
+
+/*
+ * Text without a digit holds no number, so the 64-bit hex decoder refuses it the way it refuses empty text.
+ * The whitespace and the 0x prefix that make up such text are skipped in front of a number.
+ */
+TEST (numbers, from_string_hex_no_digits)
+{
+	for (std::string const text : { "", " ", "\t", "\n", "\v", "\f", "\r", " \t\r\n", "0x", " 0x" })
+	{
+		// Without a digit
+		uint64_t value;
+		ASSERT_TRUE (nano::from_string_hex (text, value)) << testing::PrintToString (text);
+
+		// The same text with a digit behind it
+		ASSERT_FALSE (nano::from_string_hex (text + "5", value)) << testing::PrintToString (text);
+		ASSERT_EQ (5, value) << testing::PrintToString (text);
+	}
 }

@@ -839,22 +839,23 @@ std::string nano::to_string_hex (uint16_t const value_a)
 	return stream.str ();
 }
 
-bool nano::from_string_hex (std::string const & value_a, uint64_t & target_a)
+bool nano::from_string_hex (std::string const & value, uint64_t & target)
 {
-	auto error (value_a.empty ());
+	auto error (value.empty ());
 	if (!error)
 	{
-		error = value_a.size () > 16;
+		error = value.size () > 16 || has_sign (value);
 		if (!error)
 		{
-			std::stringstream stream (value_a);
+			std::stringstream stream (value);
 			stream << std::hex << std::noshowbase;
 			try
 			{
-				uint64_t number_l;
+				uint64_t number_l = 0;
 				stream >> number_l;
-				target_a = number_l;
-				if (!stream.eof ())
+				target = number_l;
+				// Text without a digit fails the stream at its end
+				if (stream.fail () || !stream.eof ())
 				{
 					error = true;
 				}
