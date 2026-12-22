@@ -22,10 +22,10 @@ asc_pull_req::asc_pull_req (const nano::network_constants & constants) :
 {
 }
 
-asc_pull_req::asc_pull_req (bool & error, nano::stream_reader & stream, const message_header & header) :
+asc_pull_req::asc_pull_req (nano::stream_reader & stream, const message_header & header) :
 	message (header)
 {
-	error = deserialize (stream);
+	deserialize (stream);
 }
 
 void asc_pull_req::visit (message_visitor & visitor) const
@@ -45,22 +45,13 @@ void asc_pull_req::serialize (nano::stream_writer & stream) const
 	serialize_payload (stream);
 }
 
-bool asc_pull_req::deserialize (nano::stream_reader & stream)
+void asc_pull_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::asc_pull_req);
-	bool error = false;
-	try
-	{
-		stream.read (type);
-		stream.read (id, std::endian::big);
+	stream.read (type);
+	stream.read (id, std::endian::big);
 
-		deserialize_payload (stream);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	deserialize_payload (stream);
 }
 
 void asc_pull_req::serialize_payload (nano::stream_writer & stream) const
@@ -329,10 +320,10 @@ asc_pull_ack::asc_pull_ack (const nano::network_constants & constants) :
 {
 }
 
-asc_pull_ack::asc_pull_ack (bool & error, nano::stream_reader & stream, const message_header & header) :
+asc_pull_ack::asc_pull_ack (nano::stream_reader & stream, const message_header & header) :
 	message (header)
 {
-	error = deserialize (stream);
+	deserialize (stream);
 }
 
 void asc_pull_ack::visit (message_visitor & visitor) const
@@ -352,22 +343,13 @@ void asc_pull_ack::serialize (nano::stream_writer & stream) const
 	serialize_payload (stream);
 }
 
-bool asc_pull_ack::deserialize (nano::stream_reader & stream)
+void asc_pull_ack::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::asc_pull_ack);
-	bool error = false;
-	try
-	{
-		stream.read (type);
-		stream.read (id, std::endian::big);
+	stream.read (type);
+	stream.read (id, std::endian::big);
 
-		deserialize_payload (stream);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	deserialize_payload (stream);
 }
 
 void asc_pull_ack::serialize_payload (nano::stream_writer & stream) const

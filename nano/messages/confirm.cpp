@@ -15,13 +15,10 @@ namespace nano::messages
  * confirm_req
  */
 
-confirm_req::confirm_req (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
+confirm_req::confirm_req (nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a);
-	}
+	deserialize (stream_a);
 }
 
 confirm_req::confirm_req (nano::network_constants const & constants, std::vector<std::pair<nano::block_hash, nano::root>> const & roots_hashes_a, nano::vote_finality finality_a) :
@@ -72,35 +69,28 @@ void confirm_req::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool confirm_req::deserialize (nano::stream_reader & stream)
+void confirm_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::confirm_req);
 
-	bool result = false;
-	try
+	uint8_t const count = hash_count (header);
+	for (auto i (0); i != count; ++i)
 	{
-		uint8_t const count = hash_count (header);
-		for (auto i (0); i != count && !result; ++i)
+		nano::block_hash block_hash (0);
+		nano::block_hash root (0);
+		stream.read (block_hash);
+		stream.read (root);
+		if (!block_hash.is_zero () || !root.is_zero ())
 		{
-			nano::block_hash block_hash (0);
-			nano::block_hash root (0);
-			stream.read (block_hash);
-			stream.read (root);
-			if (!block_hash.is_zero () || !root.is_zero ())
-			{
-				roots_hashes.emplace_back (block_hash, root);
-			}
+			roots_hashes.emplace_back (block_hash, root);
 		}
-
-		// No vote version precedes the first
-		result = roots_hashes.empty () || (roots_hashes.size () != count) || header.vote_version () < nano::vote_version::v1;
 	}
-	catch (nano::deserialization_error const &)
+
+	// A request names at least one block, none of its pairs is all zero, and no vote version precedes the first
+	if (roots_hashes.empty () || (roots_hashes.size () != count) || header.vote_version () < nano::vote_version::v1)
 	{
-		result = true;
+		throw nano::deserialization_error{};
 	}
-
-	return result;
 }
 
 bool confirm_req::operator== (confirm_req const & other_a) const
@@ -167,22 +157,11 @@ void confirm_req::operator() (nano::object_stream & obs) const
  * confirm_ack
  */
 
-confirm_ack::confirm_ack (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
+confirm_ack::confirm_ack (nano::stream_reader & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
 	message (header_a),
 	digest{ digest_a }
 {
-	try
-	{
-		vote = nano::make_shared<nano::vote> (stream_a, hash_count (header_a), header_a.vote_version ());
-		if (uniquer_a)
-		{
-			vote = uniquer_a->unique (vote);
-		}
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error_a = true;
-	}
+	deserialize (stream_a, uniquer_a);
 }
 
 confirm_ack::confirm_ack (nano::network_constants const & constants, std::shared_ptr<nano::vote> const & vote_a, bool rebroadcasted_a) :
@@ -211,6 +190,13 @@ void confirm_ack::serialize (nano::stream_writer & stream) const
 {
 	header.serialize (stream);
 	vote->serialize_body (stream);
+}
+
+void confirm_ack::deserialize (nano::stream_reader & stream, nano::vote_uniquer * uniquer)
+{
+	debug_assert (header.type == message_type::confirm_ack);
+	auto const parsed = nano::make_shared<nano::vote> (stream, hash_count (header), header.vote_version ());
+	vote = uniquer ? uniquer->unique (parsed) : parsed;
 }
 
 bool confirm_ack::operator== (confirm_ack const & other_a) const

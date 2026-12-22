@@ -52,11 +52,30 @@ std::string_view to_string (deserialize_message_status);
 template <typename T>
 using deserialize_result = boost::system::result<T, nano::deserialize_message_status>;
 
-// Parses the header at the start of the buffer and checks that this node can accept the message it announces
+/*
+ * Reads the header at the start of the buffer and checks that this node can accept the message it announces
+ * Does not throw
+ */
 auto try_deserialize_message_header (nano::buffer_view, nano::network_constants const &) -> deserialize_result<nano::messages::message_header>;
 
-// Parses the payload that follows a header accepted by `try_deserialize_message_header`
-// A publish, confirm_ack or vote_publish carries `digest`, the one it entered a duplicate filter under, zero if it went through none
+/*
+ * Reads the payload that follows a header into the message the header announces, without judging it: a publish reads whatever work its block carries
+ * A publish, confirm_ack or vote_publish carries `digest`, the one it entered a duplicate filter under, zero if it went through none
+ * With a uniquer, a block or vote already seen is the instance it keeps
+ * @throws nano::deserialization_error
+ */
+auto deserialize_message_payload (
+nano::buffer_view buffer,
+nano::messages::message_header const & header,
+nano::filter_digest const & digest = 0,
+nano::block_uniquer * = nullptr,
+nano::vote_uniquer * = nullptr)
+-> std::unique_ptr<nano::messages::message>;
+
+/*
+ * Reads a payload the same way, giving a status where deserialize_message_payload throws
+ * Does not throw
+ */
 auto try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
@@ -65,7 +84,10 @@ nano::block_uniquer * = nullptr,
 nano::vote_uniquer * = nullptr)
 -> deserialize_result<std::unique_ptr<nano::messages::message>>;
 
-// Parses one complete serialized message, header included
+/*
+ * Reads one complete serialized message, header included
+ * Does not throw
+ */
 auto try_deserialize_message (
 nano::buffer_view buffer,
 nano::network_constants const &,

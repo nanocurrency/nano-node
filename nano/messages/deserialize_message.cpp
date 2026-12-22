@@ -39,33 +39,96 @@ bool is_block (nano::block_type type)
 	return false;
 }
 
-// Status of a vote message that failed to read, which depends on the version its payload leads with
-nano::deserialize_message_status vote_message_failure (nano::buffer_view payload, nano::deserialize_message_status invalid)
+// Whether the payload is one of the vote messages in a version newer than this node reads
+bool is_newer_version (nano::messages::message_type type, nano::buffer_view payload)
 {
-	bool const newer = !payload.empty () && payload[0] > static_cast<uint8_t> (nano::messages::vote_message_version::v1);
-	if (newer)
+	switch (type)
 	{
-		// A version newer than this node reads gets skipped: the header gave the payload's length, so the next message still reads
-		return nano::deserialize_message_status::newer_message_version;
+		case nano::messages::message_type::vote_req:
+		case nano::messages::message_type::vote_ack:
+		case nano::messages::message_type::vote_publish:
+		case nano::messages::message_type::vote_relay_req:
+		case nano::messages::message_type::vote_relay_ack:
+		{
+			// Their payload leads with its version
+			return !payload.empty () && payload[0] > static_cast<uint8_t> (nano::messages::vote_message_version::v1);
+		}
+		default:
+			return false;
 	}
-	else
+}
+
+// Status of a message of the type whose payload does not parse
+nano::deserialize_message_status invalid_status (nano::messages::message_type type)
+{
+	switch (type)
 	{
-		// Version 1 that does not read, or version 0, which no node sends, is malformed
-		return invalid;
+		case nano::messages::message_type::keepalive:
+			return nano::deserialize_message_status::invalid_keepalive_message;
+		case nano::messages::message_type::publish:
+			return nano::deserialize_message_status::invalid_publish_message;
+		case nano::messages::message_type::confirm_req:
+			return nano::deserialize_message_status::invalid_confirm_req_message;
+		case nano::messages::message_type::confirm_ack:
+			return nano::deserialize_message_status::invalid_confirm_ack_message;
+		case nano::messages::message_type::node_id_handshake:
+			return nano::deserialize_message_status::invalid_node_id_handshake_message;
+		case nano::messages::message_type::telemetry_req:
+			return nano::deserialize_message_status::invalid_telemetry_req_message;
+		case nano::messages::message_type::telemetry_ack:
+			return nano::deserialize_message_status::invalid_telemetry_ack_message;
+		case nano::messages::message_type::bulk_pull:
+			return nano::deserialize_message_status::invalid_bulk_pull_message;
+		case nano::messages::message_type::bulk_pull_account:
+			return nano::deserialize_message_status::invalid_bulk_pull_account_message;
+		case nano::messages::message_type::frontier_req:
+			return nano::deserialize_message_status::invalid_frontier_req_message;
+		case nano::messages::message_type::asc_pull_req:
+			return nano::deserialize_message_status::invalid_asc_pull_req_message;
+		case nano::messages::message_type::asc_pull_ack:
+			return nano::deserialize_message_status::invalid_asc_pull_ack_message;
+		case nano::messages::message_type::vote_relay_req:
+			return nano::deserialize_message_status::invalid_vote_relay_req_message;
+		case nano::messages::message_type::vote_relay_ack:
+			return nano::deserialize_message_status::invalid_vote_relay_ack_message;
+		case nano::messages::message_type::vote_req:
+			return nano::deserialize_message_status::invalid_vote_req_message;
+		case nano::messages::message_type::vote_ack:
+			return nano::deserialize_message_status::invalid_vote_ack_message;
+		case nano::messages::message_type::vote_publish:
+			return nano::deserialize_message_status::invalid_vote_publish_message;
+		case nano::messages::message_type::bulk_push: // Has no payload that could fail to parse
+		case nano::messages::message_type::invalid:
+		case nano::messages::message_type::not_a_type:
+			break;
 	}
+	// No default case, so the compiler flags a message type missing above; placeholders and values outside the enum end up here
+	return nano::deserialize_message_status::invalid_message_type;
+}
+
+// Reads a message that has to take up the whole payload
+// @throws nano::deserialization_error
+template <typename Message, typename... Args>
+std::unique_ptr<Message> deserialize_whole (nano::stream_reader & stream, Args &&... args)
+{
+	auto message = std::make_unique<Message> (stream, std::forward<Args> (args)...);
+	if (!stream.at_end ())
+	{
+		throw nano::deserialization_error{};
+	}
+	return message;
 }
 }
 
 auto nano::try_deserialize_message_header (nano::buffer_view buffer, nano::network_constants const & network_constants) -> deserialize_result<nano::messages::message_header>
 {
 	nano::stream_reader stream{ buffer };
-
-	bool error = false;
-	nano::messages::message_header header{ error, stream };
-	if (error)
+	auto const parsed = nano::try_deserialize<nano::messages::message_header> (stream);
+	if (!parsed)
 	{
 		return deserialize_message_status::invalid_header;
 	}
+	auto const & header = parsed.value ();
 	if (!header.is_valid_message_type ())
 	{
 		return deserialize_message_status::invalid_message_type;
@@ -91,6 +154,67 @@ auto nano::try_deserialize_message_header (nano::buffer_view buffer, nano::netwo
 	return header;
 }
 
+auto nano::deserialize_message_payload (
+nano::buffer_view buffer,
+nano::messages::message_header const & header,
+nano::filter_digest const & digest,
+nano::block_uniquer * block_uniquer,
+nano::vote_uniquer * vote_uniquer)
+-> std::unique_ptr<nano::messages::message>
+{
+	nano::stream_reader stream{ buffer };
+	switch (header.type)
+	{
+		// Each of these takes up its whole payload
+		case nano::messages::message_type::keepalive:
+			return deserialize_whole<nano::messages::keepalive> (stream, header);
+		case nano::messages::message_type::publish:
+			return deserialize_whole<nano::messages::publish> (stream, header, digest, block_uniquer);
+		case nano::messages::message_type::confirm_req:
+			return deserialize_whole<nano::messages::confirm_req> (stream, header);
+		case nano::messages::message_type::confirm_ack:
+			return deserialize_whole<nano::messages::confirm_ack> (stream, header, digest, vote_uniquer);
+		case nano::messages::message_type::node_id_handshake:
+			return deserialize_whole<nano::messages::node_id_handshake> (stream, header);
+		case nano::messages::message_type::bulk_pull:
+			return deserialize_whole<nano::messages::bulk_pull> (stream, header);
+		case nano::messages::message_type::bulk_pull_account:
+			return deserialize_whole<nano::messages::bulk_pull_account> (stream, header);
+		case nano::messages::message_type::frontier_req:
+			return deserialize_whole<nano::messages::frontier_req> (stream, header);
+
+		// Neither of these has a payload
+		case nano::messages::message_type::telemetry_req:
+			return std::make_unique<nano::messages::telemetry_req> (header);
+		case nano::messages::message_type::bulk_push:
+			return std::make_unique<nano::messages::bulk_push> (header);
+
+		// Bytes left over after one of these are fields of a newer version, and ignored
+		case nano::messages::message_type::telemetry_ack:
+			return std::make_unique<nano::messages::telemetry_ack> (stream, header);
+		case nano::messages::message_type::asc_pull_req:
+			return std::make_unique<nano::messages::asc_pull_req> (stream, header);
+		case nano::messages::message_type::asc_pull_ack:
+			return std::make_unique<nano::messages::asc_pull_ack> (stream, header);
+		case nano::messages::message_type::vote_req:
+			return std::make_unique<nano::messages::vote_req> (stream, header);
+		case nano::messages::message_type::vote_ack:
+			return std::make_unique<nano::messages::vote_ack> (stream, header, vote_uniquer);
+		case nano::messages::message_type::vote_publish:
+			return std::make_unique<nano::messages::vote_publish> (stream, header, digest, vote_uniquer);
+		case nano::messages::message_type::vote_relay_req:
+			return std::make_unique<nano::messages::vote_relay_req> (stream, header);
+		case nano::messages::message_type::vote_relay_ack:
+			return std::make_unique<nano::messages::vote_relay_ack> (stream, header, vote_uniquer);
+
+		case nano::messages::message_type::invalid:
+		case nano::messages::message_type::not_a_type:
+			break;
+	}
+	// No default case, so the compiler flags a message type missing above; placeholders and values outside the enum end up here
+	throw nano::deserialization_error{};
+}
+
 auto nano::try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
@@ -99,202 +223,21 @@ nano::block_uniquer * block_uniquer,
 nano::vote_uniquer * vote_uniquer)
 -> deserialize_result<std::unique_ptr<nano::messages::message>>
 {
-	nano::stream_reader stream{ buffer };
-
-	switch (header.type)
+	// Answered before parsing, so it never throws: a newer version is the one failure after which the connection carries on
+	if (is_newer_version (header.type, buffer))
 	{
-		case nano::messages::message_type::keepalive:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::keepalive> (error, stream, header);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_keepalive_message;
-		}
-		break;
-		case nano::messages::message_type::publish:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::publish> (error, stream, header, digest, block_uniquer);
-			if (!error && stream.at_end () && message->block)
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_publish_message;
-		}
-		break;
-		case nano::messages::message_type::confirm_req:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::confirm_req> (error, stream, header);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_confirm_req_message;
-		}
-		break;
-		case nano::messages::message_type::confirm_ack:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::confirm_ack> (error, stream, header, digest, vote_uniquer);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_confirm_ack_message;
-		}
-		break;
-		case nano::messages::message_type::node_id_handshake:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::node_id_handshake> (error, stream, header);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_node_id_handshake_message;
-		}
-		break;
-		case nano::messages::message_type::telemetry_req:
-		{
-			return std::make_unique<nano::messages::telemetry_req> (header);
-		}
-		break;
-		case nano::messages::message_type::telemetry_ack:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::telemetry_ack> (error, stream, header);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_telemetry_ack_message;
-		}
-		break;
-		case nano::messages::message_type::bulk_pull:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::bulk_pull> (error, stream, header);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_bulk_pull_message;
-		}
-		break;
-		case nano::messages::message_type::bulk_pull_account:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::bulk_pull_account> (error, stream, header);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_bulk_pull_account_message;
-		}
-		break;
-		case nano::messages::message_type::bulk_push:
-		{
-			return std::make_unique<nano::messages::bulk_push> (header);
-		}
-		break;
-		case nano::messages::message_type::frontier_req:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::frontier_req> (error, stream, header);
-			if (!error && stream.at_end ())
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_frontier_req_message;
-		}
-		break;
-		case nano::messages::message_type::asc_pull_req:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::asc_pull_req> (error, stream, header);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_asc_pull_req_message;
-		}
-		break;
-		case nano::messages::message_type::asc_pull_ack:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::asc_pull_ack> (error, stream, header);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return deserialize_message_status::invalid_asc_pull_ack_message;
-		}
-		break;
-		case nano::messages::message_type::vote_relay_req:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::vote_relay_req> (error, stream, header);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return vote_message_failure (buffer, deserialize_message_status::invalid_vote_relay_req_message);
-		}
-		break;
-		case nano::messages::message_type::vote_relay_ack:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::vote_relay_ack> (error, stream, header, vote_uniquer);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return vote_message_failure (buffer, deserialize_message_status::invalid_vote_relay_ack_message);
-		}
-		break;
-		case nano::messages::message_type::vote_req:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::vote_req> (error, stream, header);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return vote_message_failure (buffer, deserialize_message_status::invalid_vote_req_message);
-		}
-		break;
-		case nano::messages::message_type::vote_ack:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::vote_ack> (error, stream, header, vote_uniquer);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return vote_message_failure (buffer, deserialize_message_status::invalid_vote_ack_message);
-		}
-		break;
-		case nano::messages::message_type::vote_publish:
-		{
-			bool error = false;
-			auto message = std::make_unique<nano::messages::vote_publish> (error, stream, header, digest, vote_uniquer);
-			if (!error) // Intentionally not checking at_end here for forward compatibility
-			{
-				return message;
-			}
-			return vote_message_failure (buffer, deserialize_message_status::invalid_vote_publish_message);
-		}
-		break;
-		case nano::messages::message_type::invalid:
-		case nano::messages::message_type::not_a_type:
-			break;
+		return deserialize_message_status::newer_message_version;
 	}
-	// No default case, so the compiler flags a message type missing above; placeholders and values outside the enum end up here
-	return deserialize_message_status::invalid_message_type;
+
+	try
+	{
+		return nano::deserialize_message_payload (buffer, header, digest, block_uniquer, vote_uniquer);
+	}
+	catch (nano::deserialization_error const &)
+	{
+		// The payload is cut short, goes on past the end of its message or holds a value the message refuses
+	}
+	return invalid_status (header.type);
 }
 
 auto nano::try_deserialize_message (
@@ -304,7 +247,7 @@ nano::block_uniquer * block_uniquer,
 nano::vote_uniquer * vote_uniquer)
 -> deserialize_result<std::unique_ptr<nano::messages::message>>
 {
-	auto const header = try_deserialize_message_header (buffer, network_constants);
+	auto const header = nano::try_deserialize_message_header (buffer, network_constants);
 	if (!header)
 	{
 		return header.error ();
@@ -317,7 +260,7 @@ nano::vote_uniquer * vote_uniquer)
 		return deserialize_message_status::payload_length_mismatch;
 	}
 
-	return try_deserialize_message_payload (payload, header.value (), /* digest */ 0, block_uniquer, vote_uniquer);
+	return nano::try_deserialize_message_payload (payload, header.value (), /* digest */ 0, block_uniquer, vote_uniquer);
 }
 
 nano::stat::detail nano::to_stat_detail (nano::deserialize_message_status status)

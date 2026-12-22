@@ -301,12 +301,9 @@ TEST (frontier_req, serialization)
 		request1.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream{ bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::frontier_req request2 (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::frontier_req request2 (stream, header);
 	ASSERT_EQ (request1, request2);
 }
 
@@ -330,12 +327,9 @@ TEST (block, publish_req_serialization)
 		req.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
-	nano::messages::publish req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::publish req2 (stream2, header);
 	ASSERT_EQ (req, req2);
 	ASSERT_EQ (*req.block, *req2.block);
 }

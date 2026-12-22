@@ -29,12 +29,9 @@ message_header::message_header (nano::network_constants const & constants, messa
 {
 }
 
-message_header::message_header (bool & error_a, nano::stream_reader & stream_a)
+message_header::message_header (nano::stream_reader & stream_a)
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a);
-	}
+	deserialize (stream_a);
 }
 
 void message_header::serialize (nano::stream_writer & stream) const
@@ -47,26 +44,16 @@ void message_header::serialize (nano::stream_writer & stream) const
 	stream.write (static_cast<uint16_t> (extensions.to_ullong ()), std::endian::little);
 }
 
-bool message_header::deserialize (nano::stream_reader & stream)
+void message_header::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (network, std::endian::big);
-		stream.read (version_max);
-		stream.read (version_using);
-		stream.read (version_min);
-		stream.read (type);
-		uint16_t extensions_l;
-		stream.read (extensions_l, std::endian::little);
-		extensions = extensions_l;
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (network, std::endian::big);
+	stream.read (version_max);
+	stream.read (version_using);
+	stream.read (version_min);
+	stream.read (type);
+	uint16_t extensions_l;
+	stream.read (extensions_l, std::endian::little);
+	extensions = extensions_l;
 }
 
 nano::block_type message_header::block_type () const

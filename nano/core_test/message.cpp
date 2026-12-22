@@ -177,9 +177,7 @@ TEST (message, header_version)
 
 	// Deserialize the byte stream back to a message header
 	nano::stream_reader stream{ bytes };
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 
 	// Check header versions
 	ASSERT_EQ (nano::dev::network_params.network.protocol_version_min, header.version_min);
@@ -197,12 +195,9 @@ TEST (message, keepalive_serialization)
 		request1.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream{ bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::keepalive request2 (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::keepalive request2 (stream, header);
 	ASSERT_EQ (request1, request2);
 }
 
@@ -217,12 +212,9 @@ TEST (message, keepalive_deserialize)
 		bytes = stream.release ();
 	}
 	nano::stream_reader stream{ bytes };
-	auto error (false);
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::keepalive, header.type);
-	nano::messages::keepalive message2 (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::keepalive message2 (stream, header);
 	ASSERT_EQ (message1.peers, message2.peers);
 }
 
@@ -243,11 +235,8 @@ TEST (message, publish)
 
 	// Deserialize the byte stream back to a publish message
 	nano::stream_reader stream{ bytes };
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::publish deserialized (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::publish deserialized (stream, header);
 
 	// Assert that the original and deserialized messages are equal
 	ASSERT_EQ (original, deserialized);
@@ -272,11 +261,8 @@ TEST (message, publish_originator_flag)
 
 	// Deserialize the byte stream back to a publish message
 	nano::stream_reader stream{ bytes };
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::publish deserialized (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::publish deserialized (stream, header);
 
 	// Assert that the originator flag is set correctly in both the original and deserialized messages
 	ASSERT_TRUE (deserialized.is_originator ());
@@ -304,9 +290,7 @@ TEST (message, confirm_header_flags)
 	}
 	nano::stream_reader stream{ bytes };
 
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::confirm_req, header.type);
 
 	ASSERT_TRUE (header.confirm_is_v2 ());
@@ -330,9 +314,7 @@ TEST (message, confirm_header_flags_max)
 	}
 	nano::stream_reader stream{ bytes };
 
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::confirm_req, header.type);
 
 	ASSERT_TRUE (header.confirm_is_v2 ());
@@ -370,10 +352,8 @@ TEST (message, confirm_ack_hash_serialization)
 		bytes = stream1.release ();
 	}
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::messages::message_header header (error, stream2);
-	nano::messages::confirm_ack con2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::confirm_ack con2 (stream2, header);
 	ASSERT_EQ (con1, con2);
 	ASSERT_EQ (hashes, nano::test::hashes_of (*con2.vote));
 	ASSERT_FALSE (header.confirm_is_v2 ());
@@ -413,10 +393,8 @@ TEST (message, confirm_ack_hash_serialization_v2)
 		bytes = stream1.release ();
 	}
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::messages::message_header header (error, stream2);
-	nano::messages::confirm_ack con2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::confirm_ack con2 (stream2, header);
 	ASSERT_EQ (con1, con2);
 	ASSERT_EQ (hashes, nano::test::hashes_of (*con2.vote));
 	ASSERT_TRUE (header.confirm_is_v2 ());
@@ -437,10 +415,8 @@ TEST (message, confirm_ack_rebroadcasted_flag)
 		bytes = stream1.release ();
 	}
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::messages::message_header header (error, stream2);
-	nano::messages::confirm_ack con2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::confirm_ack con2 (stream2, header);
 	ASSERT_EQ (con1, con2);
 	ASSERT_TRUE (con2.vote->hashes.empty ());
 	ASSERT_TRUE (con2.is_rebroadcasted ());
@@ -466,11 +442,9 @@ TEST (message, confirm_req_hash_serialization)
 		req.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	nano::messages::confirm_req req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::confirm_req req2 (stream2, header);
 	ASSERT_EQ (req, req2);
 	ASSERT_EQ (req.roots_hashes, req2.roots_hashes);
 	ASSERT_EQ (header.count_get (), req.roots_hashes.size ());
@@ -518,11 +492,9 @@ TEST (message, confirm_req_hash_batch_serialization)
 		req.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	nano::messages::confirm_req req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::confirm_req req2 (stream2, header);
 	ASSERT_EQ (req, req2);
 	ASSERT_EQ (req.roots_hashes, req2.roots_hashes);
 	ASSERT_EQ (req.roots_hashes, roots_hashes);
@@ -574,11 +546,9 @@ TEST (message, confirm_req_hash_batch_serialization_v2)
 		req.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	nano::messages::confirm_req req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::confirm_req req2 (stream2, header);
 	ASSERT_EQ (req, req2);
 	ASSERT_EQ (req.roots_hashes, req2.roots_hashes);
 	ASSERT_EQ (req.roots_hashes, roots_hashes);
@@ -608,11 +578,8 @@ TEST (message, bulk_pull_serialization)
 		bytes = stream.release ();
 	}
 	nano::stream_reader stream{ bytes };
-	bool error = false;
-	nano::messages::message_header header{ error, stream };
-	ASSERT_FALSE (error);
-	nano::messages::bulk_pull message_out{ error, stream, header };
-	ASSERT_FALSE (error);
+	nano::messages::message_header header{ stream };
+	nano::messages::bulk_pull message_out{ stream, header };
 	ASSERT_TRUE (header.bulk_pull_ascending ());
 }
 
@@ -638,14 +605,11 @@ TEST (message, asc_pull_req_serialization_blocks)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_req, header.type);
 
 	// Message
-	nano::messages::asc_pull_req message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_req message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -678,14 +642,11 @@ TEST (message, asc_pull_req_serialization_account_info)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_req, header.type);
 
 	// Message
-	nano::messages::asc_pull_req message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_req message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -718,14 +679,11 @@ TEST (message, asc_pull_req_serialization_frontiers)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_req, header.type);
 
 	// Message
-	nano::messages::asc_pull_req message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_req message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -761,14 +719,11 @@ TEST (message, asc_pull_ack_serialization_blocks)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_ack, header.type);
 
 	// Message
-	nano::messages::asc_pull_ack message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_ack message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -810,14 +765,11 @@ TEST (message, asc_pull_ack_serialization_account_info)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_ack, header.type);
 
 	// Message
-	nano::messages::asc_pull_ack message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_ack message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -858,14 +810,11 @@ TEST (message, asc_pull_ack_serialization_frontiers)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_ack, header.type);
 
 	// Message
-	nano::messages::asc_pull_ack message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_ack message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -899,13 +848,10 @@ TEST (message, asc_pull_req_serialization_blocks_random)
 	}
 	nano::stream_reader stream{ bytes };
 
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_req, header.type);
 
-	nano::messages::asc_pull_req message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_req message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -936,13 +882,10 @@ TEST (message, asc_pull_req_serialization_topo_index)
 	}
 	nano::stream_reader stream{ bytes };
 
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_req, header.type);
 
-	nano::messages::asc_pull_req message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_req message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -976,13 +919,10 @@ TEST (message, asc_pull_ack_serialization_topo_index)
 	}
 	nano::stream_reader stream{ bytes };
 
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::asc_pull_ack, header.type);
 
-	nano::messages::asc_pull_ack message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::asc_pull_ack message (stream, header);
 	ASSERT_EQ (original.id, message.id);
 	ASSERT_EQ (original.type, message.type);
 
@@ -1014,11 +954,8 @@ TEST (message, asc_pull_ack_serialization_topo_index_empty)
 	}
 	nano::stream_reader stream{ bytes };
 
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::asc_pull_ack message (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::asc_pull_ack message (stream, header);
 
 	auto message_payload = std::get<nano::messages::asc_pull_ack::topo_index_payload> (message.payload);
 	ASSERT_TRUE (message_payload.entries.empty ());
@@ -1041,14 +978,11 @@ TEST (message, node_id_handshake_query_serialization)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::node_id_handshake, header.type);
 
 	// Message
-	nano::messages::node_id_handshake message{ error, stream, header };
-	ASSERT_FALSE (error);
+	nano::messages::node_id_handshake message{ stream, header };
 	ASSERT_TRUE (message.query);
 	ASSERT_FALSE (message.response);
 
@@ -1074,14 +1008,11 @@ TEST (message, node_id_handshake_response_serialization)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::node_id_handshake, header.type);
 
 	// Message
-	nano::messages::node_id_handshake message{ error, stream, header };
-	ASSERT_FALSE (error);
+	nano::messages::node_id_handshake message{ stream, header };
 	ASSERT_FALSE (message.query);
 	ASSERT_TRUE (message.response);
 	ASSERT_TRUE (std::holds_alternative<std::monostate> (message.response->ext));
@@ -1114,14 +1045,11 @@ TEST (message, node_id_handshake_response_v2_serialization)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::node_id_handshake, header.type);
 
 	// Message
-	nano::messages::node_id_handshake message{ error, stream, header };
-	ASSERT_FALSE (error);
+	nano::messages::node_id_handshake message{ stream, header };
 	ASSERT_FALSE (message.query);
 	ASSERT_TRUE (message.response);
 
@@ -1161,14 +1089,11 @@ TEST (message, node_id_handshake_response_v3_serialization)
 	nano::stream_reader stream{ bytes };
 
 	// Header
-	bool error = false;
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::node_id_handshake, header.type);
 
 	// Message
-	nano::messages::node_id_handshake message{ error, stream, header };
-	ASSERT_FALSE (error);
+	nano::messages::node_id_handshake message{ stream, header };
 	ASSERT_FALSE (message.query);
 	ASSERT_TRUE (message.response);
 
@@ -1393,16 +1318,13 @@ TEST (message, confirm_req_batch_hashes_serialization)
 		}
 
 		// The header declares the batch's pair count, through the v2 count once it passes 15
-		bool error = false;
 		nano::stream_reader stream{ bytes };
-		nano::messages::message_header header (error, stream);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream);
 		ASSERT_EQ (batch.size () > 15, header.confirm_is_v2 ());
 		ASSERT_EQ (batch.size (), header.confirm_is_v2 () ? header.count_v2_get () : header.count_get ());
 
 		// The request reads back to its last byte, carrying the next pairs of the input
-		nano::messages::confirm_req req2 (error, stream, header);
-		ASSERT_FALSE (error);
+		nano::messages::confirm_req req2 (stream, header);
 		ASSERT_TRUE (stream.at_end ());
 		for (auto const & root_hash : req2.roots_hashes)
 		{
@@ -1435,17 +1357,14 @@ TEST (message, vote_relay_req_serialization)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (nano::messages::message_type::vote_relay_req, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	// Version, id, flags, vote version, count, the requested blocks at 65 bytes each, count, the representatives
 	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1 + 1 + 7 * nano::qualified_hash::size + 1 + 3 * sizeof (nano::account), header.payload_length_bytes ());
 
-	nano::messages::vote_relay_req req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_req req2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (req.id, req2.id);
@@ -1466,13 +1385,10 @@ TEST (message, vote_relay_req_serialization_defaults)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 
-	nano::messages::vote_relay_req req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_req req2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (req.id, req2.id);
@@ -1495,13 +1411,10 @@ TEST (message, vote_relay_req_invalid)
 			bytes = stream.release ();
 		}
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream2);
 
-		nano::messages::vote_relay_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		ASSERT_THROW (nano::messages::vote_relay_req (stream2, header), nano::deserialization_error);
 	}
 	// A truncated payload is a deserialization error
 	{
@@ -1515,13 +1428,10 @@ TEST (message, vote_relay_req_invalid)
 		}
 		bytes.resize (bytes.size () - 10);
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream2);
 
-		nano::messages::vote_relay_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		ASSERT_THROW (nano::messages::vote_relay_req (stream2, header), nano::deserialization_error);
 	}
 	// A requested block whose root carries a shape byte that is neither shape is a deserialization error
 	{
@@ -1538,13 +1448,10 @@ TEST (message, vote_relay_req_invalid)
 		ASSERT_EQ (0, bytes[shape]);
 		bytes[shape] = 2;
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream2);
 
-		nano::messages::vote_relay_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		ASSERT_THROW (nano::messages::vote_relay_req (stream2, header), nano::deserialization_error);
 	}
 }
 
@@ -1588,15 +1495,12 @@ TEST (message, vote_relay_ack_serialization)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (nano::messages::message_type::vote_relay_ack, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_ack ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (ack.id, ack2.id);
@@ -1620,15 +1524,12 @@ TEST (message, vote_relay_ack_serialization_empty)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (nano::messages::message_type::vote_relay_ack, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_ack ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (ack.id, ack2.id);
@@ -1657,15 +1558,12 @@ TEST (message, vote_relay_req_serialization_max)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	// The maximum payload must fit the 16 bit length field in the header extensions
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_relay_req req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_req req2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (req.id, req2.id);
@@ -1691,14 +1589,11 @@ TEST (message, vote_relay_ack_serialization_max_votes)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_ack ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (votes.size (), ack2.votes.size ());
@@ -1731,15 +1626,12 @@ TEST (message, vote_relay_ack_serialization_max_size)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	ASSERT_LE (header.payload_length_bytes (), nano::messages::vote_relay_ack::max_payload);
 
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_ack ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 
 	ASSERT_EQ (votes.size (), ack2.votes.size ());
@@ -1767,14 +1659,11 @@ TEST (message, vote_relay_ack_refusal)
 	}
 
 	// The flag survives the round trip and the empty payload is still the declared length
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_ack ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (321, ack2.id);
 	ASSERT_TRUE (ack2.refused ());
@@ -1803,14 +1692,11 @@ TEST (message, vote_relay_ack_completion)
 	}
 
 	// The flag and the vote survive the round trip
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_relay_ack ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_relay_ack ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (654, ack2.id);
 	ASSERT_TRUE (ack2.completed ());
@@ -1897,13 +1783,10 @@ TEST (message, vote_relay_ack_batch_votes_size)
 		}
 
 		// The ack reads back at the length it declares, carrying the next votes of the input
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream2);
 		ASSERT_EQ (payload, header.payload_length_bytes ());
-		nano::messages::vote_relay_ack ack2 (error, stream2, header);
-		ASSERT_FALSE (error);
+		nano::messages::vote_relay_ack ack2 (stream2, header);
 		ASSERT_TRUE (stream2.at_end ());
 		for (auto const & vote : ack2.votes)
 		{
@@ -1993,12 +1876,9 @@ TEST (message, confirm_req_include_non_final)
 		any_req.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream{ bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::confirm_req const parsed (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::confirm_req const parsed (stream, header);
 	ASSERT_EQ (nano::vote_finality::any, parsed.finality ());
 	ASSERT_EQ (roots_hashes, parsed.roots_hashes);
 	ASSERT_EQ (any_req, parsed);
@@ -2023,15 +1903,12 @@ TEST (message, confirm_req_include_non_final_v2)
 		request.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream{ bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 
 	// The full count and the flag both read back from the same extensions
 	ASSERT_EQ (255, header.count_v2_get ());
-	nano::messages::confirm_req const parsed (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::confirm_req const parsed (stream, header);
 	ASSERT_EQ (nano::vote_finality::any, parsed.finality ());
 	ASSERT_EQ (roots_hashes, parsed.roots_hashes);
 }
@@ -2058,16 +1935,13 @@ TEST (message, vote_req_serialization)
 	}
 
 	// Version, id, flags, vote version, count, the requested blocks at 65 bytes each
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (nano::messages::message_type::vote_req, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1 + 1 + 7 * nano::qualified_hash::size, header.payload_length_bytes ());
 
-	nano::messages::vote_req const req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_req const req2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (12345, req2.id);
 	ASSERT_EQ (nano::vote_finality::any, req2.finality ());
@@ -2091,12 +1965,9 @@ TEST (message, vote_req_finality_default)
 	}
 
 	// The default survives the round trip
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
-	nano::messages::vote_req const req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::vote_req const req2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (nano::vote_finality::final, req2.finality ());
 	ASSERT_EQ (req.roots_hashes, req2.roots_hashes);
@@ -2119,12 +1990,9 @@ TEST (message, vote_req_invalid)
 			bytes = stream.release ();
 		}
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
-		nano::messages::vote_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		nano::messages::message_header header (stream2);
+		ASSERT_THROW (nano::messages::vote_req (stream2, header), nano::deserialization_error);
 	}
 	// A payload cut short in the requested block
 	{
@@ -2138,12 +2006,9 @@ TEST (message, vote_req_invalid)
 		}
 		bytes.resize (bytes.size () - 10);
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
-		nano::messages::vote_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		nano::messages::message_header header (stream2);
+		ASSERT_THROW (nano::messages::vote_req (stream2, header), nano::deserialization_error);
 	}
 	// A requested block whose root carries a shape byte that is neither shape
 	{
@@ -2160,12 +2025,9 @@ TEST (message, vote_req_invalid)
 		ASSERT_EQ (0, bytes[shape]);
 		bytes[shape] = 2;
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
-		nano::messages::vote_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		nano::messages::message_header header (stream2);
+		ASSERT_THROW (nano::messages::vote_req (stream2, header), nano::deserialization_error);
 	}
 	// A payload that ends inside the id, before the flags, the vote version and the count
 	{
@@ -2179,12 +2041,9 @@ TEST (message, vote_req_invalid)
 		}
 		bytes.resize (nano::messages::message_header::size + 1 + sizeof (uint64_t) / 2);
 
-		bool error = false;
 		nano::stream_reader stream2{ bytes };
-		nano::messages::message_header header (error, stream2);
-		ASSERT_FALSE (error);
-		nano::messages::vote_req req2 (error, stream2, header);
-		ASSERT_TRUE (error);
+		nano::messages::message_header header (stream2);
+		ASSERT_THROW (nano::messages::vote_req (stream2, header), nano::deserialization_error);
 	}
 }
 
@@ -2207,14 +2066,11 @@ TEST (message, vote_req_serialization_max)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::vote_req const req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_req const req2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (roots_hashes, req2.roots_hashes);
 }
@@ -2236,16 +2092,13 @@ TEST (message, vote_ack_serialization)
 	}
 
 	// Version, id, flags, vote count, the votes in their frames
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (nano::messages::message_type::vote_ack, header.type);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1 + votes[0]->serialized_size () + votes[1]->serialized_size (), header.payload_length_bytes ());
 
-	nano::messages::vote_ack const ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_ack const ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (77, ack2.id);
 	ASSERT_FALSE (ack2.refused ());
@@ -2271,13 +2124,10 @@ TEST (message, vote_ack_without_votes)
 	}
 
 	// Version, id, flags and a vote count of zero
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
-	nano::messages::vote_ack const ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_ack const ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (88, ack2.id);
 	ASSERT_FALSE (ack2.refused ());
@@ -2302,15 +2152,12 @@ TEST (message, vote_ack_refusal)
 	}
 
 	// Version, id, flags and a vote count of zero
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	ASSERT_EQ (1 + sizeof (uint64_t) + 1 + 1, header.payload_length_bytes ());
 
-	nano::messages::vote_ack const ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_ack const ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (321, ack2.id);
 	ASSERT_TRUE (ack2.refused ());
@@ -2334,12 +2181,9 @@ TEST (message, vote_ack_inconsistent)
 		bytes = stream.release ();
 	}
 
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
-	nano::messages::vote_ack ack2 (error, stream2, header);
-	ASSERT_TRUE (error);
+	nano::messages::message_header header (stream2);
+	ASSERT_THROW (nano::messages::vote_ack (stream2, header), nano::deserialization_error);
 }
 
 /*
@@ -2357,20 +2201,17 @@ TEST (message, vote_ack_invalid)
 		bytes = stream.release ();
 	}
 
-	// Reads the first length bytes as an ack, returning true on error
-	auto fails = [&bytes] (std::size_t length) {
-		bool error = false;
-		nano::stream_reader stream2{ std::span{ bytes }.first (length) };
-		nano::messages::message_header header (error, stream2);
-		EXPECT_FALSE (error);
-		nano::messages::vote_ack ack2 (error, stream2, header);
-		return error;
+	// Reads the first length bytes of the payload as an ack
+	auto read = [&] (std::size_t length) {
+		nano::stream_reader stream2{ std::span{ bytes }.subspan (nano::messages::message_header::size, length) };
+		return nano::messages::vote_ack{ stream2, ack.header };
 	};
+	auto const payload_size = bytes.size () - nano::messages::message_header::size;
 
 	// The whole ack reads, cut after the flags or inside the vote it does not
-	ASSERT_FALSE (fails (bytes.size ()));
-	ASSERT_TRUE (fails (nano::messages::message_header::size + 1 + sizeof (uint64_t) + 1));
-	ASSERT_TRUE (fails (bytes.size () - 10));
+	ASSERT_EQ (1, read (payload_size).votes.size ());
+	ASSERT_THROW (read (1 + sizeof (uint64_t) + 1), nano::deserialization_error);
+	ASSERT_THROW (read (payload_size - 10), nano::deserialization_error);
 }
 
 /*
@@ -2408,16 +2249,13 @@ TEST (message, vote_ack_serialization_max_size)
 	}
 
 	// The payload fits its length field, an eighth vote of the most hashes would not
-	bool error = false;
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
 	ASSERT_EQ (bytes.size () - nano::messages::message_header::size, header.payload_length_bytes ());
 	ASSERT_LE (header.payload_length_bytes (), nano::messages::vote_ack::max_payload);
 	ASSERT_GT (header.payload_length_bytes () + votes.front ()->serialized_size (), nano::messages::vote_ack::max_payload);
 
-	nano::messages::vote_ack const ack2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_ack const ack2 (stream2, header);
 	ASSERT_TRUE (stream2.at_end ());
 	ASSERT_EQ (expected.size (), ack2.votes.size ());
 	for (std::size_t i = 0; i < expected.size (); ++i)
@@ -2458,10 +2296,8 @@ TEST (message, vote_ack_unreadable_vote)
 	payload.push_back (3);
 	payload.insert (payload.end (), frame.begin (), frame.end ());
 
-	bool error = false;
 	nano::stream_reader stream{ payload };
-	nano::messages::vote_ack const read (error, stream, ack.header);
-	ASSERT_TRUE (error);
+	ASSERT_THROW (nano::messages::vote_ack (stream, ack.header), nano::deserialization_error);
 }
 
 /*
@@ -2485,10 +2321,8 @@ TEST (message, vote_relay_ack_unreadable_vote)
 	payload.push_back (3);
 	payload.insert (payload.end (), frame.begin (), frame.end ());
 
-	bool error = false;
 	nano::stream_reader stream{ payload };
-	nano::messages::vote_relay_ack const read (error, stream, ack.header);
-	ASSERT_TRUE (error);
+	ASSERT_THROW (nano::messages::vote_relay_ack (stream, ack.header), nano::deserialization_error);
 }
 
 /*
@@ -2503,21 +2337,16 @@ TEST (message, vote_req_version)
 	ASSERT_EQ (nano::vote_version::v1, req.vote_version);
 	ASSERT_EQ (1, req.to_bytes ()->at (offset));
 
-	// Reads the bytes back as a request, giving nothing on error
+	// Reads the bytes back as a request, giving nothing if they do not parse whole
 	auto read = [] (std::vector<uint8_t> const & bytes) -> std::optional<nano::vote_version> {
-		bool error = false;
 		nano::stream_reader stream{ bytes };
-		nano::messages::message_header header (error, stream);
-		if (error)
+		nano::messages::message_header const header{ stream };
+		auto const request = nano::try_deserialize<nano::messages::vote_req> (stream, header);
+		if (!request || !stream.at_end ())
 		{
 			return std::nullopt;
 		}
-		nano::messages::vote_req const request (error, stream, header);
-		if (error || !stream.at_end ())
-		{
-			return std::nullopt;
-		}
-		return request.vote_version;
+		return request.value ().vote_version;
 	};
 
 	// A version past the ones this node knows survives the round trip
@@ -2546,21 +2375,16 @@ TEST (message, vote_relay_req_version)
 	ASSERT_EQ (nano::vote_version::v1, req.vote_version);
 	ASSERT_EQ (1, req.to_bytes ()->at (offset));
 
-	// Reads the bytes back as a request, giving nothing on error
+	// Reads the bytes back as a request, giving nothing if they do not parse whole
 	auto read = [] (std::vector<uint8_t> const & bytes) -> std::optional<nano::vote_version> {
-		bool error = false;
 		nano::stream_reader stream{ bytes };
-		nano::messages::message_header header (error, stream);
-		if (error)
+		nano::messages::message_header const header{ stream };
+		auto const request = nano::try_deserialize<nano::messages::vote_relay_req> (stream, header);
+		if (!request || !stream.at_end ())
 		{
 			return std::nullopt;
 		}
-		nano::messages::vote_relay_req const request (error, stream, header);
-		if (error || !stream.at_end ())
-		{
-			return std::nullopt;
-		}
-		return request.vote_version;
+		return request.value ().vote_version;
 	};
 
 	// A version past the ones this node knows survives the round trip
@@ -2593,12 +2417,9 @@ TEST (message, confirm_req_vote_version)
 	auto const bytes = later.to_bytes ();
 
 	// It reads back with the version it names, equal to itself and not to the request naming version 1
-	bool error = false;
 	nano::stream_reader stream{ *bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::confirm_req const read (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::confirm_req const read (stream, header);
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (static_cast<nano::vote_version> (2), read.header.vote_version ());
 	ASSERT_TRUE (later == read);
@@ -2620,23 +2441,21 @@ TEST (message, confirm_ack_vote_version)
 	ASSERT_EQ (nano::vote_version::v1, ack.header.vote_version ());
 	ASSERT_EQ (nano::block_type::not_a_block, ack.header.block_type ());
 
-	// Reads the payload under a header naming the given version, returning true on error
+	// Reads the payload under a header naming the given version
 	auto const bytes = ack.to_bytes ();
-	auto fails = [&] (unsigned version) {
+	auto read = [&] (unsigned version) {
 		auto header = ack.header;
 		header.vote_version_set (static_cast<nano::vote_version> (version));
-		bool error = false;
 		nano::stream_reader stream{ std::span{ *bytes }.subspan (nano::messages::message_header::size) };
-		nano::messages::confirm_ack const read (error, stream, header);
-		return error;
+		return nano::messages::confirm_ack{ stream, header };
 	};
 
 	// Version 1 and zero read, every other value of the four bits does not: version 2 entries are longer, and the rest name no version this node reads
-	ASSERT_FALSE (fails (1));
-	ASSERT_FALSE (fails (0));
+	ASSERT_EQ (ack, read (1));
+	ASSERT_EQ (ack, read (0));
 	for (unsigned version = 2; version <= 0xf; ++version)
 	{
-		ASSERT_TRUE (fails (version)) << version;
+		ASSERT_THROW (read (version), nano::deserialization_error) << version;
 	}
 }
 
@@ -2664,14 +2483,11 @@ TEST (message, vote_publish_serialization)
 	ASSERT_TRUE (std::equal (frame.begin (), frame.end (), bytes->begin () + nano::messages::message_header::size + 2));
 
 	// The header declares the payload length and the message reads back with the same vote
-	bool error = false;
 	nano::stream_reader stream{ *bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (nano::messages::message_type::vote_publish, header.type);
 	ASSERT_EQ (2 + frame.size (), header.payload_length_bytes ());
-	nano::messages::vote_publish const read (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::vote_publish const read (stream, header);
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_FALSE (read.rebroadcasted ());
 	ASSERT_EQ (*vote, *read.vote);
@@ -2690,12 +2506,9 @@ TEST (message, vote_publish_rebroadcast)
 	auto const bytes = message.to_bytes ();
 	ASSERT_EQ (nano::messages::vote_publish::flag_rebroadcasted, bytes->at (nano::messages::message_header::size + 1));
 
-	bool error = false;
 	nano::stream_reader stream{ *bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::vote_publish const read (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::vote_publish const read (stream, header);
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_TRUE (read.rebroadcasted ());
 	ASSERT_EQ (*vote, *read.vote);
@@ -2711,30 +2524,28 @@ TEST (message, vote_publish_invalid)
 	auto const bytes = message.to_bytes ();
 	std::vector<uint8_t> const payload (bytes->begin () + nano::messages::message_header::size, bytes->end ());
 
-	// Reads the payload under the message's header, returning true on error
-	auto fails = [&message] (std::vector<uint8_t> const & payload) {
-		bool error = false;
+	// Reads the payload under the message's header
+	auto read = [&message] (std::vector<uint8_t> const & payload) {
 		nano::stream_reader stream{ payload };
-		nano::messages::vote_publish const read (error, stream, message.header);
-		return error;
+		return nano::messages::vote_publish{ stream, message.header };
 	};
-	ASSERT_FALSE (fails (payload));
+	ASSERT_EQ (*message.vote, *read (payload).vote);
 
 	// Every length short of the whole payload fails
 	for (std::size_t length = 0; length < payload.size (); ++length)
 	{
-		ASSERT_TRUE (fails (std::vector<uint8_t> (payload.begin (), payload.begin () + length))) << length;
+		ASSERT_THROW (read (std::vector<uint8_t> (payload.begin (), payload.begin () + length)), nano::deserialization_error) << length;
 	}
 
 	// A vote version this node cannot read fails, the byte after the message version, the flags and the hash count
 	auto unknown = payload;
 	unknown[3] = 3;
-	ASSERT_TRUE (fails (unknown));
+	ASSERT_THROW (read (unknown), nano::deserialization_error);
 
 	// Bytes past the vote are ignored
 	auto longer = payload;
 	longer.push_back (0xab);
-	ASSERT_FALSE (fails (longer));
+	ASSERT_EQ (*message.vote, *read (longer).vote);
 }
 
 /*
@@ -2777,14 +2588,11 @@ TEST (message, confirm_ack_version_2)
 	// The payload is the version 2 body, sized by the header
 	auto const bytes = ack.to_bytes ();
 	ASSERT_EQ (nano::messages::message_header::size + nano::vote::body_size (1, nano::vote_version::v2), bytes->size ());
-	bool error = false;
 	nano::stream_reader stream{ *bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
 	ASSERT_EQ (bytes->size () - nano::messages::message_header::size, header.payload_length_bytes ());
 
-	nano::messages::confirm_ack const read (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::confirm_ack const read (stream, header);
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (*vote, *read.vote);
 	ASSERT_FALSE (read.vote->validate ()); // validate returns false for a valid signature
@@ -2804,12 +2612,9 @@ TEST (message, vote_acks_mixed_versions)
 	{
 		nano::messages::vote_relay_ack const ack{ network, 1, { first, second } };
 		auto const bytes = ack.to_bytes ();
-		bool error = false;
 		nano::stream_reader stream{ *bytes };
-		nano::messages::message_header header (error, stream);
-		ASSERT_FALSE (error);
-		nano::messages::vote_relay_ack const read (error, stream, header);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream);
+		nano::messages::vote_relay_ack const read (stream, header);
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (2, read.votes.size ());
 		ASSERT_EQ (*first, *read.votes[0]);
@@ -2822,12 +2627,9 @@ TEST (message, vote_acks_mixed_versions)
 	{
 		nano::messages::vote_ack const ack{ network, 1, { first, second } };
 		auto const bytes = ack.to_bytes ();
-		bool error = false;
 		nano::stream_reader stream{ *bytes };
-		nano::messages::message_header header (error, stream);
-		ASSERT_FALSE (error);
-		nano::messages::vote_ack const read (error, stream, header);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream);
+		nano::messages::vote_ack const read (stream, header);
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (2, read.votes.size ());
 		ASSERT_EQ (*first, *read.votes[0]);
@@ -2851,12 +2653,9 @@ TEST (message, vote_publish_version_2)
 	ASSERT_EQ (1, bytes->at (nano::messages::message_header::size + 2));
 	ASSERT_EQ (2, bytes->at (nano::messages::message_header::size + 3));
 
-	bool error = false;
 	nano::stream_reader stream{ *bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::vote_publish const read (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::vote_publish const read (stream, header);
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (*vote, *read.vote);
 }
@@ -2884,9 +2683,7 @@ TEST (message, header_known_answer)
 
 	// The same bytes read back as the same header
 	nano::stream_reader stream{ bytes };
-	auto error = false;
-	nano::messages::message_header const parsed{ error, stream };
-	ASSERT_FALSE (error);
+	nano::messages::message_header const parsed{ stream };
 	ASSERT_EQ (nano::network_type::nano_dev_network, parsed.network);
 	ASSERT_EQ (0x18, parsed.version_max);
 	ASSERT_EQ (0x17, parsed.version_using);
@@ -3580,6 +3377,6 @@ TEST (message, keepalive_cut_inside_address)
 	// The read fails and the four bytes of the cut address stay unread
 	nano::stream_reader stream{ payload };
 	nano::messages::keepalive read{ nano::dev::network_params.network };
-	ASSERT_TRUE (read.deserialize (stream));
+	ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 	ASSERT_EQ (4, stream.remaining ());
 }

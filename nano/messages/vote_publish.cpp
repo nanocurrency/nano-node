@@ -17,11 +17,11 @@ vote_publish::vote_publish (nano::network_constants const & constants, std::shar
 	debug_assert (vote->hashes.size () <= nano::vote::max_hashes);
 }
 
-vote_publish::vote_publish (bool & error, nano::stream_reader & stream, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer) :
+vote_publish::vote_publish (nano::stream_reader & stream, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer) :
 	message (header_a),
 	digest{ digest_a }
 {
-	error = deserialize (stream, uniquer);
+	deserialize (stream, uniquer);
 }
 
 vote_publish vote_publish::rebroadcast (nano::network_constants const & constants, std::shared_ptr<nano::vote> const & vote_a)
@@ -60,29 +60,20 @@ void vote_publish::serialize (nano::stream_writer & stream) const
 	vote->serialize (stream);
 }
 
-bool vote_publish::deserialize (nano::stream_reader & stream, nano::vote_uniquer * uniquer)
+void vote_publish::deserialize (nano::stream_reader & stream, nano::vote_uniquer * uniquer)
 {
 	debug_assert (header.type == message_type::vote_publish);
-	bool error = false;
-	try
-	{
-		stream.read (version);
+	stream.read (version);
 
-		// Version 1 is the only layout this node reads
-		if (version != nano::messages::vote_message_version::v1)
-		{
-			return true;
-		}
-
-		stream.read (flags);
-		auto const parsed = nano::make_shared<nano::vote> (stream);
-		vote = uniquer ? uniquer->unique (parsed) : parsed;
-	}
-	catch (nano::deserialization_error const &)
+	// Version 1 is the only layout this node reads
+	if (version != nano::messages::vote_message_version::v1)
 	{
-		error = true;
+		throw nano::deserialization_error{};
 	}
-	return error;
+
+	stream.read (flags);
+	auto const parsed = nano::make_shared<nano::vote> (stream);
+	vote = uniquer ? uniquer->unique (parsed) : parsed;
 }
 
 std::size_t vote_publish::payload_size () const

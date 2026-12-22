@@ -47,7 +47,7 @@ public: // Payload definitions
 	{
 	public:
 		void serialize (nano::stream_writer &) const;
-		void deserialize (nano::stream_reader &);
+		void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 
 		static std::size_t constexpr size = sizeof (nano::uint256_union);
 
@@ -62,7 +62,7 @@ public: // Payload definitions
 	{
 	public:
 		void serialize (nano::stream_writer &) const;
-		void deserialize (nano::stream_reader &, message_header const &);
+		void deserialize (nano::stream_reader &, message_header const &); // @throws nano::deserialization_error
 
 		void sign (nano::uint256_union const & cookie, nano::keypair const &);
 		bool validate (nano::uint256_union const & cookie) const;
@@ -106,10 +106,10 @@ public: // Payload definitions
 
 public:
 	explicit node_id_handshake (nano::network_constants const &, std::optional<query_payload> query = std::nullopt, std::optional<response_payload> response = std::nullopt);
-	node_id_handshake (bool &, nano::stream_reader &, message_header const &);
+	node_id_handshake (nano::stream_reader &, message_header const &); // @throws nano::deserialization_error
 
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 
 	void visit (message_visitor &) const override;
 	std::size_t size () const;

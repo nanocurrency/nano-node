@@ -33,7 +33,7 @@ public:
 public:
 	// A vote sent by the node of the representative that signed it
 	vote_publish (nano::network_constants const &, std::shared_ptr<nano::vote> const &);
-	vote_publish (bool & error, nano::stream_reader &, message_header const &, nano::filter_digest const & digest = 0, nano::vote_uniquer * = nullptr);
+	vote_publish (nano::stream_reader &, message_header const &, nano::filter_digest const & digest = 0, nano::vote_uniquer * = nullptr); // @throws nano::deserialization_error
 
 	// A vote a peer passes on
 	static vote_publish rebroadcast (nano::network_constants const &, std::shared_ptr<nano::vote> const &);
@@ -45,7 +45,7 @@ public:
 	static std::optional<nano::vote_body_view> vote_body (std::span<uint8_t const> payload);
 
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &, nano::vote_uniquer * = nullptr);
+	void deserialize (nano::stream_reader &, nano::vote_uniquer * = nullptr); // @throws nano::deserialization_error
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);

@@ -21,11 +21,11 @@ namespace nano::messages
 class publish final : public message
 {
 public:
-	publish (bool &, nano::stream_reader &, message_header const &, nano::filter_digest const & digest = 0, nano::block_uniquer * = nullptr);
+	publish (nano::stream_reader &, message_header const &, nano::filter_digest const & digest = 0, nano::block_uniquer * = nullptr); // @throws nano::deserialization_error
 	publish (nano::network_constants const & constants, std::shared_ptr<nano::block> const &, bool is_originator = false);
 
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &, nano::block_uniquer * = nullptr);
+	void deserialize (nano::stream_reader &, nano::block_uniquer * = nullptr); // @throws nano::deserialization_error
 	void visit (message_visitor &) const override;
 	bool operator== (publish const &) const;
 

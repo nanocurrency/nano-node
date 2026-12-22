@@ -11,13 +11,10 @@ bulk_pull::bulk_pull (nano::network_constants const & constants) :
 {
 }
 
-bulk_pull::bulk_pull (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
+bulk_pull::bulk_pull (nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a);
-	}
+	deserialize (stream_a);
 }
 
 void bulk_pull::visit (message_visitor & visitor_a) const
@@ -53,48 +50,35 @@ void bulk_pull::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool bulk_pull::deserialize (nano::stream_reader & stream)
+void bulk_pull::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::bulk_pull);
-	auto error (false);
-	try
+	stream.read (start);
+	stream.read (end);
+
+	if (is_count_present ())
 	{
-		stream.read (start);
-		stream.read (end);
+		// The count travels in a block of eight bytes: a zero byte, the count, then three unused bytes
+		uint8_t leading{ 0 };
+		count_t parsed_count{ 0 };
+		std::array<uint8_t, 3> unused{};
+		static_assert (sizeof (leading) + sizeof (parsed_count) + sizeof (unused) == extended_parameters_size, "count block must fill the extended parameters");
 
-		if (is_count_present ())
+		stream.read (leading);
+		stream.read (parsed_count, std::endian::little);
+		stream.read (unused);
+
+		// A block that does not start with a zero byte is refused
+		if (leading != 0)
 		{
-			// The count travels in a block of eight bytes: a zero byte, the count, then three unused bytes
-			uint8_t leading{ 0 };
-			count_t parsed_count{ 0 };
-			std::array<uint8_t, 3> unused{};
-			static_assert (sizeof (leading) + sizeof (parsed_count) + sizeof (unused) == extended_parameters_size, "count block must fill the extended parameters");
-
-			stream.read (leading);
-			stream.read (parsed_count, std::endian::little);
-			stream.read (unused);
-
-			// A block that does not start with a zero byte is refused
-			if (leading != 0)
-			{
-				error = true;
-			}
-			else
-			{
-				count = parsed_count;
-			}
+			throw nano::deserialization_error{};
 		}
-		else
-		{
-			count = 0;
-		}
+		count = parsed_count;
 	}
-	catch (nano::deserialization_error const &)
+	else
 	{
-		error = true;
+		count = 0;
 	}
-
-	return error;
 }
 
 bool bulk_pull::is_count_present () const

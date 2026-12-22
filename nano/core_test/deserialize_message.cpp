@@ -1096,3 +1096,43 @@ TEST (deserialize_message, refused_value)
 		ASSERT_STREQ ("invalid_header", error.what ());
 	}
 }
+
+/*
+ * deserialize_message_payload reads what try_deserialize_message_payload reads, and throws where that one gives a status
+ */
+TEST (deserialize_message_payload, throwing)
+{
+	auto const & network = nano::dev::network_params.network;
+	for (auto const & sample : nano::test::message_samples ())
+	{
+		SCOPED_TRACE (sample.name);
+		auto const bytes = sample.message->to_bytes ();
+		auto const payload = payload_of (*bytes);
+
+		// The header as it is sent, which for some messages declares the payload's length
+		auto const header = nano::try_deserialize_message_header (*bytes, network);
+		ASSERT_TRUE (header);
+
+		// The whole payload gives the message that was sent
+		auto const message = nano::deserialize_message_payload (payload, header.value ());
+		ASSERT_NE (nullptr, message);
+		ASSERT_EQ (*bytes, *message->to_bytes ());
+
+		// Without its last byte it does not read
+		if (!payload.empty ())
+		{
+			ASSERT_THROW ((void)nano::deserialize_message_payload (payload.first (payload.size () - 1), header.value ()), nano::deserialization_error);
+		}
+	}
+
+	// A payload version newer than this node reads has a status of its own, and here it is one more payload that does not read
+	nano::messages::vote_publish newer{ network, nano::test::make_vote (nano::keypair{}, nano::test::random_hashes (1)) };
+	newer.version = static_cast<nano::messages::vote_message_version> (2);
+	auto const newer_bytes = newer.to_bytes ();
+	ASSERT_EQ (nano::deserialize_message_status::newer_message_version, nano::try_deserialize_message_payload (payload_of (*newer_bytes), newer.header).error ());
+	ASSERT_THROW ((void)nano::deserialize_message_payload (payload_of (*newer_bytes), newer.header), nano::deserialization_error);
+
+	// So is a header that names no message
+	nano::messages::message_header const nameless{ network, nano::messages::message_type::not_a_type };
+	ASSERT_THROW ((void)nano::deserialize_message_payload (nano::buffer_view{}, nameless), nano::deserialization_error);
+}

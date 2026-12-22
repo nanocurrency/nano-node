@@ -6,14 +6,11 @@
 
 namespace nano::messages
 {
-publish::publish (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::block_uniquer * uniquer_a) :
+publish::publish (nano::stream_reader & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::block_uniquer * uniquer_a) :
 	message (header_a),
 	digest{ digest_a }
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a, uniquer_a);
-	}
+	deserialize (stream_a, uniquer_a);
 }
 
 publish::publish (nano::network_constants const & constants, std::shared_ptr<nano::block> const & block_a, bool is_originator_a) :
@@ -31,19 +28,10 @@ void publish::serialize (nano::stream_writer & stream) const
 	block->serialize (stream);
 }
 
-bool publish::deserialize (nano::stream_reader & stream, nano::block_uniquer * uniquer)
+void publish::deserialize (nano::stream_reader & stream, nano::block_uniquer * uniquer)
 {
 	debug_assert (header.type == message_type::publish);
-	auto error (false);
-	try
-	{
-		block = nano::deserialize_block (stream, header.block_type (), uniquer);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	block = nano::deserialize_block (stream, header.block_type (), uniquer);
 }
 
 void publish::visit (message_visitor & visitor_a) const

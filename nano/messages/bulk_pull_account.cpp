@@ -11,13 +11,10 @@ bulk_pull_account::bulk_pull_account (nano::network_constants const & constants)
 {
 }
 
-bulk_pull_account::bulk_pull_account (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
+bulk_pull_account::bulk_pull_account (nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a);
-	}
+	deserialize (stream_a);
 }
 
 void bulk_pull_account::visit (message_visitor & visitor_a) const
@@ -33,22 +30,12 @@ void bulk_pull_account::serialize (nano::stream_writer & stream) const
 	stream.write (flags);
 }
 
-bool bulk_pull_account::deserialize (nano::stream_reader & stream)
+void bulk_pull_account::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::bulk_pull_account);
-	auto error (false);
-	try
-	{
-		stream.read (account);
-		stream.read (minimum_amount);
-		stream.read (flags);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (account);
+	stream.read (minimum_amount);
+	stream.read (flags);
 }
 
 void bulk_pull_account::operator() (nano::object_stream & obs) const

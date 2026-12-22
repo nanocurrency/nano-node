@@ -201,16 +201,13 @@ TEST (vote, batch_hashes_serialization)
 		}
 
 		// The header declares the batch's hash count, through the v2 count once it passes 15
-		bool error = false;
 		nano::stream_reader stream{ bytes };
-		nano::messages::message_header header (error, stream);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream);
 		ASSERT_EQ (batch.size () > 15, header.confirm_is_v2 ());
 		ASSERT_EQ (batch.size (), header.confirm_is_v2 () ? header.count_v2_get () : header.count_get ());
 
 		// The vote reads back to the last byte with a valid signature, carrying the next hashes of the input
-		nano::messages::confirm_ack ack2 (error, stream, header);
-		ASSERT_FALSE (error);
+		nano::messages::confirm_ack ack2 (stream, header);
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_FALSE (ack2.vote->validate ()); // validate returns false for a valid signature
 		for (auto const & qual_hash : ack2.vote->hashes)
