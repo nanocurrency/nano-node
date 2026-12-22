@@ -9,6 +9,7 @@
 #include <nano/lib/logging.hpp>
 #include <nano/lib/networks.hpp>
 #include <nano/lib/runtime_files.hpp>
+#include <nano/lib/thread_pool.hpp>
 #include <nano/lib/utility.hpp>
 #include <nano/lib/version.hpp>
 #include <nano/lib/work_version.hpp>
@@ -1352,6 +1353,9 @@ int main (int argc, char * const * argv)
 			nano::update_flags (node_flags, vm);
 			node_flags.generate_cache = nano::generate_cache_flags::all_enabled ();
 			nano::inactive_node inactive_node_l (data_path, node_flags);
+
+			// Many RPC commands run on the worker pool, which a node that never starts leaves idle
+			inactive_node_l.node->workers.start ();
 
 			nano::node_rpc_config config;
 			nano::ipc::ipc_server server (*inactive_node_l.node, config);

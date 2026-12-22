@@ -227,6 +227,36 @@ TEST (thread_pool, stop_never_started)
 }
 
 /*
+ * A pool destroyed without being started or stopped, as when building the node that owns it fails, destroys the tasks waiting in it without running them
+ * A task whose captures post to the pool again as they are destroyed is no exception
+ */
+TEST (thread_pool, destroy_never_started)
+{
+	std::atomic<bool> ran{ false };
+	std::weak_ptr<void> token;
+	{
+		nano::thread_pool workers{ 1, nano::thread_role::name::unknown };
+
+		// Destroying the captures of the waiting task posts to the pool once more
+		auto posts_again = std::shared_ptr<void> (nullptr, [&workers, &ran] (void *) {
+			workers.post ([&ran] () {
+				ran = true;
+			});
+		});
+		token = posts_again;
+		workers.post ([&ran, posts_again] () {
+			ran = true;
+		});
+		posts_again.reset ();
+		ASSERT_FALSE (token.expired ());
+	}
+
+	// The task is gone together with the pool
+	ASSERT_TRUE (token.expired ());
+	ASSERT_FALSE (ran);
+}
+
+/*
  * Stopping a running pool waits for the task that is running and destroys the queued ones without running them
  * A queued task whose captures post to the pool again as they are destroyed does not block the stop
  */

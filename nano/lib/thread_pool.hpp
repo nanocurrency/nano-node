@@ -22,8 +22,7 @@ namespace nano
 class thread_pool final
 {
 public:
-	// TODO: Auto start should be removed once the node is refactored to start the thread pool explicitly
-	thread_pool (unsigned num_threads, nano::thread_role::name thread_name, bool auto_start = false);
+	thread_pool (unsigned num_threads, nano::thread_role::name thread_name);
 	~thread_pool ();
 
 	void start ();

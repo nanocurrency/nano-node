@@ -3,16 +3,12 @@
 
 #include <boost/asio/config.hpp>
 
-nano::thread_pool::thread_pool (unsigned num_threads_a, nano::thread_role::name thread_name_a, bool auto_start) :
+nano::thread_pool::thread_pool (unsigned num_threads_a, nano::thread_role::name thread_name_a) :
 	num_threads{ num_threads_a },
 	thread_name{ thread_name_a },
 	// Built without threads, the concurrency hint tells asio whether a single thread will run the tasks
 	thread_pool_impl{ std::make_unique<boost::asio::thread_pool> (/* num_threads */ 0, boost::asio::config_from_concurrency_hint{ num_threads_a == 1 ? 1 : 0 }) }
 {
-	if (auto_start)
-	{
-		start ();
-	}
 }
 
 nano::thread_pool::~thread_pool ()
@@ -20,7 +16,7 @@ nano::thread_pool::~thread_pool ()
 	// Must be stopped before destruction to avoid running tasks when node components are being destroyed
 	debug_assert (threads.empty ());
 
-	// The threads have to be joined even when an exception while building the pool's owner kept it from being stopped
+	// A pool that never started may not have been stopped either, and can still hold tasks
 	stop ();
 }
 
