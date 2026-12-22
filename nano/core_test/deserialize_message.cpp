@@ -22,6 +22,7 @@
 #include <limits>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <typeinfo>
 #include <utility>
@@ -64,7 +65,7 @@ std::vector<uint8_t> serialize_blocks_random_request (std::deque<nano::block_has
 }
 
 // Parses `payload` as the body of an asc_pull_req whose header announces exactly that length
-nano::deserialize_message_result parse_asc_pull_req_payload (std::vector<uint8_t> const & payload)
+auto parse_asc_pull_req_payload (std::vector<uint8_t> const & payload) -> nano::deserialize_result<std::unique_ptr<nano::messages::message>>
 {
 	nano::messages::message_header header{ nano::dev::network_params.network, nano::messages::message_type::asc_pull_req };
 	header.extensions = std::bitset<16> (payload.size () - nano::messages::asc_pull_req::partial_size);
@@ -82,7 +83,7 @@ std::vector<uint8_t> serialize_blocks_response (std::deque<std::shared_ptr<nano:
 }
 
 // Parses `payload` as the body of an asc_pull_ack whose header announces exactly that length
-nano::deserialize_message_result parse_asc_pull_ack_payload (std::vector<uint8_t> const & payload)
+auto parse_asc_pull_ack_payload (std::vector<uint8_t> const & payload) -> nano::deserialize_result<std::unique_ptr<nano::messages::message>>
 {
 	nano::messages::message_header header{ nano::dev::network_params.network, nano::messages::message_type::asc_pull_ack };
 	header.extensions = std::bitset<16> (payload.size () - nano::messages::asc_pull_ack::partial_size);
@@ -120,17 +121,16 @@ TEST (deserialize_message_header, message_types)
 		}
 		auto const bytes = serialize_header (header);
 
-		auto [parsed, status] = nano::try_deserialize_message_header (bytes, network);
+		auto const parsed = nano::try_deserialize_message_header (bytes, network);
 		if (type == nano::messages::message_type::invalid || type == nano::messages::message_type::not_a_type)
 		{
 			ASSERT_FALSE (parsed);
-			ASSERT_EQ (status, nano::deserialize_message_status::invalid_message_type);
+			ASSERT_EQ (parsed.error (), nano::deserialize_message_status::invalid_message_type);
 		}
 		else
 		{
 			ASSERT_TRUE (parsed);
-			ASSERT_EQ (status, nano::deserialize_message_status::success);
-			ASSERT_EQ (serialize_header (*parsed), bytes);
+			ASSERT_EQ (serialize_header (parsed.value ()), bytes);
 		}
 	}
 }
@@ -148,9 +148,9 @@ TEST (deserialize_message_header, unknown_message_type)
 		SCOPED_TRACE (static_cast<int> (value));
 		nano::messages::message_header header{ network, static_cast<nano::messages::message_type> (value) };
 
-		auto [parsed, status] = nano::try_deserialize_message_header (serialize_header (header), network);
+		auto const parsed = nano::try_deserialize_message_header (serialize_header (header), network);
 		ASSERT_FALSE (parsed);
-		ASSERT_EQ (status, nano::deserialize_message_status::invalid_message_type);
+		ASSERT_EQ (parsed.error (), nano::deserialize_message_status::invalid_message_type);
 	}
 }
 
@@ -165,9 +165,9 @@ TEST (deserialize_message_header, short_buffer)
 	for (std::size_t size = 0; size < bytes.size (); ++size)
 	{
 		SCOPED_TRACE (size);
-		auto [parsed, status] = nano::try_deserialize_message_header (nano::buffer_view{ bytes.data (), size }, network);
+		auto const parsed = nano::try_deserialize_message_header (nano::buffer_view{ bytes.data (), size }, network);
 		ASSERT_FALSE (parsed);
-		ASSERT_EQ (status, nano::deserialize_message_status::invalid_header);
+		ASSERT_EQ (parsed.error (), nano::deserialize_message_status::invalid_header);
 	}
 }
 
@@ -181,9 +181,9 @@ TEST (deserialize_message_header, invalid_network)
 	header.network = nano::network_type::nano_live_network;
 	ASSERT_NE (header.network, network.current_network);
 
-	auto [parsed, status] = nano::try_deserialize_message_header (serialize_header (header), network);
+	auto const parsed = nano::try_deserialize_message_header (serialize_header (header), network);
 	ASSERT_FALSE (parsed);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_network);
+	ASSERT_EQ (parsed.error (), nano::deserialize_message_status::invalid_network);
 }
 
 /*
@@ -198,17 +198,15 @@ TEST (deserialize_message_header, protocol_version)
 		return nano::try_deserialize_message_header (serialize_header (header), network);
 	};
 
-	auto [outdated, outdated_status] = parse_version (network.protocol_version_min - 1);
+	auto const outdated = parse_version (network.protocol_version_min - 1);
 	ASSERT_FALSE (outdated);
-	ASSERT_EQ (outdated_status, nano::deserialize_message_status::outdated_version);
+	ASSERT_EQ (outdated.error (), nano::deserialize_message_status::outdated_version);
 
-	auto [oldest, oldest_status] = parse_version (network.protocol_version_min);
+	auto const oldest = parse_version (network.protocol_version_min);
 	ASSERT_TRUE (oldest);
-	ASSERT_EQ (oldest_status, nano::deserialize_message_status::success);
 
-	auto [newer, newer_status] = parse_version (network.protocol_version + 1);
+	auto const newer = parse_version (network.protocol_version + 1);
 	ASSERT_TRUE (newer);
-	ASSERT_EQ (newer_status, nano::deserialize_message_status::success);
 }
 
 /*
@@ -225,23 +223,22 @@ TEST (deserialize_message_header, publish_block_type)
 	for (auto block_type : nano::enum_values<nano::block_type> ())
 	{
 		SCOPED_TRACE (nano::to_string (block_type));
-		auto [parsed, status] = parse_block_type (block_type);
+		auto const parsed = parse_block_type (block_type);
 		if (block_type == nano::block_type::invalid || block_type == nano::block_type::not_a_block)
 		{
 			ASSERT_FALSE (parsed);
-			ASSERT_EQ (status, nano::deserialize_message_status::invalid_header);
+			ASSERT_EQ (parsed.error (), nano::deserialize_message_status::invalid_header);
 		}
 		else
 		{
 			ASSERT_TRUE (parsed);
-			ASSERT_EQ (status, nano::deserialize_message_status::success);
 		}
 	}
 
 	// The header field has room for values the enum does not define
-	auto [unknown, unknown_status] = parse_block_type (static_cast<nano::block_type> (0x0f));
+	auto const unknown = parse_block_type (static_cast<nano::block_type> (0x0f));
 	ASSERT_FALSE (unknown);
-	ASSERT_EQ (unknown_status, nano::deserialize_message_status::invalid_header);
+	ASSERT_EQ (unknown.error (), nano::deserialize_message_status::invalid_header);
 }
 
 /*
@@ -261,9 +258,9 @@ TEST (deserialize_message_payload, truncated)
 		SCOPED_TRACE (sample.name);
 
 		// Losing the last byte leaves every message short of a field or of the terminator that ends its list
-		auto [message, status] = nano::try_deserialize_message_payload (payload.first (payload.size () - 1), sample.message->header, network);
-		ASSERT_EQ (message, nullptr);
-		ASSERT_EQ (nano::to_string (status), invalid_status (sample.message->type ()));
+		auto const message = nano::try_deserialize_message_payload (payload.first (payload.size () - 1), sample.message->header, network);
+		ASSERT_FALSE (message);
+		ASSERT_EQ (nano::to_string (message.error ()), invalid_status (sample.message->type ()));
 	}
 }
 
@@ -284,16 +281,16 @@ TEST (deserialize_message_payload, trailing_byte)
 		SCOPED_TRACE (sample.name);
 		bytes.push_back (0);
 
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (bytes), sample.message->header, network);
+		auto const message = nano::try_deserialize_message_payload (payload_of (bytes), sample.message->header, network);
 		if (extensible.contains (sample.message->type ()))
 		{
-			ASSERT_NE (message, nullptr);
-			ASSERT_EQ (status, nano::deserialize_message_status::success);
+			ASSERT_TRUE (message);
+			ASSERT_NE (message.value (), nullptr);
 		}
 		else
 		{
-			ASSERT_EQ (message, nullptr);
-			ASSERT_EQ (nano::to_string (status), invalid_status (sample.message->type ()));
+			ASSERT_FALSE (message);
+			ASSERT_EQ (nano::to_string (message.error ()), invalid_status (sample.message->type ()));
 		}
 	}
 }
@@ -310,9 +307,9 @@ TEST (deserialize_message_payload, invalid_message_type)
 		SCOPED_TRACE (static_cast<int> (type));
 		nano::messages::message_header const header{ network, type };
 
-		auto [message, status] = nano::try_deserialize_message_payload (nano::buffer_view{}, header, network);
-		ASSERT_EQ (message, nullptr);
-		ASSERT_EQ (status, nano::deserialize_message_status::invalid_message_type);
+		auto const message = nano::try_deserialize_message_payload (nano::buffer_view{}, header, network);
+		ASSERT_FALSE (message);
+		ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_message_type);
 	}
 }
 
@@ -328,32 +325,32 @@ TEST (deserialize_message_payload, digest)
 	// A publish parsed with a digest carries it
 	nano::messages::publish const publish{ network, nano::test::random_block (pool) };
 	auto const publish_bytes = publish.to_bytes ();
-	auto [publish_filtered, publish_filtered_status] = nano::try_deserialize_message_payload (payload_of (*publish_bytes), publish.header, network, digest);
-	ASSERT_NE (publish_filtered, nullptr);
-	ASSERT_EQ (dynamic_cast<nano::messages::publish &> (*publish_filtered).digest, digest);
+	auto const publish_filtered = nano::try_deserialize_message_payload (payload_of (*publish_bytes), publish.header, network, digest);
+	ASSERT_TRUE (publish_filtered);
+	ASSERT_EQ (dynamic_cast<nano::messages::publish &> (*publish_filtered.value ()).digest, digest);
 
 	// So does a vote
 	nano::messages::confirm_ack const confirm_ack{ network, nano::test::make_vote (nano::keypair{}, nano::test::random_hashes (1)) };
 	auto const confirm_ack_bytes = confirm_ack.to_bytes ();
-	auto [confirm_ack_filtered, confirm_ack_filtered_status] = nano::try_deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network, digest);
-	ASSERT_NE (confirm_ack_filtered, nullptr);
-	ASSERT_EQ (dynamic_cast<nano::messages::confirm_ack &> (*confirm_ack_filtered).digest, digest);
+	auto const confirm_ack_filtered = nano::try_deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network, digest);
+	ASSERT_TRUE (confirm_ack_filtered);
+	ASSERT_EQ (dynamic_cast<nano::messages::confirm_ack &> (*confirm_ack_filtered.value ()).digest, digest);
 	nano::messages::vote_publish const vote_publish{ network, nano::test::make_vote (nano::keypair{}, nano::test::random_hashes (1)) };
 	auto const vote_publish_bytes = vote_publish.to_bytes ();
-	auto [vote_publish_filtered, vote_publish_filtered_status] = nano::try_deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network, digest);
-	ASSERT_NE (vote_publish_filtered, nullptr);
-	ASSERT_EQ (dynamic_cast<nano::messages::vote_publish &> (*vote_publish_filtered).digest, digest);
+	auto const vote_publish_filtered = nano::try_deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network, digest);
+	ASSERT_TRUE (vote_publish_filtered);
+	ASSERT_EQ (dynamic_cast<nano::messages::vote_publish &> (*vote_publish_filtered.value ()).digest, digest);
 
 	// Without a filter there is no digest to clear
-	auto [publish_unfiltered, publish_unfiltered_status] = nano::try_deserialize_message_payload (payload_of (*publish_bytes), publish.header, network);
-	ASSERT_NE (publish_unfiltered, nullptr);
-	ASSERT_EQ (dynamic_cast<nano::messages::publish &> (*publish_unfiltered).digest, 0);
-	auto [confirm_ack_unfiltered, confirm_ack_unfiltered_status] = nano::try_deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network);
-	ASSERT_NE (confirm_ack_unfiltered, nullptr);
-	ASSERT_EQ (dynamic_cast<nano::messages::confirm_ack &> (*confirm_ack_unfiltered).digest, 0);
-	auto [vote_publish_unfiltered, vote_publish_unfiltered_status] = nano::try_deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network);
-	ASSERT_NE (vote_publish_unfiltered, nullptr);
-	ASSERT_EQ (dynamic_cast<nano::messages::vote_publish &> (*vote_publish_unfiltered).digest, 0);
+	auto const publish_unfiltered = nano::try_deserialize_message_payload (payload_of (*publish_bytes), publish.header, network);
+	ASSERT_TRUE (publish_unfiltered);
+	ASSERT_EQ (dynamic_cast<nano::messages::publish &> (*publish_unfiltered.value ()).digest, 0);
+	auto const confirm_ack_unfiltered = nano::try_deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network);
+	ASSERT_TRUE (confirm_ack_unfiltered);
+	ASSERT_EQ (dynamic_cast<nano::messages::confirm_ack &> (*confirm_ack_unfiltered.value ()).digest, 0);
+	auto const vote_publish_unfiltered = nano::try_deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network);
+	ASSERT_TRUE (vote_publish_unfiltered);
+	ASSERT_EQ (dynamic_cast<nano::messages::vote_publish &> (*vote_publish_unfiltered.value ()).digest, 0);
 }
 
 /*
@@ -367,8 +364,8 @@ TEST (deserialize_message_payload, uniquers)
 	nano::messages::publish const publish{ network, nano::test::random_block (pool) };
 	auto const publish_bytes = publish.to_bytes ();
 	auto parse_block = [&] (nano::block_uniquer * uniquer) -> std::shared_ptr<nano::block> {
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (*publish_bytes), publish.header, network, /* digest */ 0, uniquer);
-		return message ? dynamic_cast<nano::messages::publish &> (*message).block : nullptr;
+		auto const message = nano::try_deserialize_message_payload (payload_of (*publish_bytes), publish.header, network, /* digest */ 0, uniquer);
+		return message ? dynamic_cast<nano::messages::publish &> (*message.value ()).block : nullptr;
 	};
 	nano::block_uniquer block_uniquer;
 	auto const block = parse_block (&block_uniquer);
@@ -381,8 +378,8 @@ TEST (deserialize_message_payload, uniquers)
 	nano::messages::confirm_ack const confirm_ack{ network, nano::test::make_vote (nano::keypair{}, nano::test::random_hashes (1)) };
 	auto const confirm_ack_bytes = confirm_ack.to_bytes ();
 	auto parse_vote = [&] (nano::vote_uniquer * uniquer) -> std::shared_ptr<nano::vote> {
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network, /* digest */ 0, nullptr, uniquer);
-		return message ? dynamic_cast<nano::messages::confirm_ack &> (*message).vote : nullptr;
+		auto const message = nano::try_deserialize_message_payload (payload_of (*confirm_ack_bytes), confirm_ack.header, network, /* digest */ 0, nullptr, uniquer);
+		return message ? dynamic_cast<nano::messages::confirm_ack &> (*message.value ()).vote : nullptr;
 	};
 	nano::vote_uniquer vote_uniquer;
 	auto const vote = parse_vote (&vote_uniquer);
@@ -396,8 +393,8 @@ TEST (deserialize_message_payload, uniquers)
 	nano::messages::vote_relay_ack const relay_ack{ network, 1, { confirm_ack.vote } };
 	auto const relay_ack_bytes = relay_ack.to_bytes ();
 	auto parse_relayed = [&] (nano::vote_uniquer * uniquer) -> std::shared_ptr<nano::vote> {
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (*relay_ack_bytes), relay_ack.header, network, /* digest */ 0, nullptr, uniquer);
-		return message ? dynamic_cast<nano::messages::vote_relay_ack &> (*message).votes.at (0) : nullptr;
+		auto const message = nano::try_deserialize_message_payload (payload_of (*relay_ack_bytes), relay_ack.header, network, /* digest */ 0, nullptr, uniquer);
+		return message ? dynamic_cast<nano::messages::vote_relay_ack &> (*message.value ()).votes.at (0) : nullptr;
 	};
 	ASSERT_EQ (parse_relayed (&vote_uniquer), vote);
 	auto const relayed_unshared = parse_relayed (nullptr);
@@ -408,8 +405,8 @@ TEST (deserialize_message_payload, uniquers)
 	nano::messages::vote_ack const vote_ack{ network, 1, { confirm_ack.vote } };
 	auto const vote_ack_bytes = vote_ack.to_bytes ();
 	auto parse_answer = [&] (nano::vote_uniquer * uniquer) -> std::shared_ptr<nano::vote> {
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (*vote_ack_bytes), vote_ack.header, network, /* digest */ 0, nullptr, uniquer);
-		return message ? dynamic_cast<nano::messages::vote_ack &> (*message).votes.at (0) : nullptr;
+		auto const message = nano::try_deserialize_message_payload (payload_of (*vote_ack_bytes), vote_ack.header, network, /* digest */ 0, nullptr, uniquer);
+		return message ? dynamic_cast<nano::messages::vote_ack &> (*message.value ()).votes.at (0) : nullptr;
 	};
 	ASSERT_EQ (parse_answer (&vote_uniquer), vote);
 	auto const answer_unshared = parse_answer (nullptr);
@@ -420,8 +417,8 @@ TEST (deserialize_message_payload, uniquers)
 	nano::messages::vote_publish const vote_publish{ network, confirm_ack.vote };
 	auto const vote_publish_bytes = vote_publish.to_bytes ();
 	auto parse_published = [&] (nano::vote_uniquer * uniquer) -> std::shared_ptr<nano::vote> {
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network, /* digest */ 0, nullptr, uniquer);
-		return message ? dynamic_cast<nano::messages::vote_publish &> (*message).vote : nullptr;
+		auto const message = nano::try_deserialize_message_payload (payload_of (*vote_publish_bytes), vote_publish.header, network, /* digest */ 0, nullptr, uniquer);
+		return message ? dynamic_cast<nano::messages::vote_publish &> (*message.value ()).vote : nullptr;
 	};
 	ASSERT_EQ (parse_published (&vote_uniquer), vote);
 	auto const published_unshared = parse_published (nullptr);
@@ -448,9 +445,9 @@ TEST (deserialize_message_payload, insufficient_work)
 	nano::messages::publish const publish{ network, block };
 	auto const bytes = publish.to_bytes ();
 
-	auto [message, status] = nano::try_deserialize_message_payload (payload_of (*bytes), publish.header, network);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::insufficient_work);
+	auto const message = nano::try_deserialize_message_payload (payload_of (*bytes), publish.header, network);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::insufficient_work);
 }
 
 /*
@@ -468,10 +465,10 @@ TEST (deserialize_message_payload, publish_not_a_block_does_not_crash)
 	std::vector<uint8_t> empty_payload;
 	nano::buffer_view payload{ empty_payload.data (), empty_payload.size () };
 
-	auto [message, status] = nano::try_deserialize_message_payload (payload, header, nano::dev::network_params.network, /* digest */ 0, &block_uniquer, &vote_uniquer);
+	auto const message = nano::try_deserialize_message_payload (payload, header, nano::dev::network_params.network, /* digest */ 0, &block_uniquer, &vote_uniquer);
 
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_publish_message);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_publish_message);
 }
 
 /*
@@ -486,9 +483,9 @@ TEST (deserialize_message_payload, confirm_req_empty)
 	ASSERT_EQ (header.payload_length_bytes (), 0);
 	auto const bytes = serialize_header (header);
 
-	auto [message, status] = nano::try_deserialize_message_payload (payload_of (bytes), header, network);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_confirm_req_message);
+	auto const message = nano::try_deserialize_message_payload (payload_of (bytes), header, network);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_confirm_req_message);
 }
 
 /*
@@ -501,9 +498,9 @@ TEST (deserialize_message_payload, confirm_req_zero_pair)
 	nano::messages::confirm_req const confirm_req{ network, roots_hashes };
 	auto const bytes = confirm_req.to_bytes ();
 
-	auto [message, status] = nano::try_deserialize_message_payload (payload_of (*bytes), confirm_req.header, network);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_confirm_req_message);
+	auto const message = nano::try_deserialize_message_payload (payload_of (*bytes), confirm_req.header, network);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_confirm_req_message);
 }
 
 /*
@@ -530,13 +527,13 @@ TEST (deserialize_message_payload, asc_pull_unknown_type)
 	for (uint8_t type : { static_cast<uint8_t> (nano::messages::asc_pull_type::invalid), uint8_t{ 0xff } })
 	{
 		SCOPED_TRACE (static_cast<int> (type));
-		auto [request_message, request_status] = parse_as_type (request, type);
-		ASSERT_EQ (request_message, nullptr);
-		ASSERT_EQ (request_status, nano::deserialize_message_status::invalid_asc_pull_req_message);
+		auto const request_message = parse_as_type (request, type);
+		ASSERT_FALSE (request_message);
+		ASSERT_EQ (request_message.error (), nano::deserialize_message_status::invalid_asc_pull_req_message);
 
-		auto [response_message, response_status] = parse_as_type (response, type);
-		ASSERT_EQ (response_message, nullptr);
-		ASSERT_EQ (response_status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+		auto const response_message = parse_as_type (response, type);
+		ASSERT_FALSE (response_message);
+		ASSERT_EQ (response_message.error (), nano::deserialize_message_status::invalid_asc_pull_ack_message);
 	}
 }
 
@@ -555,14 +552,13 @@ TEST (deserialize_message_payload, telemetry_ack_sizes)
 	auto const size_v1 = nano::messages::telemetry_data::size_v1;
 	auto const size_v2 = nano::messages::telemetry_data::size_v2;
 
-	auto [short_message, short_status] = parse_size (size_v1 - 1);
-	ASSERT_EQ (short_message, nullptr);
-	ASSERT_EQ (short_status, nano::deserialize_message_status::invalid_telemetry_ack_message);
+	auto const short_message = parse_size (size_v1 - 1);
+	ASSERT_FALSE (short_message);
+	ASSERT_EQ (short_message.error (), nano::deserialize_message_status::invalid_telemetry_ack_message);
 
-	auto [between_message, between_status] = parse_size (size_v2 - 1);
-	ASSERT_EQ (between_status, nano::deserialize_message_status::success);
-	ASSERT_NE (between_message, nullptr);
-	auto const & data = dynamic_cast<nano::messages::telemetry_ack const &> (*between_message).data;
+	auto const between_message = parse_size (size_v2 - 1);
+	ASSERT_TRUE (between_message);
+	auto const & data = dynamic_cast<nano::messages::telemetry_ack const &> (*between_message.value ()).data;
 	ASSERT_EQ (data.version, nano::messages::telemetry_data_version::v1);
 	ASSERT_EQ (data.unknown_data.size (), size_v2 - 1 - size_v1);
 }
@@ -578,17 +574,17 @@ TEST (deserialize_message_payload, telemetry_ack_timestamp_range)
 	nano::messages::telemetry_ack const latest{ network, data };
 	auto const latest_bytes = latest.to_bytes ();
 
-	auto [latest_message, latest_status] = nano::try_deserialize_message_payload (payload_of (*latest_bytes), latest.header, network);
-	ASSERT_EQ (latest_status, nano::deserialize_message_status::success);
-	ASSERT_NE (latest_message, nullptr);
+	auto const latest_message = nano::try_deserialize_message_payload (payload_of (*latest_bytes), latest.header, network);
+	ASSERT_TRUE (latest_message);
+	ASSERT_NE (latest_message.value (), nullptr);
 
 	// The timestamp precedes the active difficulty that ends the v1 fields, with every bit set it lies past any clock
 	auto beyond_bytes = *latest_bytes;
 	auto const timestamp_offset = nano::messages::message_header::size + nano::messages::telemetry_data::size_v1 - 2 * sizeof (uint64_t);
 	std::fill_n (beyond_bytes.begin () + timestamp_offset, sizeof (uint64_t), 0xff);
-	auto [beyond_message, beyond_status] = nano::try_deserialize_message_payload (payload_of (beyond_bytes), latest.header, network);
-	ASSERT_EQ (beyond_message, nullptr);
-	ASSERT_EQ (beyond_status, nano::deserialize_message_status::invalid_telemetry_ack_message);
+	auto const beyond_message = nano::try_deserialize_message_payload (payload_of (beyond_bytes), latest.header, network);
+	ASSERT_FALSE (beyond_message);
+	ASSERT_EQ (beyond_message.error (), nano::deserialize_message_status::invalid_telemetry_ack_message);
 }
 
 /*
@@ -601,10 +597,9 @@ TEST (deserialize_message_payload, node_id_handshake_empty)
 	ASSERT_EQ (header.payload_length_bytes (), 0);
 	auto const bytes = serialize_header (header);
 
-	auto [message, status] = nano::try_deserialize_message_payload (payload_of (bytes), header, network);
-	ASSERT_EQ (status, nano::deserialize_message_status::success);
-	ASSERT_NE (message, nullptr);
-	auto const & handshake = dynamic_cast<nano::messages::node_id_handshake const &> (*message);
+	auto const message = nano::try_deserialize_message_payload (payload_of (bytes), header, network);
+	ASSERT_TRUE (message);
+	auto const & handshake = dynamic_cast<nano::messages::node_id_handshake const &> (*message.value ());
 	ASSERT_FALSE (handshake.query.has_value ());
 	ASSERT_FALSE (handshake.response.has_value ());
 }
@@ -628,9 +623,9 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_cut)
 	auto const cut = nano::messages::asc_pull_ack::partial_size + block_size + block_size / 2;
 
 	// The half block fails to parse, which fails the response instead of ending its list
-	auto [message, status] = nano::try_deserialize_message_payload (payload_of (*bytes).first (cut), response.header, network);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+	auto const message = nano::try_deserialize_message_payload (payload_of (*bytes).first (cut), response.header, network);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_asc_pull_ack_message);
 }
 
 /*
@@ -646,13 +641,12 @@ TEST (deserialize_message, round_trip)
 		SCOPED_TRACE (sample.name);
 		auto const bytes = sample.message->to_bytes ();
 
-		auto [message, status] = nano::try_deserialize_message (*bytes, network);
-		ASSERT_EQ (status, nano::deserialize_message_status::success);
-		ASSERT_NE (message, nullptr);
-		auto const & parsed = *message;
+		auto const message = nano::try_deserialize_message (*bytes, network);
+		ASSERT_TRUE (message);
+		auto const & parsed = *message.value ();
 		auto const & original = *sample.message;
 		ASSERT_TRUE (typeid (parsed) == typeid (original));
-		ASSERT_EQ (*message->to_bytes (), *bytes);
+		ASSERT_EQ (*message.value ()->to_bytes (), *bytes);
 
 		sampled_types.insert (sample.message->type ());
 	}
@@ -675,18 +669,18 @@ TEST (deserialize_message, payload_length_mismatch)
 		auto bytes = *sample.message->to_bytes ();
 
 		bytes.push_back (0);
-		auto [longer, longer_status] = nano::try_deserialize_message (bytes, network);
-		ASSERT_EQ (longer, nullptr);
-		ASSERT_EQ (longer_status, nano::deserialize_message_status::payload_length_mismatch);
+		auto const longer = nano::try_deserialize_message (bytes, network);
+		ASSERT_FALSE (longer);
+		ASSERT_EQ (longer.error (), nano::deserialize_message_status::payload_length_mismatch);
 
 		bytes.resize (bytes.size () - 2);
 		if (bytes.size () < nano::messages::message_header::size)
 		{
 			continue; // Without a payload, the missing byte is part of the header
 		}
-		auto [shorter, shorter_status] = nano::try_deserialize_message (bytes, network);
-		ASSERT_EQ (shorter, nullptr);
-		ASSERT_EQ (shorter_status, nano::deserialize_message_status::payload_length_mismatch);
+		auto const shorter = nano::try_deserialize_message (bytes, network);
+		ASSERT_FALSE (shorter);
+		ASSERT_EQ (shorter.error (), nano::deserialize_message_status::payload_length_mismatch);
 	}
 }
 
@@ -699,17 +693,17 @@ TEST (deserialize_message, invalid_header)
 	nano::messages::keepalive const keepalive{ network };
 	auto bytes = *keepalive.to_bytes ();
 
-	auto [short_message, short_status] = nano::try_deserialize_message (nano::buffer_view{ bytes }.first (nano::messages::message_header::size - 1), network);
-	ASSERT_EQ (short_message, nullptr);
-	ASSERT_EQ (short_status, nano::deserialize_message_status::invalid_header);
+	auto const short_message = nano::try_deserialize_message (nano::buffer_view{ bytes }.first (nano::messages::message_header::size - 1), network);
+	ASSERT_FALSE (short_message);
+	ASSERT_EQ (short_message.error (), nano::deserialize_message_status::invalid_header);
 
 	nano::messages::message_header header{ network, nano::messages::message_type::keepalive };
 	header.network = nano::network_type::nano_live_network;
 	auto const header_bytes = serialize_header (header);
 	std::copy (header_bytes.begin (), header_bytes.end (), bytes.begin ());
-	auto [foreign_message, foreign_status] = nano::try_deserialize_message (bytes, network);
-	ASSERT_EQ (foreign_message, nullptr);
-	ASSERT_EQ (foreign_status, nano::deserialize_message_status::invalid_network);
+	auto const foreign_message = nano::try_deserialize_message (bytes, network);
+	ASSERT_FALSE (foreign_message);
+	ASSERT_EQ (foreign_message.error (), nano::deserialize_message_status::invalid_network);
 }
 
 /*
@@ -721,9 +715,9 @@ TEST (deserialize_message, publish_not_a_block)
 	nano::messages::message_header header{ network, nano::messages::message_type::publish };
 	header.block_type_set (nano::block_type::not_a_block);
 
-	auto [message, status] = nano::try_deserialize_message (serialize_header (header), network);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_header);
+	auto const message = nano::try_deserialize_message (serialize_header (header), network);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_header);
 }
 
 /*
@@ -748,12 +742,11 @@ TEST (deserialize_message_payload, asc_pull_blocks_random_over_limit)
 		payload.insert (payload.end () - sizeof (nano::block_hash), extra.bytes.begin (), extra.bytes.end ());
 	}
 
-	auto [message, status] = parse_asc_pull_req_payload (payload);
-	ASSERT_EQ (status, nano::deserialize_message_status::success);
-	ASSERT_NE (message, nullptr);
+	auto const message = parse_asc_pull_req_payload (payload);
+	ASSERT_TRUE (message);
 
 	// Exactly the limit is kept, and it is the hashes that came first
-	auto const & request = dynamic_cast<nano::messages::asc_pull_req const &> (*message);
+	auto const & request = dynamic_cast<nano::messages::asc_pull_req const &> (*message.value ());
 	auto const & parsed = std::get<nano::messages::asc_pull_req::blocks_random_payload> (request.payload);
 	ASSERT_EQ (parsed.hashes.size (), limit);
 	ASSERT_EQ (parsed.hashes, hashes);
@@ -776,9 +769,9 @@ TEST (deserialize_message_payload, asc_pull_blocks_random_missing_terminator)
 	// Drop the zero terminator, the last hash on the wire
 	std::vector<uint8_t> payload (bytes.begin () + nano::messages::message_header::size, bytes.end () - sizeof (nano::block_hash));
 
-	auto [message, status] = parse_asc_pull_req_payload (payload);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_req_message);
+	auto const message = parse_asc_pull_req_payload (payload);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_asc_pull_req_message);
 }
 
 /*
@@ -791,12 +784,11 @@ TEST (deserialize_message_payload, asc_pull_blocks_random_embedded_terminator)
 	auto const bytes = serialize_blocks_random_request (hashes);
 	std::vector<uint8_t> const payload (bytes.begin () + nano::messages::message_header::size, bytes.end ());
 
-	auto [message, status] = parse_asc_pull_req_payload (payload);
-	ASSERT_EQ (status, nano::deserialize_message_status::success);
-	ASSERT_NE (message, nullptr);
+	auto const message = parse_asc_pull_req_payload (payload);
+	ASSERT_TRUE (message);
 
 	// Only the hash before the zero survives
-	auto const & request = dynamic_cast<nano::messages::asc_pull_req const &> (*message);
+	auto const & request = dynamic_cast<nano::messages::asc_pull_req const &> (*message.value ());
 	auto const & parsed = std::get<nano::messages::asc_pull_req::blocks_random_payload> (request.payload);
 	ASSERT_EQ (parsed.hashes.size (), 1);
 	ASSERT_EQ (parsed.hashes.front (), hashes.front ());
@@ -813,8 +805,8 @@ TEST (deserialize_message_header, confirm_vote_version)
 	auto parse = [&network] (nano::messages::message_type type, unsigned version) {
 		nano::messages::message_header header{ network, type };
 		header.vote_version_set (static_cast<nano::vote_version> (version));
-		auto [parsed, status] = nano::try_deserialize_message_header (serialize_header (header), network);
-		return status;
+		auto const parsed = nano::try_deserialize_message_header (serialize_header (header), network);
+		return parsed.error ();
 	};
 
 	// The versions this node reads pass in both
@@ -863,16 +855,14 @@ TEST (deserialize_message, confirm_ack_without_vote_version)
 		std::copy (header_bytes.begin (), header_bytes.end (), bytes.begin ());
 		ASSERT_NE (bytes, *ack.to_bytes ());
 
-		auto [parsed_header, header_status] = nano::try_deserialize_message_header (header_bytes, network);
-		ASSERT_EQ (header_status, nano::deserialize_message_status::success);
+		auto const parsed_header = nano::try_deserialize_message_header (header_bytes, network);
 		ASSERT_TRUE (parsed_header);
-		ASSERT_EQ (parsed_header->vote_version (), nano::vote_version::v1);
-		ASSERT_EQ (parsed_header->payload_length_bytes (), bytes.size () - nano::messages::message_header::size);
+		ASSERT_EQ (parsed_header.value ().vote_version (), nano::vote_version::v1);
+		ASSERT_EQ (parsed_header.value ().payload_length_bytes (), bytes.size () - nano::messages::message_header::size);
 
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (bytes), *parsed_header, network);
-		ASSERT_EQ (status, nano::deserialize_message_status::success);
-		ASSERT_NE (message, nullptr);
-		auto const & parsed = dynamic_cast<nano::messages::confirm_ack const &> (*message);
+		auto const message = nano::try_deserialize_message_payload (payload_of (bytes), parsed_header.value (), network);
+		ASSERT_TRUE (message);
+		auto const & parsed = dynamic_cast<nano::messages::confirm_ack const &> (*message.value ());
 		ASSERT_EQ (*parsed.vote, *vote);
 		ASSERT_TRUE (parsed.is_rebroadcasted ());
 		ASSERT_FALSE (parsed.vote->validate ());
@@ -892,8 +882,8 @@ TEST (deserialize_message_payload, confirm_req_vote_version)
 	auto parse = [&] (unsigned version) {
 		auto header = confirm_req.header;
 		header.vote_version_set (static_cast<nano::vote_version> (version));
-		auto [message, status] = nano::try_deserialize_message_payload (payload_of (*bytes), header, network);
-		return status;
+		auto const message = nano::try_deserialize_message_payload (payload_of (*bytes), header, network);
+		return message.error ();
 	};
 
 	ASSERT_EQ (nano::deserialize_message_status::success, parse (1));
@@ -929,7 +919,7 @@ TEST (deserialize_message, vote_message_version)
 		auto status = [&bytes, &network] (uint8_t version) {
 			auto copy = bytes;
 			copy[nano::messages::message_header::size] = version;
-			return std::get<1> (nano::try_deserialize_message (copy, network));
+			return nano::try_deserialize_message (copy, network).error ();
 		};
 
 		// Version 1 reads, 0 is malformed, and every later version is newer than this node reads
@@ -962,12 +952,11 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_over_limit)
 		payload.insert (payload.end () - 1, extra.begin (), extra.end ());
 	}
 
-	auto [message, status] = parse_asc_pull_ack_payload (payload);
-	ASSERT_EQ (status, nano::deserialize_message_status::success);
-	ASSERT_NE (message, nullptr);
+	auto const message = parse_asc_pull_ack_payload (payload);
+	ASSERT_TRUE (message);
 
 	// Exactly the limit is kept, and it is the blocks that came first
-	auto const & response = dynamic_cast<nano::messages::asc_pull_ack const &> (*message);
+	auto const & response = dynamic_cast<nano::messages::asc_pull_ack const &> (*message.value ());
 	auto const & parsed = std::get<nano::messages::asc_pull_ack::blocks_payload> (response.payload).blocks;
 	ASSERT_EQ (parsed.size (), limit);
 	for (std::size_t n = 0; n < limit; ++n)
@@ -992,17 +981,16 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_missing_terminator)
 
 	// With its terminator the full response keeps every block
 	std::vector<uint8_t> const full (bytes.begin () + nano::messages::message_header::size, bytes.end ());
-	auto [full_message, full_status] = parse_asc_pull_ack_payload (full);
-	ASSERT_EQ (full_status, nano::deserialize_message_status::success);
-	ASSERT_NE (full_message, nullptr);
-	ASSERT_EQ (std::get<nano::messages::asc_pull_ack::blocks_payload> (dynamic_cast<nano::messages::asc_pull_ack const &> (*full_message).payload).blocks.size (), limit);
+	auto const full_message = parse_asc_pull_ack_payload (full);
+	ASSERT_TRUE (full_message);
+	ASSERT_EQ (std::get<nano::messages::asc_pull_ack::blocks_payload> (dynamic_cast<nano::messages::asc_pull_ack const &> (*full_message.value ()).payload).blocks.size (), limit);
 
 	// Drop the terminator, the last byte on the wire
 	std::vector<uint8_t> const payload (full.begin (), full.end () - 1);
 
-	auto [message, status] = parse_asc_pull_ack_payload (payload);
-	ASSERT_EQ (message, nullptr);
-	ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+	auto const message = parse_asc_pull_ack_payload (payload);
+	ASSERT_FALSE (message);
+	ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_asc_pull_ack_message);
 }
 
 /*
@@ -1019,12 +1007,11 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_embedded_terminator)
 	auto const first_end = nano::messages::asc_pull_ack::partial_size + block_bytes (*first).size ();
 	payload.insert (payload.begin () + first_end, static_cast<uint8_t> (nano::block_type::not_a_block));
 
-	auto [message, status] = parse_asc_pull_ack_payload (payload);
-	ASSERT_EQ (status, nano::deserialize_message_status::success);
-	ASSERT_NE (message, nullptr);
+	auto const message = parse_asc_pull_ack_payload (payload);
+	ASSERT_TRUE (message);
 
 	// Only the block before the terminator survives
-	auto const & response = dynamic_cast<nano::messages::asc_pull_ack const &> (*message);
+	auto const & response = dynamic_cast<nano::messages::asc_pull_ack const &> (*message.value ());
 	auto const & parsed = std::get<nano::messages::asc_pull_ack::blocks_payload> (response.payload).blocks;
 	ASSERT_EQ (parsed.size (), 1);
 	ASSERT_EQ (parsed.front ()->hash (), first->hash ());
@@ -1045,9 +1032,9 @@ TEST (deserialize_message_payload, asc_pull_ack_blocks_unknown_type)
 		std::vector<uint8_t> payload (bytes.begin () + nano::messages::message_header::size, bytes.end ());
 		payload.back () = type;
 
-		auto [message, status] = parse_asc_pull_ack_payload (payload);
-		ASSERT_EQ (message, nullptr);
-		ASSERT_EQ (status, nano::deserialize_message_status::invalid_asc_pull_ack_message);
+		auto const message = parse_asc_pull_ack_payload (payload);
+		ASSERT_FALSE (message);
+		ASSERT_EQ (message.error (), nano::deserialize_message_status::invalid_asc_pull_ack_message);
 	}
 }
 
@@ -1064,18 +1051,44 @@ TEST (deserialize_message_payload, truncated_anywhere)
 		SCOPED_TRACE (sample.name);
 
 		// The header as it is sent, which for some messages declares the payload's length, and the whole payload reads under it
-		auto const [header, header_status] = nano::try_deserialize_message_header (*bytes, network);
-		ASSERT_EQ (nano::deserialize_message_status::success, header_status);
-		auto const [whole, whole_status] = nano::try_deserialize_message_payload (payload, header.value (), network);
-		ASSERT_EQ (nano::deserialize_message_status::success, whole_status);
-		ASSERT_NE (nullptr, whole);
+		auto const header = nano::try_deserialize_message_header (*bytes, network);
+		ASSERT_TRUE (header);
+		auto const whole = nano::try_deserialize_message_payload (payload, header.value (), network);
+		ASSERT_TRUE (whole);
+		ASSERT_NE (nullptr, whole.value ());
 
 		// Every length short of the whole payload leaves the message short of a field or of the terminator that ends its list
 		for (std::size_t length = 0; length < payload.size (); ++length)
 		{
-			auto [message, status] = nano::try_deserialize_message_payload (payload.first (length), header.value (), network);
-			ASSERT_EQ (message, nullptr) << length;
-			ASSERT_EQ (nano::to_string (status), invalid_status (sample.message->type ())) << length;
+			auto const message = nano::try_deserialize_message_payload (payload.first (length), header.value (), network);
+			ASSERT_FALSE (message) << length;
+			ASSERT_EQ (nano::to_string (message.error ()), invalid_status (sample.message->type ())) << length;
 		}
+	}
+}
+
+/*
+ * Taking the value of a header or message that was refused throws and names the status, so a missing check fails loudly instead of reading a message that is not there
+ */
+TEST (deserialize_message, refused_value)
+{
+	auto const & network = nano::dev::network_params.network;
+
+	// No bytes hold neither a header nor a message
+	auto const header = nano::try_deserialize_message_header (nano::buffer_view{}, network);
+	ASSERT_FALSE (header);
+	ASSERT_THROW ((void)header.value (), std::runtime_error);
+	auto const message = nano::try_deserialize_message (nano::buffer_view{}, network);
+	ASSERT_FALSE (message);
+	ASSERT_THROW ((void)message.value (), std::runtime_error);
+
+	// The exception names the status
+	try
+	{
+		(void)message.value ();
+	}
+	catch (std::runtime_error const & error)
+	{
+		ASSERT_STREQ ("invalid_header", error.what ());
 	}
 }

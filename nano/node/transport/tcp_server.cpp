@@ -181,18 +181,18 @@ auto nano::transport::tcp_server::perform_handshake () -> asio::awaitable<nano::
 			co_return received.error ();
 		}
 
-		auto const & [message, message_status] = *received;
+		auto const & message = received.value ();
 		if (!message)
 		{
 			node.logger.debug (nano::log::type::tcp_server, "Error deserializing handshake message: {} ({})",
-			to_string (message_status),
+			to_string (message.error ()),
 			get_remote_endpoint ());
 
-			co_return to_handshake_status (message_status);
+			co_return to_handshake_status (message.error ());
 		}
 
 		handshake_message_visitor handshake_visitor{};
-		message->visit (handshake_visitor);
+		message.value ()->visit (handshake_visitor);
 
 		auto status = handshake_status::invalid_message; // Any other message ends the handshake
 		if (handshake_visitor.process)
@@ -237,11 +237,11 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 			co_return received.error ();
 		}
 
-		auto & [message, status] = *received;
+		auto & message = received.value ();
 		if (message)
 		{
 			realtime_message_visitor realtime_visitor{};
-			message->visit (realtime_visitor);
+			message.value ()->visit (realtime_visitor);
 
 			if (realtime_visitor.process)
 			{
@@ -249,7 +249,7 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 				channel->set_last_packet_received (std::chrono::steady_clock::now ());
 
 				// TODO: Throttle if not added
-				bool added = node.message_processor.enqueue (std::move (message), channel);
+				bool added = node.message_processor.enqueue (std::move (message.value ()), channel);
 				if (!added && realtime_visitor.digest != 0)
 				{
 					// Dropped, so the message leaves the duplicate filter for a copy from another peer to get through
@@ -264,6 +264,7 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 		}
 		else // Error while deserializing message
 		{
+			auto const status = message.error ();
 			debug_assert (status != nano::deserialize_message_status::success);
 
 			switch (status)
@@ -303,7 +304,7 @@ auto nano::transport::tcp_server::run_realtime () -> asio::awaitable<nano::io_re
 	co_return nano::io_success ();
 }
 
-auto nano::transport::tcp_server::receive_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_message_result>>
+auto nano::transport::tcp_server::receive_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_result<std::unique_ptr<nano::messages::message>>>>
 {
 	auto result = co_await read_message (expected_type);
 	if (!result)
@@ -311,20 +312,20 @@ auto nano::transport::tcp_server::receive_message (std::optional<nano::messages:
 		co_return result.error ();
 	}
 
-	auto const & [message, status] = *result;
+	auto const & message = result.value ();
 	if (message)
 	{
-		node.stats.inc (nano::stat::type::tcp_server_message, to_stat_detail (message->type ()), nano::stat::dir::in);
+		node.stats.inc (nano::stat::type::tcp_server_message, to_stat_detail (message.value ()->type ()), nano::stat::dir::in);
 	}
 	else
 	{
-		node.stats.inc (nano::stat::type::tcp_server_message_error, to_stat_detail (status), nano::stat::dir::in);
+		node.stats.inc (nano::stat::type::tcp_server_message_error, to_stat_detail (message.error ()), nano::stat::dir::in);
 	}
 
 	co_return result;
 }
 
-auto nano::transport::tcp_server::read_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_message_result>>
+auto nano::transport::tcp_server::read_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_result<std::unique_ptr<nano::messages::message>>>>
 {
 	debug_assert (strand.running_in_this_thread ());
 
@@ -337,28 +338,29 @@ auto nano::transport::tcp_server::read_message (std::optional<nano::messages::me
 		co_return header_payload.error ();
 	}
 
-	auto [header, status] = nano::try_deserialize_message_header (*header_payload, node.config.network_params.network);
-	if (!header)
+	auto const parsed_header = nano::try_deserialize_message_header (header_payload.value (), node.config.network_params.network);
+	if (!parsed_header)
 	{
-		co_return nano::deserialize_message_result{ nullptr, status };
+		co_return parsed_header.error ();
 	}
+	auto const & header = parsed_header.value ();
 
 	// Refuse a message of a type the caller does not expect before reading its payload
-	if (expected_type && header->type != *expected_type)
+	if (expected_type && header.type != *expected_type)
 	{
-		co_return nano::deserialize_message_result{ nullptr, nano::deserialize_message_status::invalid_message_type };
+		co_return nano::deserialize_message_status::invalid_message_type;
 	}
 
-	auto const payload_size = header->payload_length_bytes ();
+	auto const payload_size = header.payload_length_bytes ();
 
 	// Declared length is untrusted; never let it drive a read past the buffer.
 	if (payload_size > max_buffer_size)
 	{
-		co_return nano::deserialize_message_result{ nullptr, nano::deserialize_message_status::invalid_header };
+		co_return nano::deserialize_message_status::invalid_header;
 	}
 
 	node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::read_payload, nano::stat::dir::in);
-	node.stats.inc (nano::stat::type::tcp_server_read, to_stat_detail (header->type), nano::stat::dir::in);
+	node.stats.inc (nano::stat::type::tcp_server_read, to_stat_detail (header.type), nano::stat::dir::in);
 
 	nano::buffer_view payload_buffer{ buffer->data (), 0 };
 	if (payload_size > 0)
@@ -374,16 +376,16 @@ auto nano::transport::tcp_server::read_message (std::optional<nano::messages::me
 
 	// A deduplicated message goes through the duplicate filter ahead of parsing, and one that is new carries its digest from here on
 	nano::filter_digest digest{ 0 };
-	if (node.network.filter.deduplicates (header->type))
+	if (node.network.filter.deduplicates (header.type))
 	{
-		digest = node.network.filter.hash (*header, payload_buffer);
+		digest = node.network.filter.hash (header, payload_buffer);
 		if (!node.network.filter.insert (digest))
 		{
-			co_return nano::deserialize_message_result{ nullptr, duplicate_status (header->type) };
+			co_return duplicate_status (header.type);
 		}
 	}
 
-	auto result = nano::try_deserialize_message_payload (payload_buffer, *header,
+	auto result = nano::try_deserialize_message_payload (payload_buffer, header,
 	node.network_params.network,
 	digest,
 	&node.block_uniquer,

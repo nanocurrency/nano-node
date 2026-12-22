@@ -188,8 +188,8 @@ std::vector<uint8_t> body_bytes (nano::vote const & vote)
 nano::filter_digest digest_of (nano::messages::message const & message)
 {
 	auto const bytes = message.to_bytes ();
-	auto const [header, status] = nano::try_deserialize_message_header (*bytes, network);
-	release_assert (header.has_value (), "a serialized message has a header this node refuses", nano::to_string (status));
+	auto const header = nano::try_deserialize_message_header (*bytes, network);
+	release_assert (header.has_value (), "a serialized message has a header this node refuses", nano::to_string (header.error ()));
 	return filter ().hash (header.value (), nano::buffer_view{ *bytes }.subspan (header_size));
 }
 
@@ -214,8 +214,9 @@ void check_encoding (nano::messages::message const & message, nano::buffer_view 
 		release_assert (same, "a message does not serialize back to the bytes it was read from");
 	}
 
-	auto const [reread, status] = nano::try_deserialize_message (written_bytes, network);
-	release_assert (reread != nullptr, "a serialized message does not parse", nano::to_string (status));
+	auto const reread = nano::try_deserialize_message (written_bytes, network);
+	bool const parses = reread.has_value () && reread.value () != nullptr;
+	release_assert (parses, "a serialized message does not parse", nano::to_string (reread.error ()));
 }
 
 // The duplicate filter keys a message by what it carries, so a copy written by this node and a copy with other flags share its digest
@@ -355,14 +356,15 @@ void set_hash_count (nano::messages::message_header & header, std::size_t count)
 // Rewrites the header to declare the payload that follows it, for the types whose header holds the payload length or a count it follows from
 void declare_payload (std::span<uint8_t> bytes)
 {
-	auto [header, status] = nano::try_deserialize_message_header (bytes, network);
-	if (!header)
+	auto const parsed = nano::try_deserialize_message_header (bytes, network);
+	if (!parsed)
 	{
 		return;
 	}
+	auto header = parsed.value ();
 
 	auto const payload = bytes.size () - header_size;
-	switch (header->type)
+	switch (header.type)
 	{
 		case nano::messages::message_type::vote_req:
 		case nano::messages::message_type::vote_ack:
@@ -371,7 +373,7 @@ void declare_payload (std::span<uint8_t> bytes)
 		case nano::messages::message_type::vote_relay_ack:
 		{
 			// The extensions hold the payload length
-			header->extensions = nano::messages::message_header::extensions_bitset_t{ std::min<std::size_t> (payload, std::numeric_limits<uint16_t>::max ()) };
+			header.extensions = nano::messages::message_header::extensions_bitset_t{ std::min<std::size_t> (payload, std::numeric_limits<uint16_t>::max ()) };
 		}
 		break;
 		case nano::messages::message_type::asc_pull_req:
@@ -382,7 +384,7 @@ void declare_payload (std::span<uint8_t> bytes)
 			{
 				return;
 			}
-			header->extensions = nano::messages::message_header::extensions_bitset_t{ std::min<std::size_t> (payload - nano::messages::asc_pull_req::partial_size, std::numeric_limits<uint16_t>::max ()) };
+			header.extensions = nano::messages::message_header::extensions_bitset_t{ std::min<std::size_t> (payload - nano::messages::asc_pull_req::partial_size, std::numeric_limits<uint16_t>::max ()) };
 		}
 		break;
 		case nano::messages::message_type::telemetry_ack:
@@ -393,7 +395,7 @@ void declare_payload (std::span<uint8_t> bytes)
 			{
 				return;
 			}
-			header->extensions = (header->extensions & ~mask) | nano::messages::message_header::extensions_bitset_t{ payload };
+			header.extensions = (header.extensions & ~mask) | nano::messages::message_header::extensions_bitset_t{ payload };
 		}
 		break;
 		case nano::messages::message_type::confirm_req:
@@ -406,13 +408,13 @@ void declare_payload (std::span<uint8_t> bytes)
 			{
 				return;
 			}
-			set_hash_count (*header, count);
+			set_hash_count (header, count);
 		}
 		break;
 		case nano::messages::message_type::confirm_ack:
 		{
 			// A vote body takes a fixed part, then each hash in the size the vote version gives it
-			auto const version = header->vote_version ();
+			auto const version = header.vote_version ();
 			auto const fixed = nano::vote::body_size (0, version);
 			auto const entry = nano::vote::body_size (1, version) - fixed;
 			auto const count = (payload - std::min (payload, fixed)) / entry;
@@ -421,7 +423,7 @@ void declare_payload (std::span<uint8_t> bytes)
 			{
 				return;
 			}
-			set_hash_count (*header, count);
+			set_hash_count (header, count);
 		}
 		break;
 		default:
@@ -431,7 +433,7 @@ void declare_payload (std::span<uint8_t> bytes)
 	std::vector<uint8_t> written;
 	{
 		nano::stream_writer stream;
-		header->serialize (stream);
+		header.serialize (stream);
 		written = stream.release ();
 	}
 	std::ranges::copy (written, bytes.begin ());
@@ -448,15 +450,15 @@ void fuzz_message_parsing (uint8_t const * data, size_t size)
 
 	nano::try_deserialize_message (buffer, network, &block_uniquer, &vote_uniquer);
 
-	auto [header, status] = nano::try_deserialize_message_header (buffer, network);
+	auto const header = nano::try_deserialize_message_header (buffer, network);
 	if (header)
 	{
 		auto const payload = buffer.subspan (header_size);
-		auto const declared = payload.first (std::min (payload.size (), header->payload_length_bytes ()));
-		auto [message, payload_status] = nano::try_deserialize_message_payload (declared, *header, network, /* digest */ 0, &block_uniquer, &vote_uniquer);
+		auto const declared = payload.first (std::min (payload.size (), header.value ().payload_length_bytes ()));
+		auto const message = nano::try_deserialize_message_payload (declared, header.value (), network, /* digest */ 0, &block_uniquer, &vote_uniquer);
 		if (message)
 		{
-			check_message (*message, *header, buffer.first (header_size + declared.size ()));
+			check_message (*message.value (), header.value (), buffer.first (header_size + declared.size ()));
 		}
 	}
 }

@@ -2,14 +2,15 @@
 
 #include <nano/lib/asio.hpp>
 #include <nano/lib/duplicate_filter.hpp>
+#include <nano/lib/enum_util.hpp>
 #include <nano/lib/stats_enums.hpp>
 #include <nano/messages/fwd.hpp>
 #include <nano/messages/message_header.hpp>
 
+#include <boost/system/result.hpp>
+
 #include <memory>
-#include <optional>
 #include <string_view>
-#include <tuple>
 
 namespace nano
 {
@@ -48,26 +49,29 @@ enum class deserialize_message_status
 nano::stat::detail to_stat_detail (deserialize_message_status);
 std::string_view to_string (deserialize_message_status);
 
-using deserialize_message_header_result = std::tuple<std::optional<nano::messages::message_header>, nano::deserialize_message_status>;
-using deserialize_message_result = std::tuple<std::unique_ptr<nano::messages::message>, nano::deserialize_message_status>;
+// A value read from the bytes of a message, or the status it was refused with; a message is never null
+template <typename T>
+using deserialize_result = boost::system::result<T, nano::deserialize_message_status>;
 
 // Parses the header at the start of the buffer and checks that this node can accept the message it announces
-deserialize_message_header_result try_deserialize_message_header (nano::buffer_view, nano::network_constants const &);
+auto try_deserialize_message_header (nano::buffer_view, nano::network_constants const &) -> deserialize_result<nano::messages::message_header>;
 
 // Parses the payload that follows a header accepted by `try_deserialize_message_header`
 // A publish, confirm_ack or vote_publish carries `digest`, the one it entered a duplicate filter under, zero if it went through none
-deserialize_message_result try_deserialize_message_payload (
+auto try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
 nano::network_constants const &,
 nano::filter_digest const & digest = 0,
 nano::block_uniquer * = nullptr,
-nano::vote_uniquer * = nullptr);
+nano::vote_uniquer * = nullptr)
+-> deserialize_result<std::unique_ptr<nano::messages::message>>;
 
 // Parses one complete serialized message, header included
-deserialize_message_result try_deserialize_message (
+auto try_deserialize_message (
 nano::buffer_view buffer,
 nano::network_constants const &,
 nano::block_uniquer * = nullptr,
-nano::vote_uniquer * = nullptr);
+nano::vote_uniquer * = nullptr)
+-> deserialize_result<std::unique_ptr<nano::messages::message>>;
 }

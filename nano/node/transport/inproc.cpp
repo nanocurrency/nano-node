@@ -25,17 +25,17 @@ bool nano::transport::inproc::channel::send_buffer_impl (nano::shared_const_buff
 	nano::shared_buffer const bytes = buffer;
 
 	// Parsed like network input to the destination, minus the duplicate filter, which would drop repeats a caller sends on purpose
-	auto [incoming, status] = nano::try_deserialize_message (*bytes, destination.network_params.network, &destination.block_uniquer, &destination.vote_uniquer);
+	auto const incoming = nano::try_deserialize_message (*bytes, destination.network_params.network, &destination.block_uniquer, &destination.vote_uniquer);
 
 	// A message serialized in this process can only fail on its content, any other failure means serializing and parsing disagree
-	debug_assert (incoming || status == nano::deserialize_message_status::insufficient_work, nano::to_string (status));
+	debug_assert (incoming || incoming.error () == nano::deserialize_message_status::insufficient_work, nano::to_string (incoming.error ()));
 
 	if (incoming)
 	{
 		// we create a temporary channel for the reply path, in case the receiver of the message wants to reply
 		auto remote_channel = std::make_shared<nano::transport::inproc::channel> (destination, node);
 
-		destination.inbound (*incoming, remote_channel);
+		destination.inbound (*incoming.value (), remote_channel);
 	}
 
 	if (callback)
