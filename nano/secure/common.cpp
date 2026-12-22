@@ -36,19 +36,16 @@ void nano::unchecked_info::serialize (nano::stream_writer & stream) const
 
 bool nano::unchecked_info::deserialize (nano::stream_reader & stream)
 {
-	block = nano::deserialize_block (stream);
-	bool error (block == nullptr);
-	if (!error)
+	auto error (false);
+	try
 	{
-		try
-		{
-			// The database holds this value in the byte order of the machine
-			stream.read (modified_m, std::endian::native);
-		}
-		catch (nano::deserialization_error const &)
-		{
-			error = true;
-		}
+		block = nano::deserialize_block (stream);
+		// The database holds this value in the byte order of the machine
+		stream.read (modified_m, std::endian::native);
+	}
+	catch (nano::deserialization_error const &)
+	{
+		error = true;
 	}
 	return error;
 }
@@ -193,15 +190,12 @@ void nano::qualified_hash::serialize (nano::stream_writer & stream) const
 	root.compact ().serialize (stream);
 }
 
-bool nano::qualified_hash::deserialize (nano::stream_reader & stream)
+void nano::qualified_hash::deserialize (nano::stream_reader & stream)
 {
 	nano::compact_root compact{};
-	auto const error = hash.deserialize (stream) || compact.deserialize (stream);
-	if (!error)
-	{
-		root = nano::qualified_root{ compact };
-	}
-	return error;
+	hash.deserialize (stream);
+	compact.deserialize (stream);
+	root = nano::qualified_root{ compact };
 }
 
 std::optional<nano::topo_key> nano::next_key (nano::topo_key const & current)

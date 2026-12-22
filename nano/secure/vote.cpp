@@ -116,22 +116,19 @@ bool nano::vote::deserialize_body (nano::stream_reader & stream, uint8_t count)
 		read_fixed_part (stream);
 
 		hashes.reserve (count);
-		for (uint8_t i = 0; i < count && !error; ++i)
+		for (uint8_t i = 0; i < count; ++i)
 		{
 			nano::qualified_hash qual_hash{}; // A version 1 hash keeps its root zero
 			switch (version)
 			{
 				case nano::vote_version::v1:
-					error = qual_hash.hash.deserialize (stream);
+					qual_hash.hash.deserialize (stream);
 					break;
 				case nano::vote_version::v2:
-					error = qual_hash.deserialize (stream);
+					qual_hash.deserialize (stream);
 					break;
 			}
-			if (!error)
-			{
-				hashes.push_back (qual_hash);
-			}
+			hashes.push_back (qual_hash);
 		}
 	}
 	catch (nano::deserialization_error const &)

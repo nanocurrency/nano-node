@@ -91,7 +91,7 @@ TEST (block_store, block_details_serialization)
 	}
 	nano::stream_reader stream2{ vector };
 	nano::block_details details2;
-	ASSERT_FALSE (details2.deserialize (stream2));
+	details2.deserialize (stream2);
 	ASSERT_EQ (details1, details2);
 }
 
@@ -110,8 +110,7 @@ TEST (block_store, sideband_serialization)
 		vector = stream1.release ();
 	}
 	nano::stream_reader stream2{ vector };
-	nano::block_sideband sideband2;
-	ASSERT_FALSE (sideband2.deserialize (stream2, nano::block_type::receive));
+	nano::block_sideband const sideband2{ stream2, nano::block_type::receive };
 	ASSERT_EQ (sideband1.account, sideband2.account);
 	ASSERT_EQ (sideband1.balance, sideband2.balance);
 	ASSERT_EQ (sideband1.height, sideband2.height);
@@ -1846,9 +1845,8 @@ TEST (block_store, sideband_known_answer)
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 		ASSERT_EQ (nano::block_sideband::size (type), bytes.size ());
 
-		nano::block_sideband read;
 		nano::stream_reader stream{ bytes };
-		ASSERT_FALSE (read.deserialize (stream, type));
+		nano::block_sideband const read{ stream, type };
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
 		ASSERT_EQ (nano::block_sideband::includes_height (type) ? sideband.height : 1, read.height);
@@ -1900,9 +1898,8 @@ TEST (block_store, sideband_v25_known_answer)
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 		ASSERT_EQ (nano::block_sideband_v25::size (type), bytes.size ());
 
-		nano::block_sideband_v25 read;
 		nano::stream_reader stream{ bytes };
-		ASSERT_FALSE (read.deserialize (stream, type));
+		nano::block_sideband_v25 const read{ stream, type };
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (sideband.successor, read.successor);
 		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
@@ -1938,7 +1935,7 @@ TEST (block_store, block_details_known_answer)
 
 		nano::block_details read;
 		nano::stream_reader stream{ bytes };
-		ASSERT_FALSE (read.deserialize (stream));
+		read.deserialize (stream);
 		ASSERT_EQ (details, read);
 	};
 
@@ -1997,4 +1994,36 @@ TEST (block_store, peers_empty_value)
 	// It counts as last seen before any real time
 	ASSERT_EQ (0, store->peer.get (transaction, peer));
 	ASSERT_EQ (1, store->peer.find_outside (transaction, /* from */ 1, /* to */ 2).size ());
+}
+
+/*
+ * A sideband cut short anywhere does not read, in the current layout and in the one of database version 25, for every block type
+ */
+TEST (block_store, sideband_truncated)
+{
+	// Writes a sideband for the block type, reads it whole, then at every length short of the whole
+	auto check = [] (auto const & sideband, nano::block_type type) {
+		using sideband_type = std::decay_t<decltype (sideband)>;
+		SCOPED_TRACE (nano::to_string (type));
+		std::vector<uint8_t> bytes;
+		{
+			nano::stream_writer stream;
+			sideband.serialize (stream, type);
+			bytes = stream.release ();
+		}
+		nano::stream_reader whole{ bytes };
+		ASSERT_TRUE (nano::try_deserialize<sideband_type> (whole, type).has_value ());
+
+		for (std::size_t length = 0; length < bytes.size (); ++length)
+		{
+			nano::stream_reader cut{ std::span{ bytes }.first (length) };
+			ASSERT_FALSE (nano::try_deserialize<sideband_type> (cut, type).has_value ()) << length;
+		}
+	};
+
+	for (auto const type : { nano::block_type::send, nano::block_type::receive, nano::block_type::open, nano::block_type::change, nano::block_type::state })
+	{
+		check (nano::block_sideband{}, type);
+		check (nano::block_sideband_v25{}, type);
+	}
 }

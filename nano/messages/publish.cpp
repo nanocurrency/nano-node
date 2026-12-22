@@ -34,9 +34,16 @@ void publish::serialize (nano::stream_writer & stream) const
 bool publish::deserialize (nano::stream_reader & stream, nano::block_uniquer * uniquer)
 {
 	debug_assert (header.type == message_type::publish);
-	block = nano::deserialize_block (stream, header.block_type (), uniquer);
-	auto result (block == nullptr);
-	return result;
+	auto error (false);
+	try
+	{
+		block = nano::deserialize_block (stream, header.block_type (), uniquer);
+	}
+	catch (nano::deserialization_error const &)
+	{
+		error = true;
+	}
+	return error;
 }
 
 void publish::visit (message_visitor & visitor_a) const

@@ -506,12 +506,7 @@ void asc_pull_ack::blocks_payload::deserialize (nano::stream_reader & stream)
 	stream.read (type);
 	while (type != nano::block_type::not_a_block && blocks.size () < max_blocks)
 	{
-		auto block = nano::deserialize_block (stream, type);
-		if (!block)
-		{
-			throw nano::deserialization_error{};
-		}
-		blocks.push_back (block);
+		blocks.push_back (nano::deserialize_block (stream, type));
 		stream.read (type);
 	}
 }

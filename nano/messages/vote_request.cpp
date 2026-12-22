@@ -94,10 +94,7 @@ bool vote_req::deserialize (nano::stream_reader & stream)
 		for (uint8_t i = 0; i < count; ++i)
 		{
 			nano::qualified_hash qual_hash;
-			if (qual_hash.deserialize (stream))
-			{
-				return true;
-			}
+			qual_hash.deserialize (stream);
 			roots_hashes.push_back (qual_hash);
 		}
 	}

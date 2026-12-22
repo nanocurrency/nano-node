@@ -65,8 +65,9 @@ struct qualified_hash final
 
 	// Writes the wire form
 	void serialize (nano::stream_writer &) const;
-	// Reads the wire form, returns true on error
-	bool deserialize (nano::stream_reader &);
+	// Reads the wire form
+	// @throws nano::deserialization_error
+	void deserialize (nano::stream_reader &);
 
 	bool operator== (nano::qualified_hash const &) const = default;
 };

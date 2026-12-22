@@ -108,17 +108,9 @@ void nano::block_hash::serialize (nano::stream_writer & stream) const
 	stream.write (bytes);
 }
 
-bool nano::block_hash::deserialize (nano::stream_reader & stream)
+void nano::block_hash::deserialize (nano::stream_reader & stream)
 {
-	try
-	{
-		stream.read (bytes);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		return true;
-	}
-	return false;
+	stream.read (bytes);
 }
 
 /*
@@ -541,26 +533,21 @@ void nano::compact_root::serialize (nano::stream_writer & stream) const
 	stream.write (flag);
 }
 
-bool nano::compact_root::deserialize (nano::stream_reader & stream)
+void nano::compact_root::deserialize (nano::stream_reader & stream)
 {
-	try
+	stream.read (root);
+	stream.read (flag);
+
+	// A qualified root takes only the two shapes the flag tells apart
+	bool const unknown_shape = flag > 1;
+
+	// A zero root fits both shapes and compact () writes it with flag 1, so with flag 0 it would read back as other bytes
+	bool const noncanonical_zero = flag == 0 && root.is_zero ();
+
+	if (unknown_shape || noncanonical_zero)
 	{
-		stream.read (root);
-		stream.read (flag);
-
-		// A qualified root takes only the two shapes the flag tells apart
-		bool const unknown_shape = flag > 1;
-
-		// A zero root fits both shapes and compact () writes it with flag 1, so with flag 0 it would read back as other bytes
-		bool const noncanonical_zero = flag == 0 && root.is_zero ();
-
-		return unknown_shape || noncanonical_zero;
+		throw nano::deserialization_error{};
 	}
-	catch (nano::deserialization_error const &)
-	{
-		// The stream ended inside the form
-	}
-	return true;
 }
 
 nano::qualified_root::qualified_root (nano::compact_root const & compact) :

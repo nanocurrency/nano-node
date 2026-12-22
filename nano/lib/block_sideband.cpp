@@ -44,21 +44,11 @@ void nano::block_details::serialize (nano::stream_writer & stream) const
 	stream.write (packed ());
 }
 
-bool nano::block_details::deserialize (nano::stream_reader & stream)
+void nano::block_details::deserialize (nano::stream_reader & stream)
 {
-	bool result (false);
-	try
-	{
-		uint8_t packed{ 0 };
-		stream.read (packed);
-		unpack (packed);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		result = true;
-	}
-
-	return result;
+	uint8_t packed{ 0 };
+	stream.read (packed);
+	unpack (packed);
 }
 
 void nano::block_details::operator() (nano::object_stream & obs) const
@@ -114,6 +104,11 @@ nano::block_sideband::block_sideband (nano::account const & account_a, nano::amo
 	details (epoch_a, is_send, is_receive, is_epoch),
 	source_epoch (source_epoch_a)
 {
+}
+
+nano::block_sideband::block_sideband (nano::stream_reader & stream_a, nano::block_type type_a)
+{
+	deserialize (stream_a, type_a);
 }
 
 bool nano::block_sideband::includes_account (nano::block_type const type)
@@ -184,56 +179,46 @@ void nano::block_sideband::serialize (nano::stream_writer & stream, nano::block_
 	}
 }
 
-bool nano::block_sideband::deserialize (nano::stream_reader & stream, nano::block_type type)
+void nano::block_sideband::deserialize (nano::stream_reader & stream, nano::block_type type)
 {
-	bool result (false);
-	try
+	if (includes_account (type))
 	{
-		if (includes_account (type))
-		{
-			stream.read (account.bytes);
-		}
-		else
-		{
-			account.clear ();
-		}
-		if (includes_height (type))
-		{
-			stream.read (height, std::endian::big);
-		}
-		else
-		{
-			height = 1;
-		}
-		if (includes_balance (type))
-		{
-			stream.read (balance.bytes);
-		}
-		else
-		{
-			balance.clear ();
-		}
-		stream.read (topo_height, std::endian::big);
-		stream.read (timestamp, std::endian::big);
-		if (includes_details (type))
-		{
-			result = details.deserialize (stream);
-			uint8_t source_epoch_uint8_t{ 0 };
-			stream.read (source_epoch_uint8_t);
-			source_epoch = static_cast<nano::epoch> (source_epoch_uint8_t);
-		}
-		else
-		{
-			details = {};
-			source_epoch = nano::epoch::epoch_0;
-		}
+		stream.read (account.bytes);
 	}
-	catch (nano::deserialization_error const &)
+	else
 	{
-		result = true;
+		account.clear ();
 	}
-
-	return result;
+	if (includes_height (type))
+	{
+		stream.read (height, std::endian::big);
+	}
+	else
+	{
+		height = 1;
+	}
+	if (includes_balance (type))
+	{
+		stream.read (balance.bytes);
+	}
+	else
+	{
+		balance.clear ();
+	}
+	stream.read (topo_height, std::endian::big);
+	stream.read (timestamp, std::endian::big);
+	if (includes_details (type))
+	{
+		details.deserialize (stream);
+		uint8_t source_epoch_uint8_t{ 0 };
+		stream.read (source_epoch_uint8_t);
+		source_epoch = static_cast<nano::epoch> (source_epoch_uint8_t);
+	}
+	else
+	{
+		details = {};
+		source_epoch = nano::epoch::epoch_0;
+	}
 }
 
 void nano::block_sideband::operator() (nano::object_stream & obs) const
@@ -250,6 +235,11 @@ void nano::block_sideband::operator() (nano::object_stream & obs) const
 /*
  * block_sideband_v25
  */
+
+nano::block_sideband_v25::block_sideband_v25 (nano::stream_reader & stream_a, nano::block_type type_a)
+{
+	deserialize (stream_a, type_a);
+}
 
 size_t nano::block_sideband_v25::size (nano::block_type type)
 {
@@ -297,54 +287,44 @@ void nano::block_sideband_v25::serialize (nano::stream_writer & stream, nano::bl
 	}
 }
 
-bool nano::block_sideband_v25::deserialize (nano::stream_reader & stream, nano::block_type type)
+void nano::block_sideband_v25::deserialize (nano::stream_reader & stream, nano::block_type type)
 {
-	bool result (false);
-	try
+	stream.read (successor.bytes);
+	if (nano::block_sideband::includes_account (type))
 	{
-		stream.read (successor.bytes);
-		if (nano::block_sideband::includes_account (type))
-		{
-			stream.read (account.bytes);
-		}
-		else
-		{
-			account.clear ();
-		}
-		if (nano::block_sideband::includes_height (type))
-		{
-			stream.read (height, std::endian::big);
-		}
-		else
-		{
-			height = 1;
-		}
-		if (nano::block_sideband::includes_balance (type))
-		{
-			stream.read (balance.bytes);
-		}
-		else
-		{
-			balance.clear ();
-		}
-		stream.read (timestamp, std::endian::big);
-		if (nano::block_sideband::includes_details (type))
-		{
-			result = details.deserialize (stream);
-			uint8_t source_epoch_uint8_t{ 0 };
-			stream.read (source_epoch_uint8_t);
-			source_epoch = static_cast<nano::epoch> (source_epoch_uint8_t);
-		}
-		else
-		{
-			details = {};
-			source_epoch = nano::epoch::epoch_0;
-		}
+		stream.read (account.bytes);
 	}
-	catch (nano::deserialization_error const &)
+	else
 	{
-		result = true;
+		account.clear ();
 	}
-
-	return result;
+	if (nano::block_sideband::includes_height (type))
+	{
+		stream.read (height, std::endian::big);
+	}
+	else
+	{
+		height = 1;
+	}
+	if (nano::block_sideband::includes_balance (type))
+	{
+		stream.read (balance.bytes);
+	}
+	else
+	{
+		balance.clear ();
+	}
+	stream.read (timestamp, std::endian::big);
+	if (nano::block_sideband::includes_details (type))
+	{
+		details.deserialize (stream);
+		uint8_t source_epoch_uint8_t{ 0 };
+		stream.read (source_epoch_uint8_t);
+		source_epoch = static_cast<nano::epoch> (source_epoch_uint8_t);
+	}
+	else
+	{
+		details = {};
+		source_epoch = nano::epoch::epoch_0;
+	}
 }

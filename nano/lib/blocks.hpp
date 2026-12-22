@@ -113,7 +113,6 @@ class send_hashables
 public:
 	send_hashables () = default;
 	send_hashables (nano::block_hash const &, nano::account const &, nano::amount const &);
-	send_hashables (bool &, nano::stream_reader &);
 	send_hashables (bool &, boost::property_tree::ptree const &);
 	void hash (nano::blake2b<32> &) const;
 	nano::block_hash previous;
@@ -127,14 +126,14 @@ class send_block : public nano::block
 public:
 	send_block () = default;
 	send_block (nano::block_hash const &, nano::account const &, nano::amount const &, nano::raw_key const &, nano::public_key const &, uint64_t);
-	send_block (bool &, nano::stream_reader &);
+	explicit send_block (nano::stream_reader &); // @throws nano::deserialization_error
 	send_block (bool &, boost::property_tree::ptree const &);
 	virtual ~send_block () = default;
 	uint64_t block_work () const override;
 	void block_work_set (uint64_t) override;
 	nano::root root () const override;
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void serialize_json (std::string &, bool = false) const override;
 	void serialize_json (boost::property_tree::ptree &) const override;
 	bool deserialize_json (boost::property_tree::ptree const &);
@@ -169,7 +168,6 @@ class receive_hashables
 public:
 	receive_hashables () = default;
 	receive_hashables (nano::block_hash const &, nano::block_hash const &);
-	receive_hashables (bool &, nano::stream_reader &);
 	receive_hashables (bool &, boost::property_tree::ptree const &);
 	void hash (nano::blake2b<32> &) const;
 	nano::block_hash previous;
@@ -182,14 +180,14 @@ class receive_block : public nano::block
 public:
 	receive_block () = default;
 	receive_block (nano::block_hash const &, nano::block_hash const &, nano::raw_key const &, nano::public_key const &, uint64_t);
-	receive_block (bool &, nano::stream_reader &);
+	explicit receive_block (nano::stream_reader &); // @throws nano::deserialization_error
 	receive_block (bool &, boost::property_tree::ptree const &);
 	virtual ~receive_block () = default;
 	uint64_t block_work () const override;
 	void block_work_set (uint64_t) override;
 	nano::root root () const override;
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void serialize_json (std::string &, bool = false) const override;
 	void serialize_json (boost::property_tree::ptree &) const override;
 	bool deserialize_json (boost::property_tree::ptree const &);
@@ -223,7 +221,6 @@ class open_hashables
 public:
 	open_hashables () = default;
 	open_hashables (nano::block_hash const &, nano::account const &, nano::account const &);
-	open_hashables (bool &, nano::stream_reader &);
 	open_hashables (bool &, boost::property_tree::ptree const &);
 	void hash (nano::blake2b<32> &) const;
 	nano::block_hash source;
@@ -238,14 +235,14 @@ public:
 	open_block () = default;
 	open_block (nano::block_hash const &, nano::account const &, nano::account const &, nano::raw_key const &, nano::public_key const &, uint64_t);
 	open_block (nano::block_hash const &, nano::account const &, nano::account const &, std::nullptr_t);
-	open_block (bool &, nano::stream_reader &);
+	explicit open_block (nano::stream_reader &); // @throws nano::deserialization_error
 	open_block (bool &, boost::property_tree::ptree const &);
 	virtual ~open_block () = default;
 	uint64_t block_work () const override;
 	void block_work_set (uint64_t) override;
 	nano::root root () const override;
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void serialize_json (std::string &, bool = false) const override;
 	void serialize_json (boost::property_tree::ptree &) const override;
 	bool deserialize_json (boost::property_tree::ptree const &);
@@ -281,7 +278,6 @@ class change_hashables
 public:
 	change_hashables () = default;
 	change_hashables (nano::block_hash const &, nano::account const &);
-	change_hashables (bool &, nano::stream_reader &);
 	change_hashables (bool &, boost::property_tree::ptree const &);
 	void hash (nano::blake2b<32> &) const;
 	nano::block_hash previous;
@@ -294,14 +290,14 @@ class change_block : public nano::block
 public:
 	change_block () = default;
 	change_block (nano::block_hash const &, nano::account const &, nano::raw_key const &, nano::public_key const &, uint64_t);
-	change_block (bool &, nano::stream_reader &);
+	explicit change_block (nano::stream_reader &); // @throws nano::deserialization_error
 	change_block (bool &, boost::property_tree::ptree const &);
 	virtual ~change_block () = default;
 	uint64_t block_work () const override;
 	void block_work_set (uint64_t) override;
 	nano::root root () const override;
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void serialize_json (std::string &, bool = false) const override;
 	void serialize_json (boost::property_tree::ptree &) const override;
 	bool deserialize_json (boost::property_tree::ptree const &);
@@ -335,7 +331,6 @@ class state_hashables
 public:
 	state_hashables () = default;
 	state_hashables (nano::account const &, nano::block_hash const &, nano::account const &, nano::amount const &, nano::link const &);
-	state_hashables (bool &, nano::stream_reader &);
 	state_hashables (bool &, boost::property_tree::ptree const &);
 	void hash (nano::blake2b<32> &) const;
 	// Account# / public key that operates this account
@@ -368,14 +363,14 @@ public:
 	nano::raw_key const & prv,
 	nano::public_key const & pub,
 	uint64_t work);
-	state_block (bool &, nano::stream_reader &);
+	explicit state_block (nano::stream_reader &); // @throws nano::deserialization_error
 	state_block (bool &, boost::property_tree::ptree const &);
 	virtual ~state_block () = default;
 	uint64_t block_work () const override;
 	void block_work_set (uint64_t) override;
 	nano::root root () const override;
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void serialize_json (std::string &, bool = false) const override;
 	void serialize_json (boost::property_tree::ptree &) const override;
 	bool deserialize_json (boost::property_tree::ptree const &);
@@ -428,12 +423,17 @@ public:
 	virtual ~mutable_block_visitor () = default;
 };
 
+// Reads a block prefixed with an 8-bit typecode
+// @throws nano::deserialization_error
 std::shared_ptr<nano::block> deserialize_block (nano::stream_reader &);
+// Reads a block of the given type, refusing a type that names no block; with a uniquer the block is the instance it keeps
+// @throws nano::deserialization_error
 std::shared_ptr<nano::block> deserialize_block (nano::stream_reader &, nano::block_type, nano::block_uniquer * = nullptr);
+// Reads a block prefixed with an 8-bit typecode, giving null where deserialize_block throws deserialization_error
+std::shared_ptr<nano::block> try_deserialize_block (nano::stream_reader &);
+// Reads a block from its JSON form, null if it does not parse
 std::shared_ptr<nano::block> deserialize_block_json (boost::property_tree::ptree const &, nano::block_uniquer * = nullptr);
-/**
- * Serialize a block prefixed with an 8-bit typecode
- */
+// Serialize a block prefixed with an 8-bit typecode
 void serialize_block (nano::stream_writer &, nano::block const &);
 
 void block_memory_pool_purge ();
