@@ -13,26 +13,21 @@ nano::account_info::account_info (nano::block_hash const & head_a, nano::account
 {
 }
 
-bool nano::account_info::deserialize (nano::stream_reader & stream)
+nano::account_info::account_info (nano::stream_reader & stream_a)
 {
-	auto error (false);
-	try
-	{
-		stream.read (head.bytes);
-		stream.read (representative.bytes);
-		stream.read (open_block.bytes);
-		stream.read (balance.bytes);
-		// The database holds these two in the byte order of the machine, as the memory of the value
-		stream.read (modified, std::endian::native);
-		stream.read (block_count, std::endian::native);
-		stream.read (epoch_m);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
+	deserialize (stream_a);
+}
 
-	return error;
+void nano::account_info::deserialize (nano::stream_reader & stream)
+{
+	stream.read (head.bytes);
+	stream.read (representative.bytes);
+	stream.read (open_block.bytes);
+	stream.read (balance.bytes);
+	// The database holds these two in the byte order of the machine, as the memory of the value
+	stream.read (modified, std::endian::native);
+	stream.read (block_count, std::endian::native);
+	stream.read (epoch_m);
 }
 
 bool nano::account_info::operator== (nano::account_info const & other_a) const
@@ -74,24 +69,14 @@ size_t nano::account_info_v22::db_size () const
 	return sizeof (head) + sizeof (representative) + sizeof (open_block) + sizeof (balance) + sizeof (modified) + sizeof (block_count) + sizeof (epoch_m);
 }
 
-bool nano::account_info_v22::deserialize (nano::stream_reader & stream)
+void nano::account_info_v22::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (head.bytes);
-		stream.read (representative.bytes);
-		stream.read (open_block.bytes);
-		stream.read (balance.bytes);
-		// The database holds these two in the byte order of the machine, as the memory of the value
-		stream.read (modified, std::endian::native);
-		stream.read (block_count, std::endian::native);
-		stream.read (epoch_m);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (head.bytes);
+	stream.read (representative.bytes);
+	stream.read (open_block.bytes);
+	stream.read (balance.bytes);
+	// The database holds these two in the byte order of the machine, as the memory of the value
+	stream.read (modified, std::endian::native);
+	stream.read (block_count, std::endian::native);
+	stream.read (epoch_m);
 }

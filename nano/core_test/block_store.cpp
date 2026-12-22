@@ -1712,9 +1712,8 @@ TEST (block_store, account_info_known_answer)
 
 	// The same bytes read back as the same account, through the store's reader and through db_val
 	auto const bytes = nano::test::from_hex (expected);
-	nano::account_info read;
 	nano::stream_reader stream{ bytes };
-	ASSERT_FALSE (read.deserialize (stream));
+	nano::account_info const read{ stream };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (info, read);
 	ASSERT_EQ (info, static_cast<nano::account_info> (nano::store::db_val{ std::span<uint8_t const>{ bytes } }));
@@ -1770,9 +1769,8 @@ TEST (block_store, pending_known_answer)
 	auto const info_bytes = nano::test::from_hex (info_hex);
 	ASSERT_EQ (key, static_cast<nano::pending_key> (nano::store::db_val{ std::span<uint8_t const>{ key_bytes } }));
 	ASSERT_EQ (info, static_cast<nano::pending_info> (nano::store::db_val{ std::span<uint8_t const>{ info_bytes } }));
-	nano::pending_info read;
 	nano::stream_reader stream{ info_bytes };
-	ASSERT_FALSE (read.deserialize (stream));
+	nano::pending_info const read{ stream };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (info, read);
 }
@@ -2026,4 +2024,40 @@ TEST (block_store, sideband_truncated)
 		check (nano::block_sideband{}, type);
 		check (nano::block_sideband_v25{}, type);
 	}
+}
+
+/*
+ * A stored value or key cut short anywhere does not read, while the bytes the store writes for it do
+ */
+TEST (block_store, stored_values_truncated)
+{
+	// Takes the bytes the store writes for the value, reads them whole, then at every length short of the whole
+	auto check = [] (auto const & value) {
+		using value_type = std::decay_t<decltype (value)>;
+		nano::store::db_val const stored{ value };
+		auto const bytes = stored.span_view;
+		nano::stream_reader whole{ bytes };
+		auto const read = nano::try_deserialize<value_type> (whole);
+		ASSERT_TRUE (read.has_value ());
+		ASSERT_TRUE (value == read.value ());
+		ASSERT_TRUE (whole.at_end ());
+
+		for (std::size_t length = 0; length < bytes.size (); ++length)
+		{
+			nano::stream_reader cut{ bytes.first (length) };
+			ASSERT_FALSE (nano::try_deserialize<value_type> (cut).has_value ()) << length;
+		}
+	};
+
+	// The accounts, pending and confirmation height tables, and the keys of the topological index
+	check (nano::account_info{ nano::block_hash{ 1 }, nano::account{ 2 }, nano::block_hash{ 3 }, nano::amount{ 4 }, /* modified */ 5, /* block_count */ 6, nano::epoch::epoch_1 });
+	check (nano::pending_info{ nano::account{ 1 }, nano::amount{ 2 }, nano::epoch::epoch_1 });
+	check (nano::confirmation_height_info{ /* height */ 1, nano::block_hash{ 2 } });
+	check (nano::topo_key{ /* topo_height */ 1, nano::block_hash{ 2 } });
+
+	// The extended indexes
+	check (nano::account_block_by_height_key{ nano::account{ 1 }, /* height */ 2 });
+	check (nano::account_delegator_by_weight_key{ nano::account{ 1 }, nano::amount{ 2 }, nano::account{ 3 } });
+	check (nano::account_receivable_by_amount_key{ nano::account{ 1 }, nano::amount{ 2 }, nano::block_hash{ 3 } });
+	check (nano::account_receivable_by_amount_info{ nano::account{ 1 }, nano::epoch::epoch_1 });
 }

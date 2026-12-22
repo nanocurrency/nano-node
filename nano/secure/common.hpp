@@ -20,7 +20,7 @@ public:
 	explicit unchecked_key (nano::hash_or_account const & dependency);
 	unchecked_key (nano::hash_or_account const &, nano::block_hash const &);
 	unchecked_key (nano::uint512_union const &);
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	bool operator== (nano::unchecked_key const &) const;
 	bool operator< (nano::unchecked_key const &) const;
 	nano::block_hash const & key () const;
@@ -38,10 +38,11 @@ public:
 	{
 	}
 
+	explicit topo_key (nano::stream_reader &); // @throws nano::deserialization_error
 	auto operator<=> (topo_key const &) const = default;
 
 	void serialize (nano::stream_writer &) const;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 
 public:
 	uint64_t topo_height{ 0 };
@@ -81,7 +82,7 @@ public:
 	unchecked_info () = default;
 	unchecked_info (std::shared_ptr<nano::block> const &);
 	void serialize (nano::stream_writer &) const;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	nano::seconds_t modified () const;
 	std::shared_ptr<nano::block> block;
 
@@ -105,10 +106,11 @@ public:
 	confirmation_height_info () = default;
 	confirmation_height_info (uint64_t, nano::block_hash const &);
 
+	explicit confirmation_height_info (nano::stream_reader &); // @throws nano::deserialization_error
 	auto operator<=> (confirmation_height_info const &) const = default;
 
 	void serialize (nano::stream_writer &) const;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 
 	/** height of the cemented frontier */
 	uint64_t height{};

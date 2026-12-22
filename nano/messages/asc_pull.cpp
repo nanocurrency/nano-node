@@ -304,10 +304,7 @@ void asc_pull_req::topo_index_payload::serialize (nano::stream_writer & stream) 
 
 void asc_pull_req::topo_index_payload::deserialize (nano::stream_reader & stream)
 {
-	if (start.deserialize (stream))
-	{
-		throw nano::deserialization_error{};
-	}
+	start.deserialize (stream);
 	stream.read (count, std::endian::big);
 }
 
@@ -641,17 +638,11 @@ void asc_pull_ack::topo_index_payload::serialize (nano::stream_writer & stream) 
 void asc_pull_ack::topo_index_payload::deserialize (nano::stream_reader & stream)
 {
 	nano::topo_key current;
-	if (current.deserialize (stream))
-	{
-		throw nano::deserialization_error{};
-	}
+	current.deserialize (stream);
 	while ((current.topo_height != 0 || !current.hash.is_zero ()) && entries.size () < max_entries)
 	{
 		entries.push_back (current);
-		if (current.deserialize (stream))
-		{
-			throw nano::deserialization_error{};
-		}
+		current.deserialize (stream);
 	}
 }
 

@@ -26,9 +26,8 @@ std::optional<nano::account_info> account_view::get (nano::store::transaction co
 	{
 		// TODO: Use db_val serialization operators
 		nano::stream_reader stream{ value.span_view };
-		result = nano::account_info{};
-		auto error = result.value ().deserialize (stream);
-		release_assert (!error);
+		result = nano::try_deserialize<nano::account_info> (stream);
+		release_assert (result.has_value ());
 	}
 	return result;
 }

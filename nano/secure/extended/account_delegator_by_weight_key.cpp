@@ -8,6 +8,11 @@ nano::account_delegator_by_weight_key::account_delegator_by_weight_key (nano::ac
 {
 }
 
+nano::account_delegator_by_weight_key::account_delegator_by_weight_key (nano::stream_reader & stream_a)
+{
+	deserialize (stream_a);
+}
+
 void nano::account_delegator_by_weight_key::serialize (nano::stream_writer & stream) const
 {
 	stream.write (representative.bytes);
@@ -15,18 +20,9 @@ void nano::account_delegator_by_weight_key::serialize (nano::stream_writer & str
 	stream.write (delegator.bytes);
 }
 
-bool nano::account_delegator_by_weight_key::deserialize (nano::stream_reader & stream)
+void nano::account_delegator_by_weight_key::deserialize (nano::stream_reader & stream)
 {
-	auto error{ false };
-	try
-	{
-		stream.read (representative.bytes);
-		stream.read (weight.bytes);
-		stream.read (delegator.bytes);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	stream.read (representative.bytes);
+	stream.read (weight.bytes);
+	stream.read (delegator.bytes);
 }

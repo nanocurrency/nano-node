@@ -215,41 +215,33 @@ inline db_val::operator nano::account_info_v22 () const
 inline db_val::operator nano::account_block_by_height_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_block_by_height_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_block_by_height_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_block_by_height_key{});
 }
 
 inline db_val::operator nano::account_delegator_by_weight_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_delegator_by_weight_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_delegator_by_weight_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_delegator_by_weight_key{});
 }
 
 inline db_val::operator nano::account_receivable_by_amount_info () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_receivable_by_amount_info result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_receivable_by_amount_info> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_receivable_by_amount_info{});
 }
 
 inline db_val::operator nano::account_receivable_by_amount_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_receivable_by_amount_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_receivable_by_amount_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_receivable_by_amount_key{});
 }
 
 inline db_val::operator nano::pending_info () const
@@ -272,21 +264,17 @@ inline db_val::operator nano::pending_key () const
 inline db_val::operator nano::topo_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::topo_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::topo_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::topo_key{});
 }
 
 inline db_val::operator nano::confirmation_height_info () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::confirmation_height_info result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::confirmation_height_info> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::confirmation_height_info{});
 }
 
 inline db_val::operator block_info () const

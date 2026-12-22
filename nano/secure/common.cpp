@@ -34,20 +34,11 @@ void nano::unchecked_info::serialize (nano::stream_writer & stream) const
 	stream.write (modified_m, std::endian::native);
 }
 
-bool nano::unchecked_info::deserialize (nano::stream_reader & stream)
+void nano::unchecked_info::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		block = nano::deserialize_block (stream);
-		// The database holds this value in the byte order of the machine
-		stream.read (modified_m, std::endian::native);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	block = nano::deserialize_block (stream);
+	// The database holds this value in the byte order of the machine
+	stream.read (modified_m, std::endian::native);
 }
 
 uint64_t nano::unchecked_info::modified () const
@@ -65,6 +56,11 @@ nano::confirmation_height_info::confirmation_height_info (uint64_t confirmation_
 {
 }
 
+nano::confirmation_height_info::confirmation_height_info (nano::stream_reader & stream_a)
+{
+	deserialize (stream_a);
+}
+
 void nano::confirmation_height_info::serialize (nano::stream_writer & stream) const
 {
 	// The database holds the height in the byte order of the machine
@@ -72,20 +68,11 @@ void nano::confirmation_height_info::serialize (nano::stream_writer & stream) co
 	stream.write (frontier);
 }
 
-bool nano::confirmation_height_info::deserialize (nano::stream_reader & stream)
+void nano::confirmation_height_info::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		// The database holds the height in the byte order of the machine
-		stream.read (height, std::endian::native);
-		stream.read (frontier);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	// The database holds the height in the byte order of the machine
+	stream.read (height, std::endian::native);
+	stream.read (frontier);
 }
 
 nano::block_info::block_info (nano::account const & account_a, nano::amount const & balance_a) :
@@ -124,20 +111,10 @@ nano::unchecked_key::unchecked_key (nano::uint512_union const & union_a) :
 {
 }
 
-bool nano::unchecked_key::deserialize (nano::stream_reader & stream)
+void nano::unchecked_key::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (previous.bytes);
-		stream.read (hash.bytes);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (previous.bytes);
+	stream.read (hash.bytes);
 }
 
 bool nano::unchecked_key::operator== (nano::unchecked_key const & other_a) const
@@ -159,25 +136,21 @@ nano::block_hash const & nano::unchecked_key::key () const
  * topo_key
  */
 
+nano::topo_key::topo_key (nano::stream_reader & stream_a)
+{
+	deserialize (stream_a);
+}
+
 void nano::topo_key::serialize (nano::stream_writer & stream) const
 {
 	stream.write (topo_height, std::endian::big);
 	stream.write (hash.bytes);
 }
 
-bool nano::topo_key::deserialize (nano::stream_reader & stream)
+void nano::topo_key::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (topo_height, std::endian::big);
-		stream.read (hash.bytes);
-	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
+	stream.read (topo_height, std::endian::big);
+	stream.read (hash.bytes);
 }
 
 /*

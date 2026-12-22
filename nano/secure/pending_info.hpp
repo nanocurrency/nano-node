@@ -20,11 +20,13 @@ public:
 	pending_info () = default;
 	pending_info (nano::account const &, nano::amount const &, nano::epoch);
 
+	explicit pending_info (nano::stream_reader &); // @throws nano::deserialization_error
 	// Size of the serialized representation in the database
 	size_t db_size () const;
 
-	// Deserialize from stream, returns true on error
-	bool deserialize (nano::stream_reader &);
+	// Deserialize from stream
+	// @throws nano::deserialization_error
+	void deserialize (nano::stream_reader &);
 
 	bool operator== (nano::pending_info const &) const = default;
 
@@ -49,8 +51,9 @@ public:
 	// The receiving account, which groups the entries when scanning the table
 	nano::account const & key () const;
 
-	// Deserialize from stream, returns true on error
-	bool deserialize (nano::stream_reader &);
+	// Deserialize from stream
+	// @throws nano::deserialization_error
+	void deserialize (nano::stream_reader &);
 
 	// Orders by account, then hash, matching the database byte order; also provides a defaulted operator==
 	std::strong_ordering operator<=> (nano::pending_key const &) const = default;
