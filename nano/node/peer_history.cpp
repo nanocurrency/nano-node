@@ -89,7 +89,8 @@ void nano::peer_history::run ()
 
 void nano::peer_history::run_one ()
 {
-	auto live_peers = network.list ();
+	// The network lists closed channels until its next purge
+	auto live_peers = network.list (/* max_count */ 0, [] (auto const & channel) { return channel->alive (); });
 	auto transaction = store.tx_begin_write ();
 
 	// Add or update live peers

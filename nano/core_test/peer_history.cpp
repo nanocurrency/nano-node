@@ -2,6 +2,7 @@
 #include <nano/node/network.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/peer_history.hpp>
+#include <nano/node/transport/channel.hpp>
 #include <nano/store/ledger_store.hpp>
 #include <nano/test_common/common.hpp>
 #include <nano/test_common/hooked_backend.hpp>
@@ -78,6 +79,40 @@ TEST (peer_history, erase_old)
 
 	auto cached2 = node1.peer_history.peers ();
 	ASSERT_EQ (cached2.size (), 0);
+}
+
+/*
+ * A pass does not record a peer whose channel has closed, even while the network still lists that channel
+ */
+TEST (peer_history, closed_channel)
+{
+	// Closed channels are never purged and nothing reconnects the nodes
+	nano::node_flags flags;
+	flags.disable_connection_purge = true;
+	flags.disable_reachout = true;
+
+	// The third node connects to the other two
+	nano::test::system system{ 3, nano::transport::transport_type::tcp, flags };
+	auto & node = system.node (2);
+	auto const open = system.node (0).network.endpoint ();
+	auto const closed = system.node (1).network.endpoint ();
+
+	// One of its two channels closes and stays in the list
+	auto const channel = node.network.find_node_id (system.node (1).get_node_id ());
+	ASSERT_TRUE (channel);
+	channel->close ();
+	ASSERT_FALSE (channel->alive ());
+	ASSERT_EQ (2, node.network.list ().size ());
+
+	// Only a trigger brings a pass
+	history_context context{ node.network };
+	context.config.check_interval = 1h;
+	context.history.trigger ();
+	START (context.history);
+
+	// The pass records the peer behind the open channel and not the other one
+	ASSERT_TIMELY (5s, context.history.exists (open));
+	ASSERT_FALSE (context.history.exists (closed));
 }
 
 /*
