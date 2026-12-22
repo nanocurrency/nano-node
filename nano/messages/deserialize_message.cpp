@@ -57,7 +57,7 @@ nano::deserialize_message_status vote_message_failure (nano::buffer_view payload
 }
 }
 
-auto nano::deserialize_message_header (nano::buffer_view buffer, nano::network_constants const & network_constants) -> deserialize_message_header_result
+auto nano::try_deserialize_message_header (nano::buffer_view buffer, nano::network_constants const & network_constants) -> deserialize_message_header_result
 {
 	nano::stream_reader stream{ buffer };
 
@@ -92,7 +92,7 @@ auto nano::deserialize_message_header (nano::buffer_view buffer, nano::network_c
 	return { header, deserialize_message_status::success };
 }
 
-auto nano::deserialize_message_payload (
+auto nano::try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
 nano::network_constants const & network_constants,
@@ -306,14 +306,14 @@ nano::vote_uniquer * vote_uniquer)
 	return { nullptr, deserialize_message_status::invalid_message_type };
 }
 
-auto nano::deserialize_message (
+auto nano::try_deserialize_message (
 nano::buffer_view buffer,
 nano::network_constants const & network_constants,
 nano::block_uniquer * block_uniquer,
 nano::vote_uniquer * vote_uniquer)
 -> deserialize_message_result
 {
-	auto [header, status] = deserialize_message_header (buffer, network_constants);
+	auto [header, status] = try_deserialize_message_header (buffer, network_constants);
 	if (!header)
 	{
 		return { nullptr, status };
@@ -326,7 +326,7 @@ nano::vote_uniquer * vote_uniquer)
 		return { nullptr, deserialize_message_status::payload_length_mismatch };
 	}
 
-	return deserialize_message_payload (payload, *header, network_constants, /* digest */ 0, block_uniquer, vote_uniquer);
+	return try_deserialize_message_payload (payload, *header, network_constants, /* digest */ 0, block_uniquer, vote_uniquer);
 }
 
 nano::stat::detail nano::to_stat_detail (nano::deserialize_message_status status)

@@ -58,7 +58,7 @@ std::string header_hex (nano::messages::message_type type, std::string_view exte
 std::string reserialized_hex (std::string const & hex, nano::network_constants const & network = nano::dev::network_params.network)
 {
 	auto const bytes = nano::test::from_hex (hex);
-	auto const [message, status] = nano::deserialize_message (bytes, network);
+	auto const [message, status] = nano::try_deserialize_message (bytes, network);
 	if (status != nano::deserialize_message_status::success)
 	{
 		return std::string{ nano::to_string (status) };
@@ -1560,7 +1560,7 @@ TEST (message, vote_relay_ack_oversize)
 	ASSERT_EQ (bytes.size (), count_offset + 1);
 	bytes[count_offset] = nano::narrow_cast<uint8_t> (nano::messages::vote_relay_ack::max_votes + 1);
 
-	auto [message, status] = nano::deserialize_message (bytes, nano::dev::network_params.network);
+	auto [message, status] = nano::try_deserialize_message (bytes, nano::dev::network_params.network);
 	ASSERT_EQ (message, nullptr);
 	ASSERT_EQ (status, nano::deserialize_message_status::invalid_vote_relay_ack_message);
 }

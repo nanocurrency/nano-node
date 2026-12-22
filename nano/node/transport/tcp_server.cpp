@@ -337,7 +337,7 @@ auto nano::transport::tcp_server::read_message (std::optional<nano::messages::me
 		co_return header_payload.error ();
 	}
 
-	auto [header, status] = nano::deserialize_message_header (*header_payload, node.config.network_params.network);
+	auto [header, status] = nano::try_deserialize_message_header (*header_payload, node.config.network_params.network);
 	if (!header)
 	{
 		co_return nano::deserialize_message_result{ nullptr, status };
@@ -383,7 +383,7 @@ auto nano::transport::tcp_server::read_message (std::optional<nano::messages::me
 		}
 	}
 
-	auto result = nano::deserialize_message_payload (payload_buffer, *header,
+	auto result = nano::try_deserialize_message_payload (payload_buffer, *header,
 	node.network_params.network,
 	digest,
 	&node.block_uniquer,

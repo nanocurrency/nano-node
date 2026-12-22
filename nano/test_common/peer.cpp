@@ -367,7 +367,7 @@ auto nano::test::peer::read_messages () -> boost::asio::awaitable<void>
 			break; // The connection ended
 		}
 
-		auto const [header, header_status] = nano::deserialize_message_header (nano::buffer_view{ buffer.data (), nano::messages::message_header::size }, node.network_params.network);
+		auto const [header, header_status] = nano::try_deserialize_message_header (nano::buffer_view{ buffer.data (), nano::messages::message_header::size }, node.network_params.network);
 		if (!header)
 		{
 			ADD_FAILURE () << "The node sent a header the test peer cannot parse: " << to_string (header_status);
@@ -381,7 +381,7 @@ auto nano::test::peer::read_messages () -> boost::asio::awaitable<void>
 			break; // The connection ended
 		}
 
-		auto [message, status] = nano::deserialize_message_payload (nano::buffer_view{ buffer.data (), payload_size }, *header, node.network_params.network);
+		auto [message, status] = nano::try_deserialize_message_payload (nano::buffer_view{ buffer.data (), payload_size }, *header, node.network_params.network);
 		if (!message)
 		{
 			ADD_FAILURE () << "The node sent a message the test peer cannot parse: " << to_string (status);

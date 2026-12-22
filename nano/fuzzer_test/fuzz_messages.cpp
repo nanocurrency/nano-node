@@ -188,7 +188,7 @@ std::vector<uint8_t> body_bytes (nano::vote const & vote)
 nano::filter_digest digest_of (nano::messages::message const & message)
 {
 	auto const bytes = message.to_bytes ();
-	auto const [header, status] = nano::deserialize_message_header (*bytes, network);
+	auto const [header, status] = nano::try_deserialize_message_header (*bytes, network);
 	release_assert (header.has_value (), "a serialized message has a header this node refuses", nano::to_string (status));
 	return filter ().hash (header.value (), nano::buffer_view{ *bytes }.subspan (header_size));
 }
@@ -214,7 +214,7 @@ void check_encoding (nano::messages::message const & message, nano::buffer_view 
 		release_assert (same, "a message does not serialize back to the bytes it was read from");
 	}
 
-	auto const [reread, status] = nano::deserialize_message (written_bytes, network);
+	auto const [reread, status] = nano::try_deserialize_message (written_bytes, network);
 	release_assert (reread != nullptr, "a serialized message does not parse", nano::to_string (status));
 }
 
@@ -355,7 +355,7 @@ void set_hash_count (nano::messages::message_header & header, std::size_t count)
 // Rewrites the header to declare the payload that follows it, for the types whose header holds the payload length or a count it follows from
 void declare_payload (std::span<uint8_t> bytes)
 {
-	auto [header, status] = nano::deserialize_message_header (bytes, network);
+	auto [header, status] = nano::try_deserialize_message_header (bytes, network);
 	if (!header)
 	{
 		return;
@@ -446,14 +446,14 @@ void fuzz_message_parsing (uint8_t const * data, size_t size)
 {
 	nano::buffer_view const buffer{ data, size };
 
-	nano::deserialize_message (buffer, network, &block_uniquer, &vote_uniquer);
+	nano::try_deserialize_message (buffer, network, &block_uniquer, &vote_uniquer);
 
-	auto [header, status] = nano::deserialize_message_header (buffer, network);
+	auto [header, status] = nano::try_deserialize_message_header (buffer, network);
 	if (header)
 	{
 		auto const payload = buffer.subspan (header_size);
 		auto const declared = payload.first (std::min (payload.size (), header->payload_length_bytes ()));
-		auto [message, payload_status] = nano::deserialize_message_payload (declared, *header, network, /* digest */ 0, &block_uniquer, &vote_uniquer);
+		auto [message, payload_status] = nano::try_deserialize_message_payload (declared, *header, network, /* digest */ 0, &block_uniquer, &vote_uniquer);
 		if (message)
 		{
 			check_message (*message, *header, buffer.first (header_size + declared.size ()));

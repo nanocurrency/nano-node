@@ -52,11 +52,11 @@ using deserialize_message_header_result = std::tuple<std::optional<nano::message
 using deserialize_message_result = std::tuple<std::unique_ptr<nano::messages::message>, nano::deserialize_message_status>;
 
 // Parses the header at the start of the buffer and checks that this node can accept the message it announces
-deserialize_message_header_result deserialize_message_header (nano::buffer_view, nano::network_constants const &);
+deserialize_message_header_result try_deserialize_message_header (nano::buffer_view, nano::network_constants const &);
 
-// Parses the payload that follows a header accepted by `deserialize_message_header`
+// Parses the payload that follows a header accepted by `try_deserialize_message_header`
 // A publish, confirm_ack or vote_publish carries `digest`, the one it entered a duplicate filter under, zero if it went through none
-deserialize_message_result deserialize_message_payload (
+deserialize_message_result try_deserialize_message_payload (
 nano::buffer_view buffer,
 nano::messages::message_header const & header,
 nano::network_constants const &,
@@ -65,7 +65,7 @@ nano::block_uniquer * = nullptr,
 nano::vote_uniquer * = nullptr);
 
 // Parses one complete serialized message, header included
-deserialize_message_result deserialize_message (
+deserialize_message_result try_deserialize_message (
 nano::buffer_view buffer,
 nano::network_constants const &,
 nano::block_uniquer * = nullptr,
