@@ -77,7 +77,6 @@ TEST (election, sealed_after_confirmation)
 	// A repeated confirmation attempt is a no-op
 	election->force_confirm ();
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::election, nano::stat::detail::confirm_once));
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::election, nano::stat::detail::confirm_once_failed));
 }
 
 // Cancellation seals the record: even a final vote carrying quorum weight is answered as indeterminate and cannot resurrect the election

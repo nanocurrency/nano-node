@@ -47,7 +47,6 @@ void nano::election::confirm_once (nano::unique_lock<nano::mutex> & lock)
 	// The record of a sealed election is final, a repeated or late confirmation attempt is a no-op
 	if (sealed_locked ())
 	{
-		node.stats.inc (nano::stat::type::election, nano::stat::detail::confirm_once_failed);
 		lock.unlock ();
 		return;
 	}
