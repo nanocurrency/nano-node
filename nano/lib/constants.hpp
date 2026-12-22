@@ -64,7 +64,6 @@ public:
 		default_ipc_port (46000),
 		default_websocket_port (47000),
 		channel_purge_cutoff (300s),
-		merge_period (std::chrono::milliseconds (250)),
 		keepalive_period (std::chrono::seconds (15)),
 		silent_connection_tolerance_time (std::chrono::seconds (120)),
 		bootstrap_interval (std::chrono::seconds (15 * 60)),
@@ -95,7 +94,6 @@ public:
 		else if (is_dev_network ())
 		{
 			channel_purge_cutoff = 5s;
-			merge_period = std::chrono::milliseconds (10);
 			keepalive_period = std::chrono::seconds (1);
 			peer_dump_interval = std::chrono::seconds (1);
 			telemetry_request_cooldown = 500ms;
@@ -121,8 +119,6 @@ public:
 
 	/** How long a channel may go without sending before it is purged */
 	std::chrono::seconds channel_purge_cutoff;
-	/** How often to connect to other peers */
-	std::chrono::milliseconds merge_period;
 	/** How often to send keepalive messages */
 	std::chrono::seconds keepalive_period;
 	std::chrono::seconds silent_connection_tolerance_time;

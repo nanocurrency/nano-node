@@ -9,6 +9,7 @@
 #include <boost/asio/ip/tcp.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -35,6 +36,9 @@ private:
 	void run_live ();
 	void run_cached ();
 	void run_preconfigured ();
+
+	// Waits for the interval to pass, true when the component stops before that
+	bool wait (std::chrono::milliseconds interval);
 
 private: // Dependencies
 	nano::node & node;

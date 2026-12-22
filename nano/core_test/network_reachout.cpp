@@ -1,8 +1,14 @@
+#include <nano/lib/files.hpp>
+#include <nano/lib/timer.hpp>
+#include <nano/messages/keepalive.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/network_reachout.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/peer_history.hpp>
 #include <nano/node/transport/channel.hpp>
+#include <nano/store/ledger/peer.hpp>
+#include <nano/store/ledger_store.hpp>
+#include <nano/test_common/peer.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -11,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -203,4 +210,101 @@ TEST (network_reachout, reconnect_cached)
 	ASSERT_TIMELY_EQ (5s, 1, node2.network.size ());
 	ASSERT_TRUE (node1.network.find_node_id (node2.get_node_id ()));
 	ASSERT_TRUE (node2.network.find_node_id (node1.get_node_id ()));
+}
+
+/*
+ * The cached loop waits the configured interval before each attempt, between the peers of one round as well as between rounds
+ */
+TEST (network_reachout, cached_interval)
+{
+	nano::test::system system;
+	nano::node_config node_config = system.default_config ();
+	node_config.network->cached_peer_reachout = 250ms;
+	auto const node = std::make_shared<nano::node> (nano::unique_path (), node_config, system.work, nano::node_flags{});
+	system.register_node (node);
+
+	// Three cached peers make up one round
+	{
+		auto transaction = node->store.tx_begin_write ();
+		node->store.peer.put (transaction, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 1 }, nano::milliseconds_since_epoch ());
+		node->store.peer.put (transaction, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 2 }, nano::milliseconds_since_epoch ());
+		node->store.peer.put (transaction, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 3 }, nano::milliseconds_since_epoch ());
+	}
+
+	auto const start = std::chrono::steady_clock::now ();
+	node->start ();
+
+	// The fourth attempt opens the second round, after four full intervals
+	ASSERT_TIMELY (10s, node->stats.count (nano::stat::type::network, nano::stat::detail::reachout_cached) >= 4);
+	ASSERT_LE (4 * 250ms, std::chrono::steady_clock::now () - start);
+}
+
+/*
+ * The live loop waits the configured interval between the endpoints of a keepalive
+ */
+TEST (network_reachout, live_interval)
+{
+	nano::test::system system;
+	nano::node_config node_config = system.default_config ();
+	node_config.network->peer_reachout = 250ms;
+	auto & node = *system.add_node (node_config);
+
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// A keepalive has eight slots, each of which takes an attempt
+	auto const start = std::chrono::steady_clock::now ();
+	ASSERT_TRUE (peer.send (nano::messages::keepalive{ nano::dev::network_params.network }));
+
+	// Two full intervals lie between the first attempt and the third
+	ASSERT_TIMELY (10s, node.stats.count (nano::stat::type::network, nano::stat::detail::reachout_live) >= 3);
+	ASSERT_LE (2 * 250ms, std::chrono::steady_clock::now () - start);
+}
+
+/*
+ * Stopping does not sit out an interval, however long it is configured
+ */
+TEST (network_reachout, stop_during_interval)
+{
+	nano::test::system system;
+	nano::node_config node_config = system.default_config ();
+	node_config.network->cached_peer_reachout = 2s;
+	auto const node = std::make_shared<nano::node> (nano::unique_path (), node_config, system.work, nano::node_flags{});
+	system.register_node (node);
+
+	// Two cached peers, so a round has a wait between them
+	{
+		auto transaction = node->store.tx_begin_write ();
+		node->store.peer.put (transaction, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 1 }, nano::milliseconds_since_epoch ());
+		node->store.peer.put (transaction, nano::endpoint{ boost::asio::ip::address_v6::loopback (), 2 }, nano::milliseconds_since_epoch ());
+	}
+	node->start ();
+
+	// After its first attempt the cached loop waits for the next one
+	ASSERT_TIMELY (10s, node->stats.count (nano::stat::type::network, nano::stat::detail::reachout_cached) >= 1);
+
+	// The stop ends that wait instead of sitting it out
+	auto const stopping = std::async (std::launch::async, [&node] () { node->network_reachout.stop (); });
+	ASSERT_TIMELY (1s, stopping.wait_for (0s) == std::future_status::ready);
+}
+
+/*
+ * An interval of zero keeps its loop from starting
+ */
+TEST (network_reachout, zero_interval)
+{
+	nano::test::system system;
+	nano::node_config node_config = system.default_config ();
+	node_config.network->peer_reachout = 0ms;
+	node_config.network->cached_peer_reachout = 0ms;
+	auto & node = *system.add_node (node_config);
+	auto & control = *system.make_disconnected_node ();
+
+	// The control node, started second, has been round both loops
+	ASSERT_TIMELY (5s, control.stats.count (nano::stat::type::network, nano::stat::detail::loop_reachout) >= 1);
+	ASSERT_TIMELY (5s, control.stats.count (nano::stat::type::network, nano::stat::detail::loop_reachout_cached) >= 1);
+
+	// The node with zero intervals, started first, has been round neither
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::network, nano::stat::detail::loop_reachout));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::network, nano::stat::detail::loop_reachout_cached));
 }
