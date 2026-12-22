@@ -75,11 +75,8 @@ bool vote_publish::deserialize (nano::stream_reader & stream, nano::vote_uniquer
 		}
 
 		stream.read (flags);
-		auto parsed = nano::make_shared<nano::vote> (error, stream);
-		if (!error)
-		{
-			vote = uniquer ? uniquer->unique (parsed) : parsed;
-		}
+		auto const parsed = nano::make_shared<nano::vote> (stream);
+		vote = uniquer ? uniquer->unique (parsed) : parsed;
 	}
 	catch (nano::deserialization_error const &)
 	{

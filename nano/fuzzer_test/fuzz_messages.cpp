@@ -287,10 +287,9 @@ void check_vote (nano::vote const & vote)
 	bool const same_version = body.value ().version == vote.version;
 	bool const same_bytes = std::ranges::equal (body.value ().bytes, body_bytes (vote));
 	release_assert (same_version && same_bytes, "framed_body finds another body than serialize_body writes");
-	bool error = false;
 	nano::stream_reader stream{ framed };
-	nano::vote const reread{ error, stream };
-	bool const same_vote = !error && reread == vote;
+	auto const reread = nano::try_deserialize<nano::vote> (stream);
+	bool const same_vote = reread.has_value () && reread.value () == vote;
 	release_assert (same_vote, "a framed vote does not read back as the same vote");
 
 	// Version 1 signs no roots, so none may come with it

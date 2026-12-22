@@ -12,22 +12,20 @@
 #include <iterator>
 #include <vector>
 
-nano::vote::vote (bool & error_a, nano::stream_reader & stream_a) :
-	vote (error_a, stream_a, read_frame (stream_a))
+nano::vote::vote (nano::stream_reader & stream_a) :
+	vote (stream_a, read_frame (stream_a))
 {
 }
 
-nano::vote::vote (bool & error_a, nano::stream_reader & stream_a, std::optional<frame> const & frame_a) :
-	version{ frame_a.has_value () ? frame_a.value ().version : nano::vote_version::v1 }
+nano::vote::vote (nano::stream_reader & stream_a, frame const & frame_a) :
+	vote (stream_a, frame_a.count, frame_a.version)
 {
-	// A stream that ends inside the frame leaves no body to read
-	error_a = !frame_a.has_value () || deserialize_body (stream_a, frame_a.value ().count);
 }
 
-nano::vote::vote (bool & error_a, nano::stream_reader & stream_a, uint8_t count_a, nano::vote_version version_a) :
+nano::vote::vote (nano::stream_reader & stream_a, uint8_t count_a, nano::vote_version version_a) :
 	version{ version_a }
 {
-	error_a = deserialize_body (stream_a, count_a);
+	deserialize_body (stream_a, count_a);
 }
 
 nano::vote::vote (nano::account const & account_a, nano::raw_key const & prv_a, uint64_t timestamp_a, uint8_t duration, std::vector<nano::qualified_hash> const & hashes_a, nano::vote_version version_a) :
@@ -62,21 +60,13 @@ void nano::vote::serialize (nano::stream_writer & stream) const
 	serialize_body (stream);
 }
 
-std::optional<nano::vote::frame> nano::vote::read_frame (nano::stream_reader & stream)
+nano::vote::frame nano::vote::read_frame (nano::stream_reader & stream)
 {
-	try
-	{
-		// The frame says how many hashes the body holds and which version it reads in
-		frame result{};
-		stream.read (result.count);
-		stream.read (result.version);
-		return result;
-	}
-	catch (nano::deserialization_error const &)
-	{
-		// The stream ended inside the frame
-	}
-	return std::nullopt;
+	// The frame says how many hashes the body holds and which version it reads in
+	frame result{};
+	stream.read (result.count);
+	stream.read (result.version);
+	return result;
 }
 
 void nano::vote::serialize_body (nano::stream_writer & stream) const
@@ -101,41 +91,32 @@ void nano::vote::serialize_body (nano::stream_writer & stream) const
 	}
 }
 
-bool nano::vote::deserialize_body (nano::stream_reader & stream, uint8_t count)
+void nano::vote::deserialize_body (nano::stream_reader & stream, uint8_t count)
 {
 	// A version this node does not know has a body it cannot read
 	if (!readable (version))
 	{
-		return true;
+		throw nano::deserialization_error{};
 	}
 
-	auto error = false;
-	try
-	{
-		// Account, signature and timestamp, then exactly count hashes; bytes after them stay in the stream
-		read_fixed_part (stream);
+	// Account, signature and timestamp, then exactly count hashes; bytes after them stay in the stream
+	read_fixed_part (stream);
 
-		hashes.reserve (count);
-		for (uint8_t i = 0; i < count; ++i)
+	hashes.reserve (count);
+	for (uint8_t i = 0; i < count; ++i)
+	{
+		nano::qualified_hash qual_hash{}; // A version 1 hash keeps its root zero
+		switch (version)
 		{
-			nano::qualified_hash qual_hash{}; // A version 1 hash keeps its root zero
-			switch (version)
-			{
-				case nano::vote_version::v1:
-					qual_hash.hash.deserialize (stream);
-					break;
-				case nano::vote_version::v2:
-					qual_hash.deserialize (stream);
-					break;
-			}
-			hashes.push_back (qual_hash);
+			case nano::vote_version::v1:
+				qual_hash.hash.deserialize (stream);
+				break;
+			case nano::vote_version::v2:
+				qual_hash.deserialize (stream);
+				break;
 		}
+		hashes.push_back (qual_hash);
 	}
-	catch (nano::deserialization_error const &)
-	{
-		error = true;
-	}
-	return error;
 }
 
 std::size_t nano::vote::serialized_size () const

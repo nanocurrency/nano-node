@@ -74,17 +74,17 @@ void check_vote (nano::vote const & vote)
 // Reads the bytes as a framed vote, which must take exactly the bytes its frame describes, write them back and be the body framed_body finds
 void fuzz_framed_vote (std::span<uint8_t const> bytes)
 {
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const vote{ error, stream };
+	auto const parsed = nano::try_deserialize<nano::vote> (stream);
 
 	// A version this node cannot read is refused before anything could hash the vote
 	bool const unreadable = bytes.size () >= frame_size && !nano::vote::readable (static_cast<nano::vote_version> (bytes[1]));
-	release_assert (error || !unreadable, "a vote of a version this node cannot read parsed");
-	if (error)
+	release_assert (!parsed.has_value () || !unreadable, "a vote of a version this node cannot read parsed");
+	if (!parsed)
 	{
 		return;
 	}
+	auto const & vote = parsed.value ();
 
 	auto const count = bytes[0];
 	auto const size = frame_size + nano::vote::body_size (count, vote.version);
@@ -116,16 +116,16 @@ void fuzz_vote_body (std::span<uint8_t const> bytes)
 	auto const count = bytes[0];
 	auto const version = static_cast<nano::vote_version> (bytes[1]);
 	auto const body = bytes.subspan (frame_size);
-	bool error = false;
 	nano::stream_reader stream{ body };
-	nano::vote const vote{ error, stream, count, version };
+	auto const parsed = nano::try_deserialize<nano::vote> (stream, count, version);
 
 	// A version this node cannot read is refused before anything could hash the vote
-	release_assert (error || nano::vote::readable (version), "a vote of a version this node cannot read parsed");
-	if (error)
+	release_assert (!parsed.has_value () || nano::vote::readable (version), "a vote of a version this node cannot read parsed");
+	if (!parsed)
 	{
 		return;
 	}
+	auto const & vote = parsed.value ();
 
 	auto const size = nano::vote::body_size (count, version);
 	release_assert (vote.hashes.size () == count, "a vote holds another number of hashes than it was read with");

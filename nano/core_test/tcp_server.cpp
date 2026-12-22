@@ -729,10 +729,8 @@ TEST (tcp_server, same_payload_passes_duplicate_filter)
 	}
 
 	// The same bytes read as a vote with one hash
-	bool error = false;
 	nano::stream_reader stream{ block_bytes };
-	auto const vote = std::make_shared<nano::vote> (error, stream, /* count */ 1, nano::vote_version::v1);
-	ASSERT_FALSE (error);
+	auto const vote = std::make_shared<nano::vote> (stream, /* count */ 1, nano::vote_version::v1);
 	ASSERT_EQ (1, vote->hashes.size ());
 
 	// The two messages differ in their headers only

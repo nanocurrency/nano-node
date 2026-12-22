@@ -169,12 +169,19 @@ void confirm_req::operator() (nano::object_stream & obs) const
 
 confirm_ack::confirm_ack (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a, nano::filter_digest const & digest_a, nano::vote_uniquer * uniquer_a) :
 	message (header_a),
-	vote{ nano::make_shared<nano::vote> (error_a, stream_a, hash_count (header_a), header_a.vote_version ()) },
 	digest{ digest_a }
 {
-	if (!error_a && uniquer_a)
+	try
 	{
-		vote = uniquer_a->unique (vote);
+		vote = nano::make_shared<nano::vote> (stream_a, hash_count (header_a), header_a.vote_version ());
+		if (uniquer_a)
+		{
+			vote = uniquer_a->unique (vote);
+		}
+	}
+	catch (nano::deserialization_error const &)
+	{
+		error_a = true;
 	}
 }
 

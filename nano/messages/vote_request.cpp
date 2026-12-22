@@ -217,17 +217,10 @@ bool vote_ack::deserialize (nano::stream_reader & stream, nano::vote_uniquer * u
 		uint8_t votes_count{ 0 };
 		stream.read (votes_count);
 		votes.reserve (votes_count);
-		for (uint8_t i = 0; i < votes_count && !error; ++i)
+		for (uint8_t i = 0; i < votes_count; ++i)
 		{
-			auto vote = nano::make_shared<nano::vote> (error, stream);
-			if (!error)
-			{
-				if (uniquer)
-				{
-					vote = uniquer->unique (vote);
-				}
-				votes.push_back (vote);
-			}
+			auto const vote = nano::make_shared<nano::vote> (stream);
+			votes.push_back (uniquer ? uniquer->unique (vote) : vote);
 		}
 	}
 	catch (nano::deserialization_error const &)

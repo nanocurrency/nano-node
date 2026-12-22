@@ -240,17 +240,10 @@ bool vote_relay_ack::deserialize (nano::stream_reader & stream, nano::vote_uniqu
 			return true;
 		}
 		votes.reserve (count);
-		for (uint8_t i = 0; i < count && !error; ++i)
+		for (uint8_t i = 0; i < count; ++i)
 		{
-			auto vote = nano::make_shared<nano::vote> (error, stream);
-			if (!error)
-			{
-				if (uniquer)
-				{
-					vote = uniquer->unique (vote);
-				}
-				votes.push_back (vote);
-			}
+			auto const vote = nano::make_shared<nano::vote> (stream);
+			votes.push_back (uniquer ? uniquer->unique (vote) : vote);
 		}
 	}
 	catch (nano::deserialization_error const &)
