@@ -4739,9 +4739,7 @@ TEST (rpc, json_block_input)
 	request.add_child ("block", json);
 	auto response (wait_response (system, rpc_ctx, request, 10s));
 
-	bool json_error{ false };
-	nano::state_block block (json_error, response.get_child ("block"));
-	ASSERT_FALSE (json_error);
+	nano::state_block block (response.get_child ("block"));
 
 	ASSERT_FALSE (nano::validate_message (key.pub, send->hash (), block.block_signature ()));
 	ASSERT_NE (block.block_signature (), send->block_signature ());
@@ -4773,9 +4771,7 @@ TEST (rpc, json_block_output)
 	auto response (wait_response (system, rpc_ctx, request));
 
 	// Make sure contents contains a valid JSON subtree instead of stringified json
-	bool json_error{ false };
-	nano::send_block send_from_json (json_error, response.get_child ("contents"));
-	ASSERT_FALSE (json_error);
+	nano::send_block send_from_json (response.get_child ("contents"));
 }
 
 TEST (rpc, blocks_info)
@@ -5103,9 +5099,7 @@ TEST (rpc, block_info_pruning)
 	ASSERT_EQ (nano::dev::genesis_key.pub.to_account (), account_text);
 	auto amount (response2.get_optional<std::string> ("amount"));
 	ASSERT_FALSE (amount.has_value ()); // Cannot calculate amount
-	bool json_error{ false };
-	nano::receive_block receive_from_json (json_error, response2.get_child ("contents"));
-	ASSERT_FALSE (json_error);
+	nano::receive_block receive_from_json (response2.get_child ("contents"));
 	ASSERT_EQ (receive1->full_hash (), receive_from_json.full_hash ());
 	std::string balance_text (response2.get<std::string> ("balance"));
 	ASSERT_EQ (nano::dev::constants.genesis_amount.convert_to<std::string> (), balance_text);

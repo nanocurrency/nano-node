@@ -94,9 +94,7 @@ TEST (block, send_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::send_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::send_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -138,9 +136,7 @@ TEST (block, receive_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::receive_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::receive_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -161,9 +157,7 @@ TEST (block, open_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::open_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::open_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -183,9 +177,7 @@ TEST (block, change_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::change_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::change_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -393,9 +385,7 @@ TEST (state_block, serialization)
 	std::stringstream body (json);
 	boost::property_tree::ptree tree;
 	boost::property_tree::read_json (body, tree);
-	bool error2 (false);
-	nano::state_block block3 (error2, tree);
-	ASSERT_FALSE (error2);
+	nano::state_block block3 (tree);
 	ASSERT_EQ (*block1, block3);
 	block3.hashables.account.clear ();
 	block3.hashables.previous.clear ();
@@ -404,7 +394,7 @@ TEST (state_block, serialization)
 	block3.hashables.link.clear ();
 	block3.signature.clear ();
 	block3.work = 0;
-	ASSERT_FALSE (block3.deserialize_json (tree));
+	block3.deserialize_json (tree);
 	ASSERT_EQ (*block1, block3);
 }
 
@@ -837,21 +827,26 @@ void assert_block_roundtrip (T const & block1)
 	boost::property_tree::ptree tree;
 	block1.serialize_json (tree);
 	T block4;
-	ASSERT_FALSE (block4.deserialize_json (tree));
+	block4.deserialize_json (tree);
 	ASSERT_EQ (block1, block4);
 
-	// A tree holding nothing but the block type is reported as an error
+	// So does a tree holding nothing but the block type
 	boost::property_tree::ptree partial;
 	partial.put ("type", tree.get<std::string> ("type"));
 	T block5;
-	ASSERT_TRUE (block5.deserialize_json (partial));
+	ASSERT_THROW (block5.deserialize_json (partial), boost::property_tree::ptree_error);
+
+	// And one that holds every field but names another type
+	auto other = tree;
+	other.put ("type", "other");
+	ASSERT_THROW (T{ other }, boost::property_tree::ptree_error);
 
 	// to_json carries the same representation as serialize_json
 	std::stringstream json (block1.to_json ());
 	boost::property_tree::ptree parsed;
 	boost::property_tree::read_json (json, parsed);
 	T block6;
-	ASSERT_FALSE (block6.deserialize_json (parsed));
+	block6.deserialize_json (parsed);
 	ASSERT_EQ (block1, block6);
 
 	// A clone compares equal through the base class comparison operator
@@ -1232,4 +1227,72 @@ TEST (block, try_deserialize_block)
 	bytes.front () = static_cast<uint8_t> (nano::block_type::not_a_block);
 	nano::stream_reader unknown{ bytes };
 	ASSERT_EQ (nullptr, nano::try_deserialize_block (unknown));
+}
+
+/*
+ * A block's JSON does not read when any field it is made of is missing or does not decode, nor when its type names no block, for every block type
+ * deserialize_block_json throws in each case, and try_deserialize_block_json gives null
+ */
+TEST (block, deserialize_json_malformed)
+{
+	// One block of each type
+	nano::block_builder builder;
+	std::vector<std::shared_ptr<nano::block>> const blocks{
+		builder.send ().previous (1).destination (2).balance (3).sign_zero ().work (4).build (),
+		builder.receive ().previous (1).source (2).sign_zero ().work (3).build (),
+		builder.open ().source (1).representative (2).account (3).sign_zero ().work (4).build (),
+		builder.change ().previous (1).representative (2).sign_zero ().work (3).build (),
+		builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ()
+	};
+	for (auto const & block : blocks)
+	{
+		SCOPED_TRACE (nano::to_string (block->type ()));
+		boost::property_tree::ptree tree;
+		block->serialize_json (tree);
+
+		// Whole, it reads back as the same block either way
+		ASSERT_EQ (*block, *nano::deserialize_block_json (tree));
+		auto const read = nano::try_deserialize_block_json (tree);
+		ASSERT_NE (nullptr, read);
+		ASSERT_EQ (*block, *read);
+
+		for (auto const & [name, value] : tree)
+		{
+			SCOPED_TRACE (name);
+			if (name == "link_as_account")
+			{
+				continue; // Shows the link a second time and is never read
+			}
+
+			// Without the field
+			auto missing = tree;
+			missing.erase (name);
+			ASSERT_THROW ((void)nano::deserialize_block_json (missing), boost::property_tree::ptree_error);
+			ASSERT_EQ (nullptr, nano::try_deserialize_block_json (missing));
+
+			// With text that is no number, no account and no block type
+			auto garbled = tree;
+			garbled.put (name, "?");
+			ASSERT_THROW ((void)nano::deserialize_block_json (garbled), boost::property_tree::ptree_error);
+			ASSERT_EQ (nullptr, nano::try_deserialize_block_json (garbled));
+		}
+	}
+}
+
+/*
+ * A state block's JSON may give its link as an account as well as a hash, and reads as the same block either way
+ */
+TEST (block, deserialize_json_link_as_account)
+{
+	// The link comes out as a hash, with the account it stands for in a field of its own
+	nano::block_builder builder;
+	auto const block = builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ();
+	boost::property_tree::ptree tree;
+	block->serialize_json (tree);
+	auto const account = tree.get<std::string> ("link_as_account");
+	ASSERT_NE (account, tree.get<std::string> ("link"));
+
+	// With the account in the link's place it is still the same block
+	tree.put ("link", account);
+	ASSERT_EQ (*block, *nano::deserialize_block_json (tree));
 }
