@@ -765,3 +765,42 @@ TEST (vote_replier, reply_version)
 	ASSERT_NE (nullptr, later);
 	ASSERT_EQ (nano::vote::version_max, later->version);
 }
+
+/*
+ * A node that votes because of the enable_voting flag alone, with voting off in its config, answers confirmation requests as well
+ */
+TEST (vote_replier, enable_voting_flag)
+{
+	nano::test::system system;
+
+	// The dev network's default config has voting on, turning it off leaves the flag as the only thing that enables it
+	nano::node_config config = system.default_config ();
+	config.enable_voting = false;
+	nano::node_flags flags;
+	flags.enable_voting = true;
+	flags.disable_rep_crawler = true; // The crawler queries the local representative with confirmation requests too
+	auto & node = *system.add_node (config, flags);
+
+	// With a representative in its wallet the node votes
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+	ASSERT_TRUE (node.is_voting ());
+
+	// A confirmed block is one the representative can give a final vote for
+	auto const block = nano::test::setup_chain (system, node, 1).front ();
+
+	auto channel = nano::test::test_channel (node);
+	auto future = channel->observe<nano::messages::confirm_ack> ();
+
+	// The request is accepted and answered on the channel it came from
+	ASSERT_TRUE (node.vote_replier.request ({ { block->hash (), block->root () } }, channel));
+	ASSERT_EQ (future.wait_for (5s), std::future_status::ready);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::request));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::vote_replier, nano::stat::detail::reply_final));
+
+	// The answer is the representative's final vote for the requested block
+	auto const ack = future.get ();
+	ASSERT_TRUE (ack.vote->is_final ());
+	ASSERT_EQ (nano::dev::genesis_key.pub, ack.vote->account);
+	ASSERT_EQ (1, ack.vote->hashes.size ());
+	ASSERT_EQ (block->hash (), ack.vote->hashes[0].hash);
+}

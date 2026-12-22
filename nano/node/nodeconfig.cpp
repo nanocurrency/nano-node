@@ -67,6 +67,10 @@ nano::node_config nano::apply_flag_overrides (nano::node_config config, nano::no
 	{
 		config.bounded_backlog->enable = false;
 	}
+	if (flags.enable_voting)
+	{
+		config.enable_voting = true;
+	}
 	// A peering-only node participates only in the peer-to-peer network; it keeps a genesis-only ledger and runs no ledger subsystems
 	if (flags.peering_only)
 	{
