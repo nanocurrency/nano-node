@@ -5822,7 +5822,7 @@ TEST (rpc, wallet_create_fail)
 	auto const rpc_ctx = add_rpc (system, node);
 
 	// Fill the store
-	// lmdb_max_dbs should be removed once the wallet store is refactored to support more wallets
+	// node.lmdb.max_databases should be removed once the wallet store is refactored to support more wallets
 	nano::test::fill_wallet_store (node->wallets);
 
 	// The request for one more wallet fails

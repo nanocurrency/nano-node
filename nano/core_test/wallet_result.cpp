@@ -73,7 +73,7 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Send id could not be stored", make_error_code (nano::error_wallet::send_id_rejected).message ());
 	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
 	ASSERT_EQ ("Failed to import wallet", make_error_code (nano::error_wallet::wallet_import_failed).message ());
-	ASSERT_EQ ("Failed to create wallet. Increase lmdb_max_dbs in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
+	ASSERT_EQ ("No room for another wallet. Increase node.lmdb.max_databases in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
 	ASSERT_EQ ("Wallet is locked", make_error_code (nano::error_wallet::wallet_locked).message ());
 	ASSERT_EQ ("Wallet not found", make_error_code (nano::error_wallet::wallet_not_found).message ());
 	ASSERT_EQ ("Work generation cancellation or failure", make_error_code (nano::error_wallet::work_generation_failed).message ());

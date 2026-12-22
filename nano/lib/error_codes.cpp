@@ -336,7 +336,7 @@ std::string nano::error_wallet_messages::message (int ev) const
 		case nano::error_wallet::wallet_import_failed:
 			return "Failed to import wallet";
 		case nano::error_wallet::wallet_lmdb_max_dbs:
-			return "Failed to create wallet. Increase lmdb_max_dbs in node config";
+			return "No room for another wallet. Increase node.lmdb.max_databases in node config";
 		case nano::error_wallet::wallet_locked:
 			return "Wallet is locked";
 		case nano::error_wallet::wallet_not_found:
