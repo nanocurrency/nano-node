@@ -21,6 +21,8 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <nano/qt_test/QTest>
 #include <thread>
 
@@ -1632,4 +1634,85 @@ TEST (qt_wallet, create_wallet_table_limit)
 	ASSERT_EQ (system_wallet, wallet->wallet_m);
 	ASSERT_EQ (key, wallet->account);
 	ASSERT_TRUE (selections.empty ());
+}
+
+/*
+ * When an export is not taken over, the import screen shows the reason on its button for a while and marks the password only if that is what was wrong.
+ * The fields keep what was typed for another try. Each try starts without the marks of the one before, and one that works clears the fields.
+ */
+TEST (qt_wallet, import_failed)
+{
+	nano_qt::eventloop_processor processor;
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	// The wallet starts on the test system's wallet
+	auto system_wallet = system.wallet (0);
+	auto key = system_wallet->insert_deterministic ().value ();
+	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
+	wallet->start ();
+	auto & screen = wallet->import;
+	// The export of another wallet, which has a password of its own, and a file that is no export
+	auto const exported_id = nano::random_wallet_id ();
+	auto exported = node.wallets.create (exported_id).value ();
+	nano::keypair const exported_key;
+	ASSERT_TRUE (exported->insert_adhoc (exported_key.prv));
+	ASSERT_TRUE (exported->rekey ("secret"));
+	std::string json;
+	exported->serialize_json (json);
+	auto const directory = nano::unique_path ();
+	std::filesystem::create_directories (directory);
+	auto const export_file = directory / "export.json";
+	std::ofstream{ export_file } << json;
+	auto const garbage_file = directory / "garbage.json";
+	std::ofstream{ garbage_file } << "not a wallet";
+	// Fills in a file and a password and clicks Import
+	auto import_file = [&screen] (std::filesystem::path const & file, std::string const & password) {
+		screen.filename->setText (QString::fromStdString (file.string ()));
+		screen.password->setText (QString::fromStdString (password));
+		QTest::mouseClick (screen.perform, Qt::LeftButton);
+	};
+	// The timer that puts the button back, which the test runs out by hand
+	auto * const restore = screen.perform->findChild<QTimer *> ();
+	ASSERT_NE (nullptr, restore);
+	// How a field looks when it is marked and when it is not
+	std::string const marked = "QLineEdit { color: red }";
+	std::string const unmarked = "QLineEdit { color: black }";
+
+	// A file that is no export is reported as one, and the password is not blamed
+	import_file (garbage_file, "secret");
+	ASSERT_EQ (make_error_code (nano::error_wallet::wallet_import_failed).message (), screen.perform->text ().toStdString ());
+	ASSERT_EQ (unmarked, screen.password->styleSheet ().toStdString ());
+	ASSERT_TRUE (restore->isActive ());
+
+	// A password that does not unlock the export is marked, and the reason stays although the button was about to be put back
+	restore->start (0);
+	import_file (export_file, "wrong");
+	test_application->processEvents ();
+	ASSERT_EQ (make_error_code (nano::error_wallet::invalid_password).message (), screen.perform->text ().toStdString ());
+	ASSERT_EQ (marked, screen.password->styleSheet ().toStdString ());
+
+	// Once its time is up the button is put back
+	restore->start (0);
+	ASSERT_TIMELY (5s, (test_application->processEvents (), screen.perform->text () == "Import"));
+
+	// A file that is not there is marked itself, and the password no longer is
+	import_file (directory / "missing.json", "secret");
+	ASSERT_EQ (marked, screen.filename->styleSheet ().toStdString ());
+	ASSERT_EQ (unmarked, screen.password->styleSheet ().toStdString ());
+
+	// In a full store the reason is the lack of room, and both fields keep what was typed
+	nano::test::fill_wallet_store (node.wallets);
+	import_file (export_file, "secret");
+	ASSERT_EQ (make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message (), screen.perform->text ().toStdString ());
+	ASSERT_EQ (unmarked, screen.filename->styleSheet ().toStdString ());
+	ASSERT_EQ (unmarked, screen.password->styleSheet ().toStdString ());
+	ASSERT_FALSE (system_wallet->exists (exported_key.pub));
+
+	// Once there is room a click alone imports the same file, puts the button back at once and clears both fields
+	ASSERT_TRUE (node.wallets.destroy (exported_id));
+	QTest::mouseClick (screen.perform, Qt::LeftButton);
+	ASSERT_TRUE (system_wallet->exists (exported_key.pub));
+	ASSERT_EQ ("Import", screen.perform->text ().toStdString ());
+	ASSERT_TRUE (screen.filename->text ().isEmpty ());
+	ASSERT_TRUE (screen.password->text ().isEmpty ());
 }

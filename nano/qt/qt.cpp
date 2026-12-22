@@ -562,7 +562,19 @@ nano_qt::import::import (nano_qt::wallet & wallet_a) :
 	layout->addStretch ();
 	layout->addWidget (back);
 	window->setLayout (layout);
-	QObject::connect (perform, &QPushButton::released, [this] () {
+	// Puts the button back once it has shown why an import failed, belongs to the button and goes with it
+	auto * const restore_perform = new QTimer (perform);
+	restore_perform->setSingleShot (true);
+	QObject::connect (restore_perform, &QTimer::timeout, [button = perform] () {
+		show_button_ok (*button);
+		button->setText ("Import");
+	});
+	QObject::connect (perform, &QPushButton::released, [this, restore_perform] () {
+		// Nothing stays on the screen of an earlier failure
+		show_line_ok (*password);
+		show_button_ok (*perform);
+		perform->setText ("Import");
+
 		std::ifstream stream;
 		stream.open (filename->text ().toStdString ().c_str ());
 		if (!stream.fail ())
@@ -570,16 +582,23 @@ nano_qt::import::import (nano_qt::wallet & wallet_a) :
 			show_line_ok (*filename);
 			std::stringstream contents;
 			contents << stream.rdbuf ();
-			if (this->wallet.wallet_m->import (contents.str (), password->text ().toStdString ().c_str ()))
+			auto const imported = this->wallet.wallet_m->import (contents.str (), password->text ().toStdString ().c_str ());
+			if (imported)
 			{
-				show_line_ok (*password);
 				this->wallet.accounts.refresh ();
 				password->clear ();
 				filename->clear ();
 			}
 			else
 			{
-				show_line_error (*password);
+				// Another password only helps when this one does not unlock the export
+				if (imported.error () == nano::error_wallet::invalid_password)
+				{
+					show_line_error (*password);
+				}
+				show_button_error (*perform);
+				perform->setText (make_error_code (imported.error ()).message ().c_str ());
+				restore_perform->start (/* milliseconds */ 5000);
 			}
 		}
 		else
