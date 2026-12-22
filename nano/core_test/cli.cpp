@@ -580,13 +580,15 @@ TEST (cli, wallet_table_limit)
 {
 	// A data directory with a full wallet store, and an export that can be read
 	auto const path = nano::unique_path ().string ();
+	nano::wallet_id existing;
 	std::string json;
 	{
 		auto flags = nano::inactive_node_flag_defaults ();
 		flags.read_only = false;
 		nano::inactive_node node (path, flags);
 		nano::test::fill_wallet_store (node.node->wallets);
-		node.node->wallets.all_wallets ().begin ()->second->serialize_json (json);
+		existing = node.node->wallets.wallet_ids ().front ();
+		node.node->wallets.open (existing)->serialize_json (json);
 	}
 	auto const exported = std::filesystem::path{ path } / "export.json";
 	std::ofstream{ exported } << json;
@@ -602,6 +604,58 @@ TEST (cli, wallet_table_limit)
 	auto const imported = run_cli_command (options);
 	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_lmdb_max_dbs), imported.error);
 	ASSERT_TRUE (imported.output.empty ()) << imported.output;
+
+	// Nor does an import into a wallet that is there, which opens the export as one more
+	auto const merged = run_cli_command (cli_options ({ { "wallet_import", "" }, { "wallet", existing.to_string () }, { "file", exported.string () }, { "data_path", path } }));
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_lmdb_max_dbs), merged.error);
+	ASSERT_TRUE (merged.output.empty ()) << merged.output;
+}
+
+/*
+ * wallet_import into a wallet that exists reports why it did not take the export over: a file that is no export, or a password that does not unlock it
+ * With the password of the export the wallet takes its account over
+ */
+TEST (cli, wallet_import_reasons)
+{
+	// A wallet to import into, the export of another one with a password of its own, and a file that is no export
+	auto const path = nano::unique_path ().string ();
+	auto const id = nano::random_wallet_id ();
+	nano::keypair const key;
+	std::string json;
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		nano::inactive_node node (path, flags);
+		ASSERT_TRUE (node.node->wallets.create (id));
+		auto wallet = node.node->wallets.create (nano::random_wallet_id ()).value ();
+		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+		ASSERT_TRUE (wallet->rekey ("secret"));
+		wallet->serialize_json (json);
+	}
+	auto const exported = std::filesystem::path{ path } / "export.json";
+	std::ofstream{ exported } << json;
+	auto const garbage = std::filesystem::path{ path } / "garbage.json";
+	std::ofstream{ garbage } << "not a wallet";
+
+	// Imports a file into the wallet with a password for the export
+	auto import_file = [&path, &id] (std::filesystem::path const & file, std::string const & password) {
+		return run_cli_command (cli_options ({ { "wallet_import", "" }, { "wallet", id.to_string () }, { "file", file.string () }, { "password", password }, { "data_path", path } }));
+	};
+
+	// Each failure is reported with its reason
+	auto const unreadable = import_file (garbage, "secret");
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_import_failed), unreadable.error);
+	ASSERT_TRUE (unreadable.output.empty ()) << unreadable.output;
+	auto const locked = import_file (exported, "wrong");
+	ASSERT_EQ (std::error_code (nano::error_wallet::invalid_password), locked.error);
+	ASSERT_TRUE (locked.output.empty ()) << locked.output;
+
+	// The right password takes the account over
+	auto const imported = import_file (exported, "secret");
+	ASSERT_FALSE (imported.error);
+	ASSERT_EQ ("Import completed\n", imported.output);
+	nano::inactive_node node (path, nano::inactive_node_flag_defaults ());
+	ASSERT_TRUE (node.node->wallets.open (id)->exists (key.pub));
 }
 
 namespace

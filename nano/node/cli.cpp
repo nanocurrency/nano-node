@@ -1495,8 +1495,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 								}
 								else
 								{
-									std::cerr << "Unable to import wallet\n";
-									ec = nano::error_cli::invalid_arguments;
+									std::cerr << make_error_code (imported.error ()).message () << "\n";
+									ec = imported.error ();
 								}
 							}
 							else
