@@ -82,7 +82,7 @@ public:
 	};
 
 	// Result of creating the account at a seed index
-	struct deterministic_insert_result
+	struct insert_deterministic_result
 	{
 		nano::public_key account;
 		put_outcome outcome; // Whether its entry was written or kept
@@ -119,9 +119,9 @@ public:
 	void seed_set (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & seed);
 	nano::wallet::key_type key_type (value const &) const;
 	// Allocates the next account: inserts at the stored index and advances it, skipping indexes whose accounts the wallet can already sign for
-	nano::public_key deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &);
+	nano::public_key insert_deterministic (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &);
 	// Creates the account at an explicit index unless the wallet can already sign for it, leaving the stored index alone so sequential allocation still fills the indexes below it
-	deterministic_insert_result deterministic_insert (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
+	insert_deterministic_result insert_deterministic (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	// Restores the exact seed index, keeping an entry the wallet can already sign with
 	nano::public_key deterministic_restore (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	nano::raw_key deterministic_key (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index) const;
@@ -242,6 +242,40 @@ public:
 	static std::string const default_password;
 };
 
+// When the work for an account's next block is generated
+enum class next_work
+{
+	precache, // Ahead of the block, unless the node has precaching turned off
+	on_demand // When the block is made, if it comes without work of its own
+};
+
+// A send of the amount from source to destination, for the wallet's block actions
+struct send_params
+{
+	nano::account source;
+	nano::account destination;
+	nano::uint128_t amount{ 0 };
+	uint64_t work{ 0 }; // Work for the block, zero takes the work cached for the account or generates it
+};
+
+// A receive of the send into the account, for the wallet's block actions
+struct receive_params
+{
+	nano::account account;
+	nano::block_hash send_hash;
+	nano::uint128_t amount{ 0 }; // Amount of the send: one below the receive minimum is not received, and queued receives run largest first
+	nano::account representative; // Representative of an account the receive opens
+	uint64_t work{ 0 }; // Work for the block, zero takes the work cached for the account or generates it
+};
+
+// A change of the account's representative, for the wallet's block actions
+struct change_params
+{
+	nano::account account;
+	nano::account representative;
+	uint64_t work{ 0 }; // Work for the block, zero takes the work cached for the account or generates it
+};
+
 /**
  * A wallet is a set of account keys encrypted by a common encryption key
  * It may be destroyed while it is still held. Its operations then leave the store alone and fail, with wallet_not_found where they return a result or an error code, or read as empty
@@ -253,11 +287,11 @@ public:
 	template <typename T>
 	using result = nano::wallet::wallet_result<T>;
 
+	// What a send made
 	struct send_result
 	{
-		nano::block_hash hash{}; // Zero on failure
-		std::shared_ptr<nano::block> block; // Empty when a previous send has been pruned
-		std::error_code error{};
+		nano::block_hash hash; // Hash of the send
+		std::shared_ptr<nano::block> block; // The send, empty when it was made earlier under the same id and has been pruned since
 	};
 
 	// What changing the seed restored
@@ -266,6 +300,11 @@ public:
 		nano::public_key account; // Last account restored from the seed
 		uint32_t count; // Accounts restored from the seed, as counted by the transaction that restored them
 	};
+
+	// Called with the block a queued action made, or the reason it made none
+	using block_callback = std::function<void (result<std::shared_ptr<nano::block>> const &)>;
+	// Called with the send a queued send made, or the reason it made none
+	using send_callback = std::function<void (result<send_result> const &)>;
 
 public:
 	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path);
@@ -287,16 +326,16 @@ public:
 
 	// Account management
 	// Imports a private key and returns its account, replacing any entry the wallet had for it
-	result<nano::public_key> insert_adhoc (nano::raw_key const & prv, bool generate_work = true);
+	result<nano::public_key> insert_adhoc (nano::raw_key const & prv, next_work next = next_work::precache);
 	// Creates the account at a seed index unless the wallet can already sign for it, and returns the account either way
-	result<nano::public_key> deterministic_insert (uint32_t index, bool generate_work = true);
+	result<nano::public_key> insert_deterministic (uint32_t index, next_work next = next_work::precache);
 	// Creates the wallet's next seed account, skipping indexes whose accounts it can already sign for
-	result<nano::public_key> deterministic_insert (bool generate_work = true);
+	result<nano::public_key> insert_deterministic (next_work next = next_work::precache);
 	// Adds a watch-only entry for the account unless the wallet holds one already, refusing a key that is no account
 	[[nodiscard]] result<void> insert_watch (nano::public_key const & pub);
 	// Adds watch-only entries for all the accounts, or for none of them and the reason: a locked wallet or a key that is no account
 	[[nodiscard]] result<void> insert_watch_accounts (std::vector<nano::account> const & accounts);
-	// Removes the account from the wallet, refusing one it does not hold
+	// Removes the account from the wallet, refusing it while the wallet is locked or when the wallet does not hold it
 	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;
@@ -335,19 +374,18 @@ public:
 	result<nano::raw_key> fetch_prv (nano::account const & pub) const;
 
 	// Block actions
-	std::shared_ptr<nano::block> change_action (nano::account const & source, nano::account const & representative, uint64_t work = 0, bool generate_work = true);
-	std::shared_ptr<nano::block> receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work = 0, bool generate_work = true);
-	std::shared_ptr<nano::block> send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
-	bool action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool generate_work, nano::block_details const & details);
-
-	// Sync/async block operations
-	bool change_sync (nano::account const & source, nano::account const & representative);
-	void change_async (nano::account const & source, nano::account const & representative, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work = 0, bool generate_work = true);
-	bool receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount);
-	void receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work = 0, bool generate_work = true);
-	nano::block_hash send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount);
-	void send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
-	void send_async_with_result (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (send_result const &)> const & action, uint64_t work = 0, bool generate_work = true, std::optional<std::string> id = {});
+	// As change_async, but waits for the outcome and returns it
+	auto change (change_params, next_work next = next_work::precache) -> result<std::shared_ptr<nano::block>>;
+	// Queues a change of the account's representative and calls callback with the block, or with the reason there is none: at once when the wallet cannot sign for the account, action_cancelled when the change never ran
+	void change_async (change_params, block_callback callback, next_work next = next_work::precache);
+	// As receive_async, but waits for the outcome and returns it
+	auto receive (receive_params, next_work next = next_work::precache) -> result<std::shared_ptr<nano::block>>;
+	// Queues a receive of the send into the account and calls callback with the block, or with the reason there is none: at once when the wallet cannot sign for the account, action_cancelled when the receive never ran
+	void receive_async (receive_params, block_callback callback, next_work next = next_work::precache);
+	// As send_async without an id, but waits for the outcome and returns the send
+	auto send (send_params, next_work next = next_work::precache) -> result<std::shared_ptr<nano::block>>;
+	// Queues a send and calls callback with it, or with the send already made under the id, or with the reason there is none: at once when the wallet cannot sign for the source, action_cancelled when the send never ran
+	void send_async (send_params, send_callback callback, next_work next = next_work::precache, std::optional<std::string> id = {});
 
 	// Work cache
 	// Generates work for root and caches it for the account, if root is still its frontier and the wallet holds its key by then
@@ -377,14 +415,27 @@ public:
 	nano::wallet::wallets & wallets;
 	nano::logger & logger;
 
+public: // Internal, exposed for tests
+	// Changes the account's representative in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto change_action (change_params, next_work next = next_work::precache) -> result<std::shared_ptr<nano::block>>;
+	// Receives a send into the account in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the reason there is none
+	auto receive_action (receive_params, next_work next = next_work::precache) -> result<std::shared_ptr<nano::block>>;
+	// Sends the amount from source to destination in the caller's thread, outside the action queue: makes the block, has the node process it and returns it, or the send already made under the id, or the reason there is none
+	auto send_action (send_params, next_work next = next_work::precache, std::optional<std::string> const & id = std::nullopt) -> result<send_result>;
+	// Gives the block valid work, has the node process it and returns it, or the reason the node did not take it, and schedules work for the account's next block
+	auto submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, next_work next, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>;
+
 private: // Internal implementation methods (accept transactions for batching scenarios)
-	send_result send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id);
+	// Work for the account's next block: the work given, or the work cached for the account when that is zero, which is zero too when none was cached
+	uint64_t work_or_cached (nano::store::transaction const &, nano::account const & account, uint64_t work) const;
+	// Queues run for an account the wallet can sign for, or calls fail with the reason: at once when it cannot, action_cancelled when run never happens
+	void queue_action (nano::account const & account, nano::uint128_t const & priority, std::function<void (wallet &)> run, std::function<void (nano::error_wallet)> fail);
 	// Attempts to unlock with the password and queues a receivable search on success
 	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
-	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, bool generate_work = true);
+	nano::public_key insert_deterministic_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, next_work next = next_work::precache);
 	// Inserts the account at an explicit index unless the wallet can already sign for it, leaving the stored index untouched
-	nano::public_key deterministic_insert_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index, bool generate_work = true);
+	nano::public_key insert_deterministic_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t index, next_work next = next_work::precache);
 	// Adds a newly inserted account to the local representatives and refreshes the key cache when it has voting weight, returns true if it did
 	bool register_representative (nano::account const &);
 	// Schedule work for an inserted account using its current ledger frontier
@@ -394,7 +445,7 @@ private: // Internal implementation methods (accept transactions for batching sc
 	// Scans accounts from index, returns the highest index with ledger activity, if any
 	std::optional<uint32_t> deterministic_check_impl (nano::store::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
 	// Inserts accounts until every index up to and including last exists, returns the last account inserted
-	std::optional<nano::public_key> deterministic_insert_up_to_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t last);
+	std::optional<nano::public_key> insert_deterministic_up_to_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t last);
 	// Replaces the seed and inserts accounts 0..count, or up to the highest account in use when count is 0
 	nano::public_key change_seed_impl (nano::store::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & seed, uint32_t count = 0);
 	// Inserts accounts up to the highest one with ledger activity
@@ -527,8 +578,10 @@ public:
 	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
 
 	// Wallet actions queue
+	// Runs the queued actions on the calling thread until the wallets stop
 	void do_wallet_actions ();
-	void queue_wallet_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const &, std::function<void (wallet &)> action, std::function<void ()> cancel = {});
+	// Queues an action for the wallet, run one at a time and highest priority first, or calls cancel when it will not run because the wallets stop or the wallet is destroyed
+	void queue_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const &, std::function<void (wallet &)> action, std::function<void ()> cancel = {});
 
 	// Representatives
 	void foreach_representative (std::function<void (nano::public_key const &, nano::raw_key const &)> const & action);

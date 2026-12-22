@@ -331,7 +331,7 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				{
 					if (wallet->enter_password (password))
 					{
-						auto pub_result = wallet->deterministic_insert ();
+						auto pub_result = wallet->insert_deterministic ();
 						if (pub_result)
 						{
 							std::cout << boost::str (boost::format ("Account: %1%\n") % pub_result.value ().to_account ());
@@ -1575,13 +1575,26 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 				auto wallet (node->wallets.open (wallet_id));
 				if (wallet != nullptr)
 				{
+					std::string password;
+					if (vm.count ("password") > 0)
+					{
+						password = vm["password"].as<std::string> ();
+					}
 					nano::account account_id;
 					if (!account_id.decode_account (vm["account"].as<std::string> ()))
 					{
-						auto const removed = wallet->remove_account (account_id);
-						if (!removed)
+						if (wallet->enter_password (password))
 						{
-							std::cerr << make_error_code (removed.error ()).message () << "\n";
+							auto const removed = wallet->remove_account (account_id);
+							if (!removed)
+							{
+								std::cerr << make_error_code (removed.error ()).message () << "\n";
+								ec = nano::error_cli::invalid_arguments;
+							}
+						}
+						else
+						{
+							std::cerr << "Invalid password\n";
 							ec = nano::error_cli::invalid_arguments;
 						}
 					}

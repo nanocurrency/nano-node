@@ -223,7 +223,7 @@ nano_qt::accounts::accounts (nano_qt::wallet & wallet_a) :
 		this->wallet.pop_main_stack ();
 	});
 	QObject::connect (create_account, &QPushButton::released, [this] () {
-		auto result = this->wallet.wallet_m->deterministic_insert ();
+		auto result = this->wallet.wallet_m->insert_deterministic ();
 		if (result)
 		{
 			show_button_success (*create_account);
@@ -1446,10 +1446,10 @@ void nano_qt::wallet::start ()
 							this_l->node.workers.post ([this_w, wallet_l = this_l->wallet_m, source = this_l->account, account_l, actual] () {
 								if (auto this_l = this_w.lock ())
 								{
-									wallet_l->send_async (source, account_l, actual, [this_w] (std::shared_ptr<nano::block> const & block_a) {
+									wallet_l->send_async ({ .source = source, .destination = account_l, .amount = actual }, [this_w] (auto const & sent) {
 										if (auto this_l = this_w.lock ())
 										{
-											auto succeeded (block_a != nullptr);
+											auto succeeded = sent.has_value ();
 											this_l->application.postEvent (&this_l->processor, new eventloop_event ([this_w, succeeded] () {
 												if (auto this_l = this_w.lock ())
 												{
@@ -1710,7 +1710,7 @@ nano::wallet::wallet_result<void> nano_qt::wallet::select_wallet (nano::wallet_i
 	else
 	{
 		// Creating an account needs the seed, so this fails on a locked wallet
-		auto inserted = wallet_l->deterministic_insert ();
+		auto inserted = wallet_l->insert_deterministic ();
 		if (!inserted)
 		{
 			return inserted.error ();
@@ -1911,7 +1911,8 @@ nano_qt::settings::settings (nano_qt::wallet & wallet_a) :
 				change_rep->setEnabled (false);
 				// Fails only for a destroyed wallet, which the change below makes no block for either
 				std::ignore = this->wallet.wallet_m->set_representative (representative_l);
-				this->wallet.wallet_m->change_sync (this->wallet.account, representative_l);
+				// An account without blocks has no representative to change, so the outcome is not shown
+				this->wallet.wallet_m->change ({ .account = this->wallet.account, .representative = representative_l });
 				change_rep->setEnabled (true);
 				show_button_success (*change_rep);
 				change_rep->setText ("Representative was changed");

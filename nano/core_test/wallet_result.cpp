@@ -57,13 +57,23 @@ TEST (wallet_result, value)
 TEST (wallet_result, error_message)
 {
 	ASSERT_EQ ("Account not found in wallet", make_error_code (nano::error_wallet::account_not_found).message ());
+	ASSERT_EQ ("Account not found", make_error_code (nano::error_wallet::account_not_opened).message ());
 	ASSERT_EQ ("Account is watch-only", make_error_code (nano::error_wallet::account_watch_only).message ());
+	ASSERT_EQ ("Wallet action was cancelled", make_error_code (nano::error_wallet::action_cancelled).message ());
+	ASSERT_EQ ("Amount is below the receive minimum", make_error_code (nano::error_wallet::amount_below_minimum).message ());
 	ASSERT_EQ ("Bad private key", make_error_code (nano::error_wallet::bad_private_key).message ());
 	ASSERT_EQ ("Bad public key", make_error_code (nano::error_wallet::bad_public_key).message ());
+	ASSERT_EQ ("Block not found", make_error_code (nano::error_wallet::block_not_found).message ());
+	ASSERT_EQ ("Unreceivable", make_error_code (nano::error_wallet::block_not_receivable).message ());
+	ASSERT_EQ ("Node did not report the outcome of the block", make_error_code (nano::error_wallet::block_outcome_unknown).message ());
+	ASSERT_EQ ("Block was rejected by the node", make_error_code (nano::error_wallet::block_rejected).message ());
+	ASSERT_EQ ("Insufficient balance", make_error_code (nano::error_wallet::insufficient_balance).message ());
 	ASSERT_EQ ("Invalid password", make_error_code (nano::error_wallet::invalid_password).message ());
+	ASSERT_EQ ("Send id could not be stored", make_error_code (nano::error_wallet::send_id_rejected).message ());
 	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
 	ASSERT_EQ ("Failed to import wallet", make_error_code (nano::error_wallet::wallet_import_failed).message ());
 	ASSERT_EQ ("Failed to create wallet. Increase lmdb_max_dbs in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
 	ASSERT_EQ ("Wallet is locked", make_error_code (nano::error_wallet::wallet_locked).message ());
 	ASSERT_EQ ("Wallet not found", make_error_code (nano::error_wallet::wallet_not_found).message ());
+	ASSERT_EQ ("Work generation cancellation or failure", make_error_code (nano::error_wallet::work_generation_failed).message ());
 }

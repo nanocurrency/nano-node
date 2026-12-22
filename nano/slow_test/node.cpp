@@ -125,7 +125,7 @@ TEST (system, receive_while_synchronizing)
 		system.nodes.push_back (node1);
 		ASSERT_NE (nullptr, nano::test::establish_tcp (system, *node1, node->network.endpoint ()));
 		node1->workers.post_delayed (std::chrono::milliseconds (200), ([&system, &key] () {
-			auto hash (system.wallet (0)->send_sync (nano::dev::genesis_key.pub, key.pub, system.nodes[0]->config.receive_minimum.number ()));
+			auto hash = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = system.nodes[0]->config.receive_minimum.number () }).value ()->hash ();
 			auto transaction = system.nodes[0]->ledger.tx_begin_read ();
 			auto block = system.nodes[0]->ledger.any.block_get (transaction, hash);
 			std::string block_text;
@@ -225,9 +225,9 @@ TEST (wallet, multithreaded_send_async)
 			threads.push_back (boost::thread ([wallet_l, &key, num_of_threads, num_of_sends] () {
 				for (auto i (0); i < num_of_sends; ++i)
 				{
-					wallet_l->send_async (nano::dev::genesis_key.pub, key.pub, 1000, [] (std::shared_ptr<nano::block> const & block_a) {
-						ASSERT_FALSE (block_a == nullptr);
-						ASSERT_FALSE (block_a->hash ().is_zero ());
+					wallet_l->send_async ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1000 }, [] (auto const & sent) {
+						ASSERT_TRUE (sent);
+						ASSERT_FALSE (sent.value ().hash.is_zero ());
 					});
 				}
 			}));
@@ -610,7 +610,7 @@ TEST (wallets, rep_scan)
 	{
 		for (auto i (0); i < 10000; ++i)
 		{
-			wallet->deterministic_insert ();
+			wallet->insert_deterministic ();
 		}
 	}
 	auto begin (std::chrono::steady_clock::now ());
@@ -1927,7 +1927,7 @@ TEST (node, aggressive_flooding)
 		nano::keypair keypair;
 		ASSERT_TRUE (node_wallet.second->set_representative (keypair.pub));
 		node_wallet.second->insert_adhoc (keypair.prv);
-		auto block (wallet1.send_action (nano::dev::genesis_key.pub, keypair.pub, large_amount));
+		auto block (wallet1.send ({ .source = nano::dev::genesis_key.pub, .destination = keypair.pub, .amount = large_amount }).value ());
 		ASSERT_NE (nullptr, block);
 		genesis_blocks.push_back (block);
 	}
@@ -1989,7 +1989,7 @@ TEST (node, aggressive_flooding)
 	ASSERT_TIMELY (!nano::slow_instrumentation () ? 5s : 25s, all_have_block (block->hash ()));
 
 	// Do the same for a wallet block
-	auto wallet_block = wallet1.send_sync (nano::dev::genesis_key.pub, nano::dev::genesis_key.pub, 10);
+	auto wallet_block = wallet1.send ({ .source = nano::dev::genesis_key.pub, .destination = nano::dev::genesis_key.pub, .amount = 10 }).value ()->hash ();
 	ASSERT_TIMELY (!nano::slow_instrumentation () ? 5s : 25s, all_have_block (wallet_block));
 
 	// All blocks: genesis + (send+open) for each representative + 2 local blocks
@@ -2003,7 +2003,7 @@ TEST (node, send_single_many_peers)
 	nano::keypair key2;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	system.wallet (1)->insert_adhoc (key2.prv);
-	ASSERT_NE (nullptr, system.wallet (0)->send_action (nano::dev::genesis_key.pub, key2.pub, system.nodes[0]->config.receive_minimum.number ()));
+	ASSERT_TRUE (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = system.nodes[0]->config.receive_minimum.number () }));
 	ASSERT_EQ (std::numeric_limits<nano::uint128_t>::max () - system.nodes[0]->config.receive_minimum.number (), system.nodes[0]->balance (nano::dev::genesis_key.pub));
 	ASSERT_TRUE (system.nodes[0]->balance (key2.pub).is_zero ());
 	ASSERT_TIMELY (3.5min, std::all_of (system.nodes.begin (), system.nodes.end (), [&] (std::shared_ptr<nano::node> const & node_a) { return !node_a->balance (key2.pub).is_zero (); }));
@@ -2139,7 +2139,7 @@ TEST (system, block_sequence)
 		{
 			std::cerr << "Block: " << std::to_string (i) << " ms: " << std::to_string (std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::system_clock::now () - start).count ()) << "\n";
 		}
-		auto block = wallet->send_action (nano::dev::genesis_key.pub, key.pub, 1);
+		auto block = wallet->send ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 1 }).value ();
 		debug_assert (block != nullptr);
 		blocks.push_back (block);
 	}

@@ -484,8 +484,8 @@ void nano::test::system::generate_receive (nano::node & node_a)
 	}
 	if (send_block != nullptr)
 	{
-		auto receive_error (wallet (0)->receive_sync (send_block, nano::dev::genesis_key.pub, std::numeric_limits<nano::uint128_t>::max ()));
-		(void)receive_error;
+		// The wallet may receive the send on its own first, so the outcome is not checked
+		wallet (0)->receive ({ .account = send_block->destination (), .send_hash = send_block->hash (), .amount = std::numeric_limits<nano::uint128_t>::max (), .representative = nano::dev::genesis_key.pub });
 	}
 }
 
@@ -561,9 +561,8 @@ void nano::test::system::generate_send_existing (nano::node & node_a, std::vecto
 	}
 	if (!amount.is_zero ())
 	{
-		auto hash (wallet (0)->send_sync (source, destination, amount));
-		(void)hash;
-		debug_assert (!hash.is_zero ());
+		[[maybe_unused]] auto const sent = wallet (0)->send ({ .source = source, .destination = destination, .amount = amount });
+		debug_assert (sent);
 	}
 }
 
@@ -573,9 +572,8 @@ void nano::test::system::generate_change_known (nano::node & node_a, std::vector
 	if (!node_a.latest (source).is_zero ())
 	{
 		nano::account destination (get_random_account (accounts_a));
-		auto change_error (wallet (0)->change_sync (source, destination));
-		(void)change_error;
-		debug_assert (!change_error);
+		[[maybe_unused]] auto const changed = wallet (0)->change ({ .account = source, .representative = destination });
+		debug_assert (changed);
 	}
 }
 
@@ -586,9 +584,8 @@ void nano::test::system::generate_change_unknown (nano::node & node_a, std::vect
 	{
 		nano::keypair key;
 		nano::account destination (key.pub);
-		auto change_error (wallet (0)->change_sync (source, destination));
-		(void)change_error;
-		debug_assert (!change_error);
+		[[maybe_unused]] auto const changed = wallet (0)->change ({ .account = source, .representative = destination });
+		debug_assert (changed);
 	}
 }
 
@@ -604,12 +601,11 @@ void nano::test::system::generate_send_new (nano::node & node_a, std::vector<nan
 	}
 	if (!amount.is_zero ())
 	{
-		auto pub_result = node_a.wallets.all_wallets ().begin ()->second->deterministic_insert ();
+		auto pub_result = node_a.wallets.all_wallets ().begin ()->second->insert_deterministic ();
 		debug_assert (pub_result);
 		accounts_a.push_back (pub_result.value ());
-		auto hash = wallet (0)->send_sync (source, pub_result.value (), amount);
-		(void)hash;
-		debug_assert (!hash.is_zero ());
+		[[maybe_unused]] auto const sent = wallet (0)->send ({ .source = source, .destination = pub_result.value (), .amount = amount });
+		debug_assert (sent);
 	}
 }
 

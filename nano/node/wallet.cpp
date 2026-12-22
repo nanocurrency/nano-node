@@ -672,23 +672,23 @@ void wallet_store::seed_set (nano::store::write_transaction const & transaction,
 	deterministic_clear (transaction);
 }
 
-nano::public_key wallet_store::deterministic_insert (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher)
+nano::public_key wallet_store::insert_deterministic (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher)
 {
 	release_assert (cipher.issuer == this);
 	auto index (deterministic_index_get (transaction));
 	// Accounts at or above the cursor that already sign are skipped, a watch-only or unusable entry gets its seed key instead
-	auto inserted = deterministic_insert (transaction, cipher, index);
+	auto inserted = insert_deterministic (transaction, cipher, index);
 	while (inserted.outcome == put_outcome::kept)
 	{
 		++index;
-		inserted = deterministic_insert (transaction, cipher, index);
+		inserted = insert_deterministic (transaction, cipher, index);
 	}
 	deterministic_index_set (transaction, index + 1);
 	return inserted.account;
 }
 
 // Random access counterpart of the allocating overload above: the cursor stays put, otherwise inserting a high index would strand every account below it
-auto wallet_store::deterministic_insert (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t const index) -> deterministic_insert_result
+auto wallet_store::insert_deterministic (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t const index) -> insert_deterministic_result
 {
 	release_assert (cipher.issuer == this);
 	auto const account = nano::pub_key (deterministic_key (transaction, cipher, index));
@@ -698,7 +698,7 @@ auto wallet_store::deterministic_insert (nano::store::write_transaction const & 
 
 nano::public_key wallet_store::deterministic_restore (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index)
 {
-	auto const inserted = deterministic_insert (transaction, cipher, index);
+	auto const inserted = insert_deterministic (transaction, cipher, index);
 	deterministic_index_set (transaction, index + 1);
 	return inserted.account;
 }
@@ -941,7 +941,7 @@ auto wallet::enter_password_impl (nano::store::transaction const & transaction, 
 		logger.info (nano::log::type::wallet, "Wallet unlocked");
 
 		auto this_l = shared_from_this ();
-		wallets.queue_wallet_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
+		wallets.queue_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
 			// Wallets must survive node lifetime
 			// The search is refused if the wallet is locked again by then
 			std::ignore = this_l->search_receivable ();
@@ -955,13 +955,13 @@ auto wallet::enter_password_impl (nano::store::transaction const & transaction, 
 	return entered;
 }
 
-nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, bool generate_work)
+nano::public_key wallet::insert_deterministic_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, next_work next)
 {
-	auto key = store.deterministic_insert (transaction, cipher);
+	auto key = store.insert_deterministic (transaction, cipher);
 
 	logger.info (nano::log::type::wallet, "Deterministically inserted new account: {}", key.to_account ());
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		work_ensure (key);
 	}
@@ -969,9 +969,9 @@ nano::public_key wallet::deterministic_insert_impl (nano::store::write_transacti
 	return key;
 }
 
-nano::public_key wallet::deterministic_insert_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index, bool generate_work)
+nano::public_key wallet::insert_deterministic_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index, next_work next)
 {
-	auto const inserted = store.deterministic_insert (transaction, cipher, index);
+	auto const inserted = store.insert_deterministic (transaction, cipher, index);
 
 	if (inserted.outcome == wallet_store::put_outcome::written)
 	{
@@ -982,7 +982,7 @@ nano::public_key wallet::deterministic_insert_impl (nano::store::write_transacti
 		logger.info (nano::log::type::wallet, "Account already in wallet: {} with index: {}", inserted.account.to_account (), index);
 	}
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		work_ensure (inserted.account);
 	}
@@ -1008,7 +1008,7 @@ bool wallet::register_representative (nano::account const & account)
 	return false; // Not a representative
 }
 
-auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result<nano::public_key>
+auto wallet::insert_deterministic (uint32_t index, next_work next) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1023,7 +1023,7 @@ auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result
 		return nano::error_wallet::wallet_locked;
 	}
 
-	auto account = deterministic_insert_impl (transaction, cipher.value (), index, generate_work);
+	auto account = insert_deterministic_impl (transaction, cipher.value (), index, next);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
@@ -1034,7 +1034,7 @@ auto wallet::deterministic_insert (uint32_t index, bool generate_work) -> result
 	return account;
 }
 
-auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_key>
+auto wallet::insert_deterministic (next_work next) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1049,7 +1049,7 @@ auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_ke
 		return nano::error_wallet::wallet_locked;
 	}
 
-	auto account = deterministic_insert_impl (transaction, cipher.value (), generate_work);
+	auto account = insert_deterministic_impl (transaction, cipher.value (), next);
 
 	// Makes sure that the representatives container will be in sync with any added keys
 	transaction.commit ();
@@ -1060,7 +1060,7 @@ auto wallet::deterministic_insert (bool generate_work) -> result<nano::public_ke
 	return account;
 }
 
-auto wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work) -> result<nano::public_key>
+auto wallet::insert_adhoc (nano::raw_key const & prv, next_work next) -> result<nano::public_key>
 {
 	auto transaction = wallets.tx_begin_write ();
 
@@ -1079,7 +1079,7 @@ auto wallet::insert_adhoc (nano::raw_key const & prv, bool generate_work) -> res
 
 	logger.info (nano::log::type::wallet, "Ad-hoc inserted new account: {}", key.to_account ());
 
-	if (generate_work)
+	if (next == next_work::precache)
 	{
 		work_ensure (key);
 	}
@@ -1193,90 +1193,80 @@ void wallet::write_backup (std::filesystem::path const & path)
 	}
 }
 
-std::shared_ptr<nano::block> wallet::receive_action (nano::block_hash const & send_hash, nano::account const & representative, nano::uint128_union const & amount, nano::account const & account, uint64_t work, bool generate_work)
+auto wallet::receive_action (receive_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
 	details.is_receive = true;
-	if (wallets.config.receive_minimum.number () <= amount.number ())
 	{
 		nano::lock_guard<nano::mutex> guard{ wallets.mutex };
 
 		if (closed)
 		{
-			return nullptr;
+			return nano::error_wallet::wallet_not_found;
+		}
+
+		if (params.amount < wallets.config.receive_minimum.number ())
+		{
+			// Someone sent us something below the threshold of receiving
+			logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", params.send_hash);
+			return nano::error_wallet::amount_below_minimum;
 		}
 
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
-		auto transaction (wallets.tx_begin_read ());
-		if (wallets.ledger.any.block_exists_or_pruned (ledger_txn, send_hash))
-		{
-			auto pending_info = wallets.ledger.any.pending_get (ledger_txn, nano::pending_key (account, send_hash));
-			if (pending_info)
-			{
-				auto prv_result = store.fetch (transaction, account);
-				if (prv_result)
-				{
-					logger.info (nano::log::type::wallet, "Receiving block: {} from account: {}, amount: {} raw",
-					send_hash,
-					account,
-					nano::log::as_raw_nano (pending_info->amount));
+		auto wallet_txn = wallets.tx_begin_read ();
 
-					if (work == 0)
-					{
-						auto const cached = store.work_get (transaction, account);
-						work = cached ? cached.value () : 0;
-					}
-					auto info = wallets.ledger.any.account_get (ledger_txn, account);
-					if (info)
-					{
-						// The receive goes on the account's frontier and keeps its representative
-						block = std::make_shared<nano::state_block> (account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), send_hash, prv_result.value (), account, work);
-						details.epoch = std::max (info->epoch (), pending_info->epoch);
-					}
-					else
-					{
-						// The receive opens the account, with the representative given for new accounts
-						block = std::make_shared<nano::state_block> (account, 0, representative, pending_info->amount, reinterpret_cast<nano::link const &> (send_hash), prv_result.value (), account, work);
-						details.epoch = pending_info->epoch;
-					}
-				}
-				else
-				{
-					logger.warn (nano::log::type::wallet, "Unable to receive, wallet locked, block: {} to account: {}",
-					send_hash,
-					account);
-				}
-			}
-			else
-			{
-				// Ledger doesn't have this marked as available to receive anymore
-				logger.warn (nano::log::type::wallet, "Not receiving block: {}, block already received", send_hash);
-			}
+		// The key the block is signed with, which a locked wallet does not give out
+		auto prv_result = store.fetch (wallet_txn, params.account);
+		if (!prv_result)
+		{
+			logger.warn (nano::log::type::wallet, "Unable to receive block: {} to account: {} ({})",
+			params.send_hash,
+			params.account,
+			make_error_code (prv_result.error ()).message ());
+			return prv_result.error ();
+		}
+
+		if (!wallets.ledger.any.block_exists_or_pruned (ledger_txn, params.send_hash))
+		{
+			// Ledger doesn't have this block anymore
+			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block no longer exists or pruned", params.send_hash);
+			return nano::error_wallet::block_not_found;
+		}
+
+		auto pending_info = wallets.ledger.any.pending_get (ledger_txn, nano::pending_key (params.account, params.send_hash));
+		if (!pending_info)
+		{
+			// Ledger doesn't have this marked as available to receive anymore
+			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block already received", params.send_hash);
+			return nano::error_wallet::block_not_receivable;
+		}
+
+		logger.info (nano::log::type::wallet, "Receiving block: {} from account: {}, amount: {} raw",
+		params.send_hash,
+		params.account,
+		nano::log::as_raw_nano (pending_info->amount));
+
+		auto const work = work_or_cached (wallet_txn, params.account, params.work);
+		auto info = wallets.ledger.any.account_get (ledger_txn, params.account);
+		if (info)
+		{
+			// The receive goes on the account's frontier and keeps its representative
+			block = std::make_shared<nano::state_block> (params.account, info->head, info->representative, info->balance.number () + pending_info->amount.number (), params.send_hash, prv_result.value (), params.account, work);
+			details.epoch = std::max (info->epoch (), pending_info->epoch);
 		}
 		else
 		{
-			// Ledger doesn't have this block anymore
-			logger.warn (nano::log::type::wallet, "Not receiving block: {}, block no longer exists or pruned", send_hash);
+			// The receive opens the account, with the representative given for new accounts
+			block = std::make_shared<nano::state_block> (params.account, 0, params.representative, pending_info->amount, reinterpret_cast<nano::link const &> (params.send_hash), prv_result.value (), params.account, work);
+			details.epoch = pending_info->epoch;
 		}
 	}
-	else
-	{
-		// Someone sent us something below the threshold of receiving
-		logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", send_hash);
-	}
-	if (block != nullptr)
-	{
-		if (action_complete (block, account, generate_work, details))
-		{
-			// Return null block after work generation or ledger process error
-			block = nullptr;
-		}
-	}
-	return block;
+
+	return submit_block (block, params.account, next, details);
 }
 
-std::shared_ptr<nano::block> wallet::change_action (nano::account const & source, nano::account const & representative, uint64_t work, bool generate_work)
+auto wallet::change_action (change_params params, next_work next) -> result<std::shared_ptr<nano::block>>
 {
 	std::shared_ptr<nano::block> block;
 	nano::block_details details;
@@ -1285,85 +1275,94 @@ std::shared_ptr<nano::block> wallet::change_action (nano::account const & source
 
 		if (closed)
 		{
-			return nullptr;
+			return nano::error_wallet::wallet_not_found;
 		}
 
-		auto transaction (wallets.tx_begin_read ());
+		auto wallet_txn = wallets.tx_begin_read ();
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
-		if (store.valid_password (transaction))
-		{
-			auto info = wallets.ledger.any.account_get (ledger_txn, source);
-			auto prv_result = store.fetch (transaction, source);
-			if (info && prv_result)
-			{
-				logger.info (nano::log::type::wallet, "Changing representative for account: {} to: {}",
-				source,
-				representative);
 
-				if (work == 0)
-				{
-					auto const cached = store.work_get (transaction, source);
-					work = cached ? cached.value () : 0;
-				}
-				// The change keeps the balance and only replaces the representative
-				block = std::make_shared<nano::state_block> (source, info->head, representative, info->balance, 0, prv_result.value (), source, work);
-				details.epoch = info->epoch ();
-			}
-			else
-			{
-				logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, account or signing key unavailable", source);
-			}
-		}
-		else
+		// The key the block is signed with, which a locked wallet does not give out
+		auto prv_result = store.fetch (wallet_txn, params.account);
+		if (!prv_result)
 		{
-			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, wallet locked", source);
+			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed ({})", params.account, make_error_code (prv_result.error ()).message ());
+			return prv_result.error ();
 		}
+
+		// The block goes on the account's frontier, which an account without blocks does not have
+		auto info = wallets.ledger.any.account_get (ledger_txn, params.account);
+		if (!info)
+		{
+			logger.warn (nano::log::type::wallet, "Changing representative for account: {} failed, account has no blocks", params.account);
+			return nano::error_wallet::account_not_opened;
+		}
+
+		logger.info (nano::log::type::wallet, "Changing representative for account: {} to: {}",
+		params.account,
+		params.representative);
+
+		auto const work = work_or_cached (wallet_txn, params.account, params.work);
+		// The change keeps the balance and only replaces the representative
+		block = std::make_shared<nano::state_block> (params.account, info->head, params.representative, info->balance, 0, prv_result.value (), params.account, work);
+		details.epoch = info->epoch ();
 	}
-	if (block != nullptr)
+
+	return submit_block (block, params.account, next, details);
+}
+
+auto wallet::send_action (send_params params, next_work next, std::optional<std::string> const & id) -> result<send_result>
+{
+	// What there is to complete: a new block, or nothing when the send was made earlier under the same id
+	struct prepared_send
 	{
-		if (action_complete (block, source, generate_work, details))
-		{
-			// Return null block after work generation or ledger process error
-			block = nullptr;
-		}
-	}
-	return block;
-}
+		std::shared_ptr<nano::block> block; // The new block, or the earlier one unless it has been pruned
+		nano::block_hash earlier{ 0 }; // Hash of the send made earlier, zero for a new block
+		nano::block_details details;
+	};
 
-std::shared_ptr<nano::block> wallet::send_action (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> id)
-{
-	return send_action_impl (source, destination, amount, work, generate_work, id).block;
-}
-
-wallet::send_result wallet::send_action_impl (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, uint64_t work, bool generate_work, std::optional<std::string> const & id)
-{
-	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &source, &amount, &work, &destination, &id] (auto const & transaction) {
+	auto prepare_send = [this, &wallets = this->wallets, &store = this->store, &params, &id] (auto const & wallet_txn) -> result<prepared_send> {
 		auto ledger_txn = wallets.ledger.tx_begin_read ();
-		std::error_code error;
-		nano::block_hash cached_hash{};
-		std::shared_ptr<nano::block> block;
 		nano::block_details details;
 		details.is_send = true;
+
+		// The key the block is signed with, which a locked wallet does not give out
+		auto prv_result = store.fetch (wallet_txn, params.source);
+		if (!prv_result)
+		{
+			logger.warn (nano::log::type::wallet, "Unable to send from account: {} ({})", params.source, make_error_code (prv_result.error ()).message ());
+			return prv_result.error ();
+		}
+
+		// The block goes on the account's frontier, which an account without blocks does not have
+		auto balance (wallets.ledger.any.account_balance (ledger_txn, params.source));
+		if (!balance)
+		{
+			logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: unknown",
+			params.source,
+			nano::log::as_raw_nano (params.amount));
+			return nano::error_wallet::account_not_opened;
+		}
+
 		// The send already made under the id is returned instead of a new one, unless the ledger has lost its block
 		if (id)
 		{
-			auto existing_value = wallets.backend.send_action_id_get (transaction, *id);
+			auto existing_value = wallets.backend.send_action_id_get (wallet_txn, *id);
 			if (existing_value)
 			{
 				auto existing_hash = static_cast<nano::block_hash> (*existing_value);
-				block = wallets.ledger.any.block_get (ledger_txn, existing_hash);
-				if (block != nullptr)
+				auto existing = wallets.ledger.any.block_get (ledger_txn, existing_hash);
+				if (existing != nullptr)
 				{
 					logger.warn (nano::log::type::wallet, "Block already exists for send action with id: {}, existing hash: {}",
 					id.value (),
 					existing_hash);
 
-					cached_hash = existing_hash;
-					wallets.network.flood_block (block, nano::transport::traffic_type::block_broadcast_initial);
+					wallets.network.flood_block (existing, nano::transport::traffic_type::block_broadcast_initial);
+					return prepared_send{ existing, existing_hash, details };
 				}
 				else if (wallets.ledger.any.block_pruned (ledger_txn, existing_hash))
 				{
-					cached_hash = existing_hash;
+					return prepared_send{ nullptr, existing_hash, details };
 				}
 				else
 				{
@@ -1373,90 +1372,59 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 				}
 			}
 		}
-		if (cached_hash.is_zero ())
-		{
-			if (store.valid_password (transaction))
-			{
-				auto prv_result = store.fetch (transaction, source);
-				if (prv_result)
-				{
-					auto balance (wallets.ledger.any.account_balance (ledger_txn, source));
-					if (balance && balance.value ().number () >= amount)
-					{
-						logger.info (nano::log::type::wallet, "Sending from account: {} to: {}, amount: {} raw",
-						source,
-						destination,
-						nano::log::as_raw_nano (amount));
 
-						auto info = wallets.ledger.any.account_get (ledger_txn, source);
-						release_assert (info, "could not find account info for account in wallet send_action", source.to_account ());
-						if (work == 0)
-						{
-							auto const cached = store.work_get (transaction, source);
-							work = cached ? cached.value () : 0;
-						}
-						block = std::make_shared<nano::state_block> (source, info->head, info->representative, balance.value ().number () - amount, destination, prv_result.value (), source, work);
-						details.epoch = info->epoch ();
-						if (id && block != nullptr)
-						{
-							// `id` being set implies the caller passed a write transaction (see below)
-							// `if constexpr` keeps the put out of the read-txn instantiation of this lambda
-							if constexpr (std::is_same_v<std::decay_t<decltype (transaction)>, nano::store::write_transaction>)
-							{
-								if (!wallets.backend.send_action_id_put (transaction, *id, block->hash ()))
-								{
-									block = nullptr;
-								}
-							}
-							else
-							{
-								release_assert (false, "send_action with id requires a write transaction");
-							}
-						}
-					}
-					else
-					{
-						if (balance)
-						{
-							logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: {} raw",
-							source,
-							nano::log::as_raw_nano (amount),
-							nano::log::as_raw_nano (balance.value ()));
-						}
-						else
-						{
-							logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: unknown",
-							source,
-							nano::log::as_raw_nano (amount));
-						}
-					}
-				}
-				else
+		// Checked after the id, a send made earlier stands whatever the account holds now
+		if (balance.value ().number () < params.amount)
+		{
+			logger.warn (nano::log::type::wallet, "Insufficient balance for send from: {}, required: {} raw, available: {} raw",
+			params.source,
+			nano::log::as_raw_nano (params.amount),
+			nano::log::as_raw_nano (balance.value ()));
+			return nano::error_wallet::insufficient_balance;
+		}
+
+		logger.info (nano::log::type::wallet, "Sending from account: {} to: {}, amount: {} raw",
+		params.source,
+		params.destination,
+		nano::log::as_raw_nano (params.amount));
+
+		auto info = wallets.ledger.any.account_get (ledger_txn, params.source);
+		release_assert (info, "could not find account info for account in wallet send_action", params.source.to_account ());
+		auto const work = work_or_cached (wallet_txn, params.source, params.work);
+		std::shared_ptr<nano::block> block = std::make_shared<nano::state_block> (params.source, info->head, info->representative, balance.value ().number () - params.amount, params.destination, prv_result.value (), params.source, work);
+		details.epoch = info->epoch ();
+		if (id)
+		{
+			// `id` being set implies the caller passed a write transaction (see below)
+			// `if constexpr` keeps the put out of the read-txn instantiation of this lambda
+			if constexpr (std::is_same_v<std::decay_t<decltype (wallet_txn)>, nano::store::write_transaction>)
+			{
+				if (!wallets.backend.send_action_id_put (wallet_txn, *id, block->hash ()))
 				{
-					error = prv_result.error ();
+					return nano::error_wallet::send_id_rejected;
 				}
 			}
 			else
 			{
-				error = nano::error_wallet::wallet_locked;
+				release_assert (false, "send_action with id requires a write transaction");
 			}
 		}
-		return std::make_tuple (block, error, cached_hash, details);
+		return prepared_send{ block, nano::block_hash{ 0 }, details };
 	};
 
-	std::tuple<std::shared_ptr<nano::block>, std::error_code, nano::block_hash, nano::block_details> result;
+	result<prepared_send> prepared;
 	{
 		if (id)
 		{
 			// Recording the id is a write
-			auto transaction = wallets.tx_begin_write ();
+			auto wallet_txn = wallets.tx_begin_write ();
 
 			if (closed)
 			{
-				return { .error = nano::error_wallet::wallet_not_found };
+				return nano::error_wallet::wallet_not_found;
 			}
 
-			result = prepare_send (transaction);
+			prepared = prepare_send (wallet_txn);
 		}
 		else
 		{
@@ -1464,132 +1432,162 @@ wallet::send_result wallet::send_action_impl (nano::account const & source, nano
 
 			if (closed)
 			{
-				return { .error = nano::error_wallet::wallet_not_found };
+				return nano::error_wallet::wallet_not_found;
 			}
 
-			result = prepare_send (wallets.tx_begin_read ());
+			prepared = prepare_send (wallets.tx_begin_read ());
 		}
 	}
-
-	std::shared_ptr<nano::block> block;
-	std::error_code error;
-	nano::block_hash cached_hash;
-	nano::block_details details;
-	std::tie (block, error, cached_hash, details) = result;
-
-	if (!error && block != nullptr && cached_hash.is_zero ())
+	if (!prepared)
 	{
-		if (action_complete (block, source, generate_work, details))
-		{
-			// Return null block after work generation or ledger process error
-			block = nullptr;
-		}
+		return prepared.error ();
 	}
-	return { block ? block->hash () : cached_hash, std::move (block), error };
+	auto const & [block, earlier, details] = prepared.value ();
+
+	// The send made earlier under the id needs nothing more
+	if (!earlier.is_zero ())
+	{
+		return send_result{ earlier, block };
+	}
+
+	auto const submitted = submit_block (block, params.source, next, details);
+	if (!submitted)
+	{
+		return submitted.error ();
+	}
+	return send_result{ block->hash (), block };
 }
 
-bool wallet::action_complete (std::shared_ptr<nano::block> const & block, nano::account const & account, bool const generate_work, nano::block_details const & details)
+auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, next_work next, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>
 {
-	bool error{ false };
+	debug_assert (block != nullptr);
+
 	// Unschedule any work caching for this account
 	wallets.delayed_work->erase (account);
-	if (block != nullptr)
-	{
-		auto required_difficulty{ wallets.network_params.work.threshold (block->work_version (), details) };
-		if (wallets.network_params.work.difficulty (*block) < required_difficulty)
-		{
-			logger.info (nano::log::type::wallet, "Cached or provided work for block: {}, account {}: is invalid, regenerating...",
-			block->hash (),
-			account);
 
-			debug_assert (required_difficulty <= wallets.node.max_work_generate_difficulty (block->work_version ()));
-			error = !wallets.node.work_generate_blocking (*block, required_difficulty).has_value ();
-		}
-		if (!error)
+	auto required_difficulty{ wallets.network_params.work.threshold (block->work_version (), details) };
+	if (wallets.network_params.work.difficulty (*block) < required_difficulty)
+	{
+		logger.info (nano::log::type::wallet, "Cached or provided work for block: {}, account {}: is invalid, regenerating...",
+		block->hash (),
+		account);
+
+		debug_assert (required_difficulty <= wallets.node.max_work_generate_difficulty (block->work_version ()));
+		if (!wallets.node.work_generate_blocking (*block, required_difficulty).has_value ())
 		{
-			auto result = wallets.node.process_local (block);
-			error = !result || result.value () != nano::block_status::progress;
-			debug_assert (error || block->sideband ().details == details);
-		}
-		if (!error && generate_work)
-		{
-			// Pregenerate work for next block based on the block just created
-			work_ensure (account, block->hash ());
+			return nano::error_wallet::work_generation_failed;
 		}
 	}
-	return error;
+
+	auto const processed = wallets.node.process_local (block);
+	if (!processed)
+	{
+		// A stopping or busy node drops the block, or only its result once the block is committed
+		return nano::error_wallet::block_outcome_unknown;
+	}
+	if (processed.value () != nano::block_status::progress)
+	{
+		return nano::error_wallet::block_rejected;
+	}
+	debug_assert (block->sideband ().details == details);
+
+	if (next == next_work::precache)
+	{
+		// Pregenerate work for next block based on the block just created
+		work_ensure (account, block->hash ());
+	}
+	return block;
 }
 
-bool wallet::change_sync (nano::account const & source, nano::account const & representative)
+uint64_t wallet::work_or_cached (nano::store::transaction const & wallet_txn, nano::account const & account, uint64_t work) const
 {
-	std::promise<bool> result;
-	std::future<bool> future = result.get_future ();
+	if (work != 0)
+	{
+		return work;
+	}
+	auto const cached = store.work_get (wallet_txn, account);
+	return cached ? cached.value () : 0;
+}
+
+auto wallet::change (change_params params, next_work next) -> result<std::shared_ptr<nano::block>>
+{
+	std::promise<result<std::shared_ptr<nano::block>>> promise;
+	auto future = promise.get_future ();
 	change_async (
-	source, representative, [&result] (std::shared_ptr<nano::block> const & block) {
-		result.set_value (block == nullptr);
-	});
-	return future.get ();
-}
-
-void wallet::change_async (nano::account const & source, nano::account const & representative, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work, bool generate_work)
-{
-	auto run = [source, representative, action, work, generate_work] (wallet & wallet) {
-		auto block = wallet.change_action (source, representative, work, generate_work);
-		action (block);
-	};
-	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [action] {
-		action (nullptr);
-	});
-}
-
-bool wallet::receive_sync (std::shared_ptr<nano::block> const & block, nano::account const & representative, nano::uint128_t const & amount)
-{
-	std::promise<bool> result;
-	std::future<bool> future = result.get_future ();
-	receive_async (
-	block->hash (), representative, amount, block->destination (), [&result] (std::shared_ptr<nano::block> const & block) {
-		result.set_value (block == nullptr);
-	});
-	return future.get ();
-}
-
-void wallet::receive_async (nano::block_hash const & hash, nano::account const & representative, nano::uint128_t const & amount, nano::account const & account, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work, bool generate_work)
-{
-	auto run = [hash, representative, amount, account, action, work, generate_work] (wallet & wallet) {
-		auto block = wallet.receive_action (hash, representative, amount, account, work, generate_work);
-		action (block);
-	};
-	wallets.queue_wallet_action (amount, shared_from_this (), std::move (run), [action] {
-		action (nullptr);
-	});
-}
-
-nano::block_hash wallet::send_sync (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount)
-{
-	std::promise<nano::block_hash> result;
-	std::future<nano::block_hash> future = result.get_future ();
-	send_async_with_result (source, destination, amount, [&result] (send_result const & sent) {
-		result.set_value (sent.hash);
-	});
-	return future.get ();
-}
-
-void wallet::send_async (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (std::shared_ptr<nano::block> const &)> const & action, uint64_t work, bool generate_work, std::optional<std::string> id)
-{
-	send_async_with_result (
-	source, destination, amount, [action] (send_result const & result) {
-		action (result.block);
+	params, [&promise] (auto const & changed) {
+		promise.set_value (changed);
 	},
-	work, generate_work, std::move (id));
+	next);
+	return future.get ();
 }
 
-void wallet::send_async_with_result (nano::account const & source, nano::account const & destination, nano::uint128_t const & amount, std::function<void (send_result const &)> const & action, uint64_t work, bool generate_work, std::optional<std::string> id)
+void wallet::change_async (change_params params, block_callback callback, next_work next)
 {
-	auto run = [source, destination, amount, action, work, generate_work, id] (wallet & wallet) {
-		action (wallet.send_action_impl (source, destination, amount, work, generate_work, id));
+	auto run = [params, callback, next] (wallet & wallet) {
+		callback (wallet.change_action (params, next));
 	};
-	wallets.queue_wallet_action (wallets::high_priority, shared_from_this (), std::move (run), [action] {
-		action ({ .error = std::make_error_code (std::errc::operation_canceled) });
+	queue_action (params.account, wallets::high_priority, std::move (run), std::move (callback));
+}
+
+auto wallet::receive (receive_params params, next_work next) -> result<std::shared_ptr<nano::block>>
+{
+	std::promise<result<std::shared_ptr<nano::block>>> promise;
+	auto future = promise.get_future ();
+	receive_async (
+	params, [&promise] (auto const & received) {
+		promise.set_value (received);
+	},
+	next);
+	return future.get ();
+}
+
+void wallet::receive_async (receive_params params, block_callback callback, next_work next)
+{
+	auto run = [params, callback, next] (wallet & wallet) {
+		callback (wallet.receive_action (params, next));
+	};
+	queue_action (params.account, params.amount, std::move (run), std::move (callback));
+}
+
+auto wallet::send (send_params params, next_work next) -> result<std::shared_ptr<nano::block>>
+{
+	std::promise<result<std::shared_ptr<nano::block>>> promise;
+	auto future = promise.get_future ();
+	send_async (
+	params, [&promise] (auto const & sent) {
+		// A send without an id always comes with its block
+		if (sent)
+		{
+			promise.set_value (sent.value ().block);
+		}
+		else
+		{
+			promise.set_value (sent.error ());
+		}
+	},
+	next);
+	return future.get ();
+}
+
+void wallet::send_async (send_params params, send_callback callback, next_work next, std::optional<std::string> id)
+{
+	auto run = [params, callback, next, id = std::move (id)] (wallet & wallet) {
+		callback (wallet.send_action (params, next, id));
+	};
+	queue_action (params.source, wallets::high_priority, std::move (run), std::move (callback));
+}
+
+void wallet::queue_action (nano::account const & account, nano::uint128_t const & priority, std::function<void (wallet &)> run, std::function<void (nano::error_wallet)> fail)
+{
+	// Checked here as well as when the action runs, so that a request made while the wallet is locked does not run once it is unlocked
+	auto const key = fetch_prv (account);
+	if (!key)
+	{
+		fail (key.error ());
+		return;
+	}
+	wallets.queue_action (priority, shared_from_this (), std::move (run), [fail = std::move (fail)] {
+		fail (nano::error_wallet::action_cancelled);
 	});
 }
 
@@ -1639,7 +1637,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 		if (existing != delayed_work->end () && existing->second == root)
 		{
 			delayed_work->erase (existing);
-			this_l->wallets.queue_wallet_action (wallets::generate_priority, this_l, [account, root] (wallet & wallet) {
+			this_l->wallets.queue_action (wallets::generate_priority, this_l, [account, root] (wallet & wallet) {
 				wallet.work_cache_blocking (account, root);
 			});
 		}
@@ -1705,7 +1703,7 @@ auto wallet::search_receivable () -> result<void>
 				if (confirmed)
 				{
 					// Receive confirmed block
-					receive_async (hash, representative, amount, account, [] (std::shared_ptr<nano::block> const &) {});
+					receive_async ({ .account = account, .send_hash = hash, .amount = amount, .representative = representative }, [] (auto const &) {});
 				}
 				else if (!wallets.node.cementing_set.contains (hash))
 				{
@@ -1800,7 +1798,7 @@ auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> result<
 	return restored;
 }
 
-std::optional<nano::public_key> wallet::deterministic_insert_up_to_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t last)
+std::optional<nano::public_key> wallet::insert_deterministic_up_to_impl (nano::store::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t last)
 {
 	std::optional<nano::public_key> account;
 	for (uint64_t index = store.deterministic_index_get (transaction); index <= last; ++index)
@@ -1834,7 +1832,7 @@ nano::public_key wallet::change_seed_impl (nano::store::write_transaction const 
 	}
 	if (last)
 	{
-		if (auto inserted = deterministic_insert_up_to_impl (transaction, cipher, *last))
+		if (auto inserted = insert_deterministic_up_to_impl (transaction, cipher, *last))
 		{
 			account = *inserted;
 		}
@@ -1872,7 +1870,7 @@ void wallet::deterministic_restore_impl (nano::store::write_transaction const & 
 	// Scan the ledger for used accounts beyond those already inserted
 	if (auto last = deterministic_check_impl (transaction, cipher, store.deterministic_index_get (transaction)))
 	{
-		deterministic_insert_up_to_impl (transaction, cipher, *last);
+		insert_deterministic_up_to_impl (transaction, cipher, *last);
 	}
 }
 
@@ -1951,6 +1949,10 @@ auto wallet::remove_account (nano::account const & account) -> result<void>
 		if (closed)
 		{
 			return nano::error_wallet::wallet_not_found;
+		}
+		if (!store.valid_password (transaction))
+		{
+			return nano::error_wallet::wallet_locked;
 		}
 		erased = store.erase (transaction, account);
 	}
@@ -2473,7 +2475,7 @@ void wallets::reload ()
 	transaction.commit ();
 }
 
-void wallets::queue_wallet_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const & target, std::function<void (wallet &)> action, std::function<void ()> cancel)
+void wallets::queue_action (nano::uint128_t const & priority, std::shared_ptr<wallet> const & target, std::function<void (wallet &)> action, std::function<void ()> cancel)
 {
 	{
 		nano::lock_guard<nano::mutex> action_lock{ action_mutex };
@@ -2793,8 +2795,12 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 		auto pending = ledger.any.pending_get (ledger.tx_begin_read (), nano::pending_key (destination, send_hash));
 		if (pending)
 		{
-			auto amount (pending->amount.number ());
-			wallet->receive_async (send_hash, representative, amount, destination, [] (std::shared_ptr<nano::block> const &) {});
+			// A send below the receive minimum is left alone, as the receivable search leaves it
+			auto const amount = pending->amount.number ();
+			if (config.receive_minimum.number () <= amount)
+			{
+				wallet->receive_async ({ .account = destination, .send_hash = send_hash, .amount = amount, .representative = representative }, [] (auto const &) {});
+			}
 		}
 		else
 		{
@@ -2942,7 +2948,7 @@ wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets
 		else
 		{
 			// Creating an account needs the seed, so this fails on a locked wallet
-			auto inserted = wallet->deterministic_insert ();
+			auto inserted = wallet->insert_deterministic ();
 			if (!inserted)
 			{
 				return inserted.error ();

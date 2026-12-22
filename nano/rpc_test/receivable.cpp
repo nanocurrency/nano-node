@@ -207,9 +207,9 @@ TEST (rpc, receivable_exists_include_active)
 
 /*TEST (rpc, amounts)
 {
-	auto block2 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 200));
-	auto block3 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 300));
-	auto block4 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 400));
+	auto block2 (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 200 }).value ());
+	auto block3 (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 300 }).value ());
+	auto block4 (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 400 }).value ());
 	rpc_ctx.io_scope->renew ();
 
 	ASSERT_TIMELY_EQ (10s, node->ledger.account_receivable (node->store.tx_begin_read (), key1.pub), 1000);
@@ -238,12 +238,12 @@ TEST (rpc, receivable_offset_and_sorting)
 	nano::keypair key1;
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 
-	auto block1 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 200);
-	auto block2 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 100);
-	auto block3 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 400);
-	auto block4 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 300);
-	auto block5 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 300);
-	auto block6 = system.wallet (0)->send_action (nano::dev::genesis_key.pub, key1.pub, 300);
+	auto block1 = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 200 }).value ();
+	auto block2 = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 100 }).value ();
+	auto block3 = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 400 }).value ();
+	auto block4 = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 300 }).value ();
+	auto block5 = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 300 }).value ();
+	auto block6 = system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key1.pub, .amount = 300 }).value ();
 
 	// check that all blocks got confirmed
 	ASSERT_TIMELY_EQ (5s, node->ledger.account_receivable (node->ledger.tx_begin_read (), key1.pub, true), 1600);
@@ -390,7 +390,7 @@ TEST (rpc, receivable_burn)
 	nano::test::system system;
 	auto node = add_ipc_enabled_node (system);
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
-	auto block1 (system.wallet (0)->send_action (nano::dev::genesis_key.pub, nano::dev::constants.burn_account, 100));
+	auto block1 (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = nano::dev::constants.burn_account, .amount = 100 }).value ());
 	auto const rpc_ctx = add_rpc (system, node);
 	ASSERT_TIMELY (5s, node->block_confirmed (block1->hash ()));
 	boost::property_tree::ptree request;

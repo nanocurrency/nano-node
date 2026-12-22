@@ -217,37 +217,6 @@ std::shared_ptr<nano::wallet::wallet> nano::json_handler::wallet_impl ()
 	return nullptr;
 }
 
-bool nano::json_handler::wallet_locked_impl (std::shared_ptr<nano::wallet::wallet> const & wallet)
-{
-	bool result (false);
-	if (!ec)
-	{
-		if (wallet->is_locked ())
-		{
-			ec = nano::error_wallet::wallet_locked;
-			result = true;
-		}
-	}
-	return result;
-}
-
-bool nano::json_handler::wallet_account_impl (std::shared_ptr<nano::wallet::wallet> const & wallet, nano::account const & account)
-{
-	bool result (false);
-	if (!ec)
-	{
-		if (wallet->exists (account))
-		{
-			result = true;
-		}
-		else
-		{
-			ec = nano::error_wallet::account_not_found;
-		}
-	}
-	return result;
-}
-
 nano::account nano::json_handler::account_impl (std::string account_text, std::error_code ec_a)
 {
 	nano::account result{};
@@ -583,7 +552,7 @@ void nano::json_handler::account_create ()
 		auto wallet = rpc_l->wallet_impl ();
 		if (!rpc_l->ec)
 		{
-			bool const generate_work = rpc_l->request.get<bool> ("work", true);
+			auto const next = rpc_l->request.get<bool> ("work", true) ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand;
 			auto index_text = rpc_l->request.get_optional<std::string> ("index");
 			if (index_text.has_value ())
 			{
@@ -594,7 +563,7 @@ void nano::json_handler::account_create ()
 				}
 				else
 				{
-					auto key_result = wallet->deterministic_insert (index.value (), generate_work);
+					auto key_result = wallet->insert_deterministic (index.value (), next);
 					if (key_result)
 					{
 						rpc_l->response_l.put ("account", key_result.value ().to_account ());
@@ -607,7 +576,7 @@ void nano::json_handler::account_create ()
 			}
 			else
 			{
-				auto key_result = wallet->deterministic_insert (generate_work);
+				auto key_result = wallet->insert_deterministic (next);
 				if (key_result)
 				{
 					rpc_l->response_l.put ("account", key_result.value ().to_account ());
@@ -820,18 +789,14 @@ void nano::json_handler::account_remove ()
 		auto account (rpc_l->account_impl ());
 		if (!rpc_l->ec)
 		{
-			rpc_l->wallet_locked_impl (wallet);
-			if (!rpc_l->ec)
+			auto const removed = wallet->remove_account (account);
+			if (removed)
 			{
-				auto const removed = wallet->remove_account (account);
-				if (removed)
-				{
-					rpc_l->response_l.put ("removed", "1");
-				}
-				else
-				{
-					rpc_l->ec = removed.error ();
-				}
+				rpc_l->response_l.put ("removed", "1");
+			}
+			else
+			{
+				rpc_l->ec = removed.error ();
 			}
 		}
 		rpc_l->response_errors ();
@@ -865,19 +830,15 @@ void nano::json_handler::account_representative_set ()
 			auto work (rpc_l->work_optional_impl ());
 			if (!rpc_l->ec && work)
 			{
-				rpc_l->wallet_locked_impl (wallet);
-				rpc_l->wallet_account_impl (wallet, account);
+				// Work given with the request has to be valid for the block the wallet is going to make
+				auto block_transaction = rpc_l->node.ledger.tx_begin_read ();
+				auto info (rpc_l->account_info_impl (block_transaction, account));
 				if (!rpc_l->ec)
 				{
-					auto block_transaction = rpc_l->node.ledger.tx_begin_read ();
-					auto info (rpc_l->account_info_impl (block_transaction, account));
-					if (!rpc_l->ec)
+					nano::block_details details (info.epoch (), false, false, false);
+					if (rpc_l->node.network_params.work.difficulty (nano::work_version::work_1, info.head, work) < rpc_l->node.network_params.work.threshold (nano::work_version::work_1, details))
 					{
-						nano::block_details details (info.epoch (), false, false, false);
-						if (rpc_l->node.network_params.work.difficulty (nano::work_version::work_1, info.head, work) < rpc_l->node.network_params.work.threshold (nano::work_version::work_1, details))
-						{
-							rpc_l->ec = nano::error_common::invalid_work;
-						}
+						rpc_l->ec = nano::error_common::invalid_work;
 					}
 				}
 			}
@@ -890,24 +851,24 @@ void nano::json_handler::account_representative_set ()
 			}
 			if (!rpc_l->ec)
 			{
-				bool generate_work (work == 0); // Disable work generation if "work" option is provided
+				auto const next = work == 0 ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand; // No work is generated ahead for a client that brings its own
 				auto response_a (rpc_l->response);
 				auto response_data (std::make_shared<boost::property_tree::ptree> (rpc_l->response_l));
 				wallet->change_async (
-				account, representative, [response_a, response_data] (std::shared_ptr<nano::block> const & block) {
-					if (block != nullptr)
+				{ .account = account, .representative = representative, .work = work }, [response_a, response_data] (auto const & changed) {
+					if (changed)
 					{
-						response_data->put ("block", block->hash ().to_string ());
+						response_data->put ("block", changed.value ()->hash ().to_string ());
 						std::stringstream ostream;
 						boost::property_tree::write_json (ostream, *response_data);
 						response_a (ostream.str ());
 					}
 					else
 					{
-						json_error_response (response_a, "Error generating block");
+						json_error_response (response_a, make_error_code (changed.error ()).message ());
 					}
 				},
-				work, generate_work);
+				next);
 			}
 		}
 		// Because of change_async
@@ -1002,12 +963,12 @@ void nano::json_handler::accounts_create ()
 		auto count = rpc_l->count_impl ();
 		if (!rpc_l->ec)
 		{
-			bool const generate_work = rpc_l->request.get<bool> ("work", false);
+			auto const next = rpc_l->request.get<bool> ("work", false) ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand;
 			boost::property_tree::ptree accounts;
 			// TODO: this should be atomic, either all accounts are created or none
 			for (decltype (count) i = 0; i < count; ++i)
 			{
-				auto key_result = wallet->deterministic_insert (generate_work);
+				auto key_result = wallet->insert_deterministic (next);
 				if (!key_result)
 				{
 					rpc_l->ec = key_result.error ();
@@ -3688,79 +3649,75 @@ void nano::json_handler::receive ()
 	auto hash (hash_impl ("block"));
 	if (!ec)
 	{
-		wallet_locked_impl (wallet);
-		wallet_account_impl (wallet, account);
-		if (!ec)
+		// Checked when the request is made: left to the queued action alone, the request would run once the block arrives
+		auto block_transaction = node.ledger.tx_begin_read ();
+		if (node.ledger.any.block_exists_or_pruned (block_transaction, hash))
 		{
-			auto block_transaction = node.ledger.tx_begin_read ();
-			if (node.ledger.any.block_exists_or_pruned (block_transaction, hash))
+			auto pending_info = node.ledger.any.pending_get (block_transaction, nano::pending_key (account, hash));
+			if (pending_info)
 			{
-				auto pending_info = node.ledger.any.pending_get (block_transaction, nano::pending_key (account, hash));
-				if (pending_info)
+				auto work (work_optional_impl ());
+				if (!ec && work)
 				{
-					auto work (work_optional_impl ());
-					if (!ec && work)
+					nano::root head;
+					nano::epoch epoch = pending_info->epoch;
+					auto info = node.ledger.any.account_get (block_transaction, account);
+					if (info)
 					{
-						nano::root head;
-						nano::epoch epoch = pending_info->epoch;
-						auto info = node.ledger.any.account_get (block_transaction, account);
-						if (info)
+						head = info->head;
+						// When receiving, epoch version is the higher between the previous and the source blocks
+						epoch = std::max (info->epoch (), epoch);
+					}
+					else
+					{
+						head = account;
+					}
+					nano::block_details details (epoch, false, true, false);
+					if (node.network_params.work.difficulty (nano::work_version::work_1, head, work) < node.network_params.work.threshold (nano::work_version::work_1, details))
+					{
+						ec = nano::error_common::invalid_work;
+					}
+				}
+				else if (!ec) // && work == 0
+				{
+					if (!node.work_generation_enabled ())
+					{
+						ec = nano::error_common::disabled_work_generation;
+					}
+				}
+				if (!ec)
+				{
+					// Representative is only used by receive_action when opening accounts
+					// Set a wallet default representative for new accounts
+					nano::account representative (wallet->get_representative ());
+					auto const next = work == 0 ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand; // No work is generated ahead for a client that brings its own
+					auto response_a (response);
+					wallet->receive_async (
+					{ .account = account, .send_hash = hash, .amount = nano::dev::constants.genesis_amount, .representative = representative, .work = work }, [response_a] (auto const & received) {
+						if (received)
 						{
-							head = info->head;
-							// When receiving, epoch version is the higher between the previous and the source blocks
-							epoch = std::max (info->epoch (), epoch);
+							boost::property_tree::ptree response_l;
+							response_l.put ("block", received.value ()->hash ().to_string ());
+							std::stringstream ostream;
+							boost::property_tree::write_json (ostream, response_l);
+							response_a (ostream.str ());
 						}
 						else
 						{
-							head = account;
+							json_error_response (response_a, make_error_code (received.error ()).message ());
 						}
-						nano::block_details details (epoch, false, true, false);
-						if (node.network_params.work.difficulty (nano::work_version::work_1, head, work) < node.network_params.work.threshold (nano::work_version::work_1, details))
-						{
-							ec = nano::error_common::invalid_work;
-						}
-					}
-					else if (!ec) // && work == 0
-					{
-						if (!node.work_generation_enabled ())
-						{
-							ec = nano::error_common::disabled_work_generation;
-						}
-					}
-					if (!ec)
-					{
-						// Representative is only used by receive_action when opening accounts
-						// Set a wallet default representative for new accounts
-						nano::account representative (wallet->get_representative ());
-						bool generate_work (work == 0); // Disable work generation if "work" option is provided
-						auto response_a (response);
-						wallet->receive_async (
-						hash, representative, nano::dev::constants.genesis_amount, account, [response_a] (std::shared_ptr<nano::block> const & block_a) {
-							if (block_a != nullptr)
-							{
-								boost::property_tree::ptree response_l;
-								response_l.put ("block", block_a->hash ().to_string ());
-								std::stringstream ostream;
-								boost::property_tree::write_json (ostream, response_l);
-								response_a (ostream.str ());
-							}
-							else
-							{
-								json_error_response (response_a, "Error generating block");
-							}
-						},
-						work, generate_work);
-					}
-				}
-				else
-				{
-					ec = nano::error_process::unreceivable;
+					},
+					next);
 				}
 			}
 			else
 			{
-				ec = nano::error_blocks::not_found;
+				ec = nano::error_process::unreceivable;
 			}
+		}
+		else
+		{
+			ec = nano::error_blocks::not_found;
 		}
 	}
 	// Because of receive_async
@@ -4085,21 +4042,15 @@ void nano::json_handler::send ()
 	if (!ec)
 	{
 		auto work (work_optional_impl ());
-		nano::uint128_t balance (0);
 		if (!ec && work == 0 && !node.work_generation_enabled ())
 		{
 			ec = nano::error_common::disabled_work_generation;
 		}
 		if (!ec)
 		{
-			wallet_locked_impl (wallet);
-			wallet_account_impl (wallet, source);
+			// Checked when the request is made: left to the queued action alone, the request would run once the account is opened
 			auto block_transaction = node.ledger.tx_begin_read ();
 			auto info (account_info_impl (block_transaction, source));
-			if (!ec)
-			{
-				balance = (info.balance).number ();
-			}
 			if (!ec && work)
 			{
 				nano::block_details details (info.epoch (), true, false, false);
@@ -4111,38 +4062,26 @@ void nano::json_handler::send ()
 		}
 		if (!ec)
 		{
-			bool generate_work (work == 0); // Disable work generation if "work" option is provided
+			auto const next = work == 0 ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand; // No work is generated ahead for a client that brings its own
 			auto send_id_boost (request.get_optional<std::string> ("id"));
 			std::optional<std::string> send_id = send_id_boost ? std::make_optional (*send_id_boost) : std::nullopt;
 			auto response_a (response);
 			auto response_data (std::make_shared<boost::property_tree::ptree> (response_l));
-			wallet->send_async_with_result (
-			source, destination, amount.number (), [balance, amount, response_a, response_data] (nano::wallet::wallet::send_result const & result) {
-				if (!result.hash.is_zero ())
+			wallet->send_async (
+			{ .source = source, .destination = destination, .amount = amount.number (), .work = work }, [response_a, response_data] (auto const & sent) {
+				if (sent)
 				{
-					response_data->put ("block", result.hash.to_string ());
+					response_data->put ("block", sent.value ().hash.to_string ());
 					std::stringstream ostream;
 					boost::property_tree::write_json (ostream, *response_data);
 					response_a (ostream.str ());
 				}
-				else if (result.error)
-				{
-					json_error_response (response_a, result.error.message ());
-				}
 				else
 				{
-					if (balance >= amount.number ())
-					{
-						json_error_response (response_a, "Error generating block");
-					}
-					else
-					{
-						std::error_code ec (nano::error_common::insufficient_balance);
-						json_error_response (response_a, ec.message ());
-					}
+					json_error_response (response_a, make_error_code (sent.error ()).message ());
 				}
 			},
-			work, generate_work, send_id);
+			next, send_id);
 		}
 	}
 	// Because of send_async
@@ -4665,8 +4604,8 @@ void nano::json_handler::wallet_add ()
 			std::string key_text = rpc_l->request.get<std::string> ("key");
 			if (auto key = nano::try_parse_raw_key (key_text))
 			{
-				bool const generate_work = rpc_l->request.get<bool> ("work", true);
-				auto pub_result = wallet->insert_adhoc (*key, generate_work);
+				auto const next = rpc_l->request.get<bool> ("work", true) ? nano::wallet::next_work::precache : nano::wallet::next_work::on_demand;
+				auto pub_result = wallet->insert_adhoc (*key, next);
 				if (pub_result)
 				{
 					rpc_l->response_l.put ("account", pub_result.value ().to_account ());
@@ -5182,7 +5121,7 @@ void nano::json_handler::wallet_representative_set ()
 				for (auto & account : accounts)
 				{
 					wallet->change_async (
-					account, representative, [] (std::shared_ptr<nano::block> const &) {}, 0, false);
+					{ .account = account, .representative = representative }, [] (auto const &) {}, nano::wallet::next_work::on_demand);
 				}
 			}
 		}

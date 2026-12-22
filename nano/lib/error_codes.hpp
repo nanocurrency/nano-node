@@ -202,15 +202,25 @@ enum class error_wallet
 {
 	generic = 1, // A wallet failure without a code of its own
 	account_not_found, // The wallet holds no entry for the account
+	account_not_opened, // The account has no block in the ledger yet
 	account_watch_only, // The wallet holds the account without a key
+	action_cancelled, // The action was dropped before it ran, because the wallets are stopping or the wallet was destroyed
+	amount_below_minimum, // The amount to receive is below the wallet's receive minimum
 	bad_private_key, // The key data stored for the account does not yield its key
 	bad_public_key, // The key is one of the wallet's own entries, not an account
+	block_not_found, // The block to receive is not in the ledger
+	block_not_receivable, // The block has nothing for the account to receive, or it was received already
+	block_outcome_unknown, // The node gave no outcome for the block, which may have reached the ledger all the same
+	block_rejected, // The node did not accept the block the wallet made
+	insufficient_balance, // The account holds less than the amount to send
 	invalid_password, // The password does not unlock the wallet
+	send_id_rejected, // The id the send was to be recorded under could not be stored
 	wallet_create_failed, // The wallet could not be created
 	wallet_import_failed, // The export could not be read as a wallet
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet
 	wallet_locked, // The wallet has to be unlocked first
-	wallet_not_found // No wallet has the id, or the wallet was destroyed while it was still held
+	wallet_not_found, // No wallet has the id, or the wallet was destroyed while it was still held
+	work_generation_failed // No work was generated for the block the wallet made
 };
 } // nano errors
 

@@ -542,9 +542,9 @@ TEST (vote_replier, multiple_representatives)
 	wallet.insert_adhoc (rep2.prv);
 
 	auto const amount = 100 * nano::Knano_ratio;
-	wallet.send_sync (nano::dev::genesis_key.pub, rep2.pub, amount);
+	wallet.send ({ .source = nano::dev::genesis_key.pub, .destination = rep2.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (rep2.pub) == amount);
-	wallet.change_sync (rep2.pub, rep2.pub);
+	wallet.change ({ .account = rep2.pub, .representative = rep2.pub });
 	ASSERT_EQ (node.weight (rep2.pub), amount);
 	node.wallets.refresh_reps ();
 	ASSERT_EQ (2, node.wallets.reps ().voting);

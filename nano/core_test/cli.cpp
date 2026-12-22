@@ -183,7 +183,7 @@ TEST (cli, wallet_malformed_seed_or_key)
 		nano::inactive_node node (path, flags);
 		auto wallet = node.node->wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		account = wallet->deterministic_insert ().value ();
+		account = wallet->insert_deterministic ().value ();
 		seed = wallet->get_seed ().value ();
 	}
 
@@ -488,7 +488,7 @@ TEST (cli, wallet_decrypt_unsafe_keyless_accounts)
 		nano::inactive_node node (path, flags);
 		auto wallet = node.node->wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, /* generate work */ false));
+		ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, nano::wallet::next_work::on_demand));
 		ASSERT_TRUE (wallet->insert_watch (watched.pub));
 	}
 

@@ -119,7 +119,7 @@ TEST (wallets, create_from_json)
 		auto wallets = make_wallets (node);
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		auto account_result = wallet->deterministic_insert ();
+		auto account_result = wallet->insert_deterministic ();
 		ASSERT_TRUE (account_result);
 		account = account_result.value ();
 		wallet->serialize_json (json);
@@ -445,9 +445,9 @@ TEST (wallets, signer_multiple)
 	system.wallet (0)->insert_adhoc (rep2.prv);
 
 	auto const amount = 100 * nano::Knano_ratio;
-	system.wallet (0)->send_sync (nano::dev::genesis_key.pub, rep2.pub, amount);
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = rep2.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (rep2.pub) == amount);
-	system.wallet (0)->change_sync (rep2.pub, rep2.pub);
+	system.wallet (0)->change ({ .account = rep2.pub, .representative = rep2.pub });
 	node.wallets.refresh_reps ();
 	ASSERT_EQ (2, node.wallets.reps ().voting);
 
@@ -481,9 +481,9 @@ TEST (wallets, signer_below_weight)
 
 	// Give below_minimum account less than vote_minimum
 	auto const amount = nano::Knano_ratio - 1;
-	system.wallet (0)->send_sync (nano::dev::genesis_key.pub, below_minimum.pub, amount);
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = below_minimum.pub, .amount = amount });
 	ASSERT_TIMELY (5s, node.balance (below_minimum.pub) == amount);
-	system.wallet (0)->change_sync (below_minimum.pub, below_minimum.pub);
+	system.wallet (0)->change ({ .account = below_minimum.pub, .representative = below_minimum.pub });
 
 	ASSERT_EQ (0, node.weight (zero_weight.pub));
 	ASSERT_TRUE (node.weight (below_minimum.pub) > 0);
@@ -691,9 +691,9 @@ TEST (wallets, rep_keys_cache_insert_adhoc_qualifying)
 }
 
 /*
- * deterministic_insert with explicit index should update the rep keys cache
+ * insert_deterministic with explicit index should update the rep keys cache
  */
-TEST (wallets, rep_keys_cache_deterministic_insert_index)
+TEST (wallets, rep_keys_cache_insert_deterministic_index)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
@@ -747,7 +747,7 @@ TEST (wallets, rep_keys_cache_deterministic_insert_index)
 
 	// Set the seed and insert at index 0
 	system.wallet (0)->change_seed (seed);
-	auto result = system.wallet (0)->deterministic_insert (uint32_t{ 0 });
+	auto result = system.wallet (0)->insert_deterministic (uint32_t{ 0 });
 	ASSERT_TRUE (result);
 	ASSERT_EQ (det_pub, result.value ());
 
@@ -1159,7 +1159,7 @@ TEST (configured_wallet, lost_config)
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	auto wallet = system.wallet (0);
-	auto inserted = wallet->deterministic_insert ();
+	auto inserted = wallet->insert_deterministic ();
 	ASSERT_TRUE (inserted);
 	auto path = nano::unique_path ();
 	std::filesystem::create_directories (path);
@@ -1371,7 +1371,7 @@ TEST (wallets, seed_inserts_register_representatives)
 }
 
 /*
- * Stopping the wallets completes every queued send, change and receive with an empty result instead of dropping it
+ * Stopping the wallets completes every queued send, change and receive as cancelled instead of dropping it
  * A request queued after the stop completes the same way, and none of them changes the account
  */
 TEST (wallets, cancel_actions_on_stop)
@@ -1382,38 +1382,34 @@ TEST (wallets, cancel_actions_on_stop)
 	auto wallets = make_wallets (node);
 	auto wallet = wallets.open (wallets.wallet_ids ().front ());
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// A send to itself leaves a receivable for the queued receive
 	auto amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action (source.pub, source.pub, amount, 0, false);
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, send);
 	nano::test::shared_counter cancelled;
-	auto callback = [cancelled] (std::shared_ptr<nano::block> const & block) {
-		EXPECT_EQ (nullptr, block);
+	auto callback = [cancelled] (auto const & made) {
+		EXPECT_EQ (nano::error_wallet::action_cancelled, made.error ());
 		cancelled.inc ();
 	};
 
 	// Keep the action worker unstarted so all three requests are still queued when stop runs
-	wallet->send_async (source.pub, source.pub, 1, callback);
-	wallet->change_async (source.pub, source.pub, callback);
-	wallet->receive_async (send->hash (), source.pub, amount, source.pub, callback);
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
+	wallet->change_async ({ .account = source.pub, .representative = source.pub }, callback);
+	wallet->receive_async ({ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub }, callback);
 	wallets.stop ();
 	EXPECT_EQ (3, cancelled.value ());
 
 	// A send queued after the stop completes at once with a cancellation
-	wallet->send_async_with_result (source.pub, source.pub, 1, [cancelled] (auto const & result) {
-		EXPECT_TRUE (result.hash.is_zero ());
-		EXPECT_EQ (std::errc::operation_canceled, result.error);
-		cancelled.inc ();
-	});
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
 	wallets.stop ();
 	EXPECT_EQ (4, cancelled.value ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));
 }
 
 /*
- * A request queued for a wallet that is deleted before it runs completes with an empty result once the worker reaches it
+ * A request queued for a wallet that is deleted before it runs completes as cancelled once the worker reaches it
  */
 TEST (wallets, cancel_actions_for_deleted_wallet)
 {
@@ -1424,17 +1420,17 @@ TEST (wallets, cancel_actions_for_deleted_wallet)
 	auto id = nano::random_wallet_id ();
 	auto wallet = wallets.create (id);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// The send is queued while the worker is stopped, then the wallet is deleted
 	nano::test::shared_counter cancelled;
-	wallet->send_async (source.pub, source.pub, 1, [cancelled] (auto const & block) {
-		EXPECT_EQ (nullptr, block);
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, [cancelled] (auto const & sent) {
+		EXPECT_EQ (nano::error_wallet::action_cancelled, sent.error ());
 		cancelled.inc ();
 	});
 	ASSERT_TRUE (wallets.destroy (id));
 
-	// Starting the worker completes the request once, without a block
+	// Starting the worker completes the request once, as cancelled
 	wallets.start ();
 	EXPECT_TIMELY (5s, cancelled.value () == 1);
 	wallets.stop ();
@@ -1443,10 +1439,10 @@ TEST (wallets, cancel_actions_for_deleted_wallet)
 }
 
 /*
- * A request for a wallet that is already deleted completes before the call returns, without a block
- * The action worker never starts here, so only the queueing call itself can complete the requests
+ * A request for a wallet that is already deleted is refused before the call returns, as not found
+ * The action worker never starts here, so only the requesting call itself can complete the requests
  */
-TEST (wallets, cancel_actions_queued_after_delete)
+TEST (wallets, actions_refused_after_delete)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
@@ -1455,29 +1451,21 @@ TEST (wallets, cancel_actions_queued_after_delete)
 	auto id = nano::random_wallet_id ();
 	auto wallet = wallets.create (id);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// The wallet is deleted while the test still holds it
 	ASSERT_TRUE (wallets.destroy (id));
 
 	// Each request has completed by the time its call returns
-	nano::test::shared_counter cancelled;
-	auto callback = [cancelled] (std::shared_ptr<nano::block> const & block) {
-		EXPECT_EQ (nullptr, block);
-		cancelled.inc ();
+	nano::test::shared_counter refused;
+	auto callback = [refused] (auto const & made) {
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, made.error ());
+		refused.inc ();
 	};
-	wallet->send_async (source.pub, source.pub, 1, callback);
-	wallet->change_async (source.pub, source.pub, callback);
-	wallet->receive_async (nano::dev::genesis->hash (), source.pub, 1, source.pub, callback);
-	EXPECT_EQ (3, cancelled.value ());
-
-	// A send reports the cancellation
-	wallet->send_async_with_result (source.pub, source.pub, 1, [cancelled] (auto const & result) {
-		EXPECT_TRUE (result.hash.is_zero ());
-		EXPECT_EQ (std::errc::operation_canceled, result.error);
-		cancelled.inc ();
-	});
-	EXPECT_EQ (4, cancelled.value ());
+	wallet->send_async ({ .source = source.pub, .destination = source.pub, .amount = 1 }, callback);
+	wallet->change_async ({ .account = source.pub, .representative = source.pub }, callback);
+	wallet->receive_async ({ .account = source.pub, .send_hash = nano::dev::genesis->hash (), .amount = 1, .representative = source.pub }, callback);
+	EXPECT_EQ (3, refused.value ());
 	EXPECT_EQ (nano::dev::genesis->hash (), node.latest (source.pub));
 }
 
@@ -1510,11 +1498,11 @@ TEST (wallets, representative_in_multiple_wallets)
 	ASSERT_TRUE (primary->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (0, signer_count ());
-	ASSERT_TRUE (secondary->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (secondary->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	EXPECT_EQ (1, signer_count ());
 
 	// With a key in both wallets the representative still counts and signs once
-	ASSERT_TRUE (primary->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (primary->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
 	EXPECT_EQ (1, signer_count ());
@@ -1557,7 +1545,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 
 	// The first wallet watches the representative and the second holds its key
 	ASSERT_TRUE (first->insert_watch (rep.pub));
-	ASSERT_TRUE (second->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (second->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
 	EXPECT_EQ (1, signer_count ());
@@ -1565,7 +1553,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	// The scan meets the wallets in the same order after they swap roles, so it has now started from each kind of copy
 	ASSERT_TRUE (first->remove_account (rep.pub));
 	ASSERT_TRUE (second->remove_account (rep.pub));
-	ASSERT_TRUE (first->insert_adhoc (rep.prv, false));
+	ASSERT_TRUE (first->insert_adhoc (rep.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (second->insert_watch (rep.pub));
 	wallets.refresh_reps ();
 	EXPECT_EQ (1, wallets.reps ().voting);
@@ -1588,8 +1576,8 @@ TEST (wallets, destroyed_wallet_reads)
 	auto wallet = wallets.create (id);
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
-	ASSERT_TRUE (wallet->deterministic_insert (/* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 	ASSERT_EQ (1, wallet->get_deterministic_index ());
 
 	// The wallet is destroyed while the test keeps its pointer, as a scan or an RPC handler does
@@ -1640,7 +1628,7 @@ TEST (wallets, destroyed_wallet_writes)
 	auto other = wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, other);
 	nano::keypair other_key;
-	ASSERT_TRUE (other->insert_adhoc (other_key.prv, /* generate work */ false));
+	ASSERT_TRUE (other->insert_adhoc (other_key.prv, nano::wallet::next_work::on_demand));
 	std::string json;
 	other->serialize_json (json);
 	ASSERT_FALSE (json.empty ());
@@ -1650,14 +1638,14 @@ TEST (wallets, destroyed_wallet_writes)
 	auto wallet = wallets.create (id);
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallets.destroy (id));
 
 	// Adding accounts reports the wallet as gone
 	nano::keypair added;
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, /* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (/* generate work */ false).error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->deterministic_insert (uint32_t{ 1 }, /* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_adhoc (added.prv, nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_deterministic (nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_deterministic (uint32_t{ 1 }, nano::wallet::next_work::on_demand).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch_accounts ({ added.pub }).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch (added.pub).error ());
 	nano::raw_key seed;
@@ -1708,22 +1696,24 @@ TEST (wallets, destroyed_wallet_block_actions)
 	auto wallet = wallets.create (id);
 	ASSERT_NE (nullptr, wallet);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 	// A send to itself leaves the wallet a receivable, so each of the three actions could succeed
 	auto const amount = node.config.receive_minimum.number ();
-	auto send = wallet->send_action (source.pub, source.pub, amount, /* work */ 0, /* generate work */ false);
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, send);
 
 	// The wallet is destroyed while the test keeps its pointer
 	ASSERT_TRUE (wallets.destroy (id));
 
-	// None of the actions makes a block, with or without a send id
-	EXPECT_EQ (nullptr, wallet->send_action (source.pub, source.pub, 1, /* work */ 0, /* generate work */ false));
-	EXPECT_EQ (nullptr, wallet->send_action (source.pub, source.pub, 1, /* work */ 0, /* generate work */ false, std::string{ "id" }));
-	EXPECT_EQ (nullptr, wallet->change_action (source.pub, source.pub, /* work */ 0, /* generate work */ false));
-	EXPECT_EQ (nullptr, wallet->receive_action (send->hash (), source.pub, amount, source.pub, /* work */ 0, /* generate work */ false));
+	// None of the actions makes a block
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = 1 }, nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->change_action ({ .account = source.pub, .representative = source.pub }, nano::wallet::next_work::on_demand).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->receive_action ({ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub }, nano::wallet::next_work::on_demand).error ());
 	EXPECT_EQ (send->hash (), node.latest (source.pub));
+
+	// The destroyed wallet is the reason also for a receive it would have refused for its amount
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->receive_action ({ .account = source.pub, .send_hash = send->hash (), .amount = amount - 1, .representative = source.pub }, nano::wallet::next_work::on_demand).error ());
 }
 
 /*
@@ -1743,7 +1733,7 @@ TEST (wallets, destroyed_wallet_running_send)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->insert_adhoc (source.prv, /* generate work */ false));
+		ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 		// The worker reports an action right before running it, which is after it checked the wallet: park it there
 		nano::test::shared_gate gate;
@@ -1755,12 +1745,12 @@ TEST (wallets, destroyed_wallet_running_send)
 		};
 
 		// Queue the send and wait until the worker holds it
-		nano::test::shared_result<nano::wallet::wallet::send_result> sent;
-		wallet->send_async_with_result (
-		source.pub, source.pub, 1, [sent] (auto const & result) {
+		nano::test::shared_result<nano::wallet::wallet_result<nano::wallet::wallet::send_result>> sent;
+		wallet->send_async (
+		{ .source = source.pub, .destination = source.pub, .amount = 1 }, [sent] (auto const & result) {
 			sent.set (result);
 		},
-		/* work */ 0, /* generate work */ false, send_id);
+		nano::wallet::next_work::on_demand, send_id);
 		wallets.start ();
 		ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
 
@@ -1771,9 +1761,7 @@ TEST (wallets, destroyed_wallet_running_send)
 		// The send found the wallet gone and made no block
 		ASSERT_TIMELY (5s, sent.is_set ());
 		auto const [result] = sent.get ();
-		EXPECT_EQ (nano::error_wallet::wallet_not_found, result.error);
-		EXPECT_TRUE (result.hash.is_zero ());
-		EXPECT_EQ (nullptr, result.block);
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, result.error ());
 		wallets.stop ();
 	};
 
@@ -1881,9 +1869,9 @@ TEST (wallets, destroy_waits_for_reads)
 		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.entries (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
-		[unknown] (nano::wallet::wallet & wallet) { wallet.send_action (unknown.pub, unknown.pub, 1, /* work */ 0, /* generate work */ false); },
-		[unknown] (nano::wallet::wallet & wallet) { wallet.change_action (unknown.pub, unknown.pub, /* work */ 0, /* generate work */ false); },
-		[send, key, amount] (nano::wallet::wallet & wallet) { wallet.receive_action (send->hash (), key.pub, amount, key.pub, /* work */ 0, /* generate work */ false); },
+		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.send_action ({ .source = unknown.pub, .destination = unknown.pub, .amount = 1 }, nano::wallet::next_work::on_demand); },
+		[unknown] (nano::wallet::wallet & wallet) { std::ignore = wallet.change_action ({ .account = unknown.pub, .representative = unknown.pub }, nano::wallet::next_work::on_demand); },
+		[send, key, amount] (nano::wallet::wallet & wallet) { std::ignore = wallet.receive_action ({ .account = key.pub, .send_hash = send->hash (), .amount = amount, .representative = key.pub }, nano::wallet::next_work::on_demand); },
 	};
 
 	for (auto const & read : reads)
@@ -1892,7 +1880,7 @@ TEST (wallets, destroy_waits_for_reads)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 		// Hold the read at its first access to the store
 		nano::test::shared_gate gate;
@@ -1938,7 +1926,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	wallets2.reload ();
 	auto held = wallets2.open (id);
 	ASSERT_NE (nullptr, held);
-	ASSERT_TRUE (held->deterministic_insert (/* generate work */ false));
+	ASSERT_TRUE (held->insert_deterministic (nano::wallet::next_work::on_demand));
 	ASSERT_EQ (1, held->accounts ().size ());
 
 	// Destroyed through wallets1, it is dropped and closed by the next reload of wallets2
@@ -1947,7 +1935,7 @@ TEST (wallets, reload_closes_removed_wallet)
 	ASSERT_EQ (nullptr, wallets2.open (id));
 	EXPECT_TRUE (held->is_locked ());
 	EXPECT_TRUE (held->accounts ().empty ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->deterministic_insert (/* generate work */ false).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, held->insert_deterministic (nano::wallet::next_work::on_demand).error ());
 }
 
 /*
@@ -1980,7 +1968,7 @@ TEST (wallets, destroy_concurrent_operations)
 		auto id = nano::random_wallet_id ();
 		auto wallet = wallets.create (id);
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_TRUE (wallet->deterministic_insert (/* generate work */ false));
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 
 		// The reader lists the accounts and the writer adds one, each counting what it saw of the wallet
 		std::atomic<bool> done{ false };
@@ -2005,7 +1993,7 @@ TEST (wallets, destroy_concurrent_operations)
 		std::thread writer ([&] () {
 			while (!done)
 			{
-				auto const inserted = wallet->deterministic_insert (/* generate work */ false);
+				auto const inserted = wallet->insert_deterministic (nano::wallet::next_work::on_demand);
 				if (inserted)
 				{
 					++writes_live;
@@ -2038,7 +2026,8 @@ TEST (wallets, destroy_concurrent_operations)
 
 /*
  * A cemented send is received into the wallet that holds its destination for as long as it is receivable, and
- * only then: one that was received already queues nothing, and neither does one to an account no wallet holds
+ * only then: one that was received already queues nothing, and neither does one below the receive minimum or one
+ * to an account no wallet holds
  */
 TEST (wallets, receive_cemented_send)
 {
@@ -2051,20 +2040,26 @@ TEST (wallets, receive_cemented_send)
 	auto wallet = wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, wallet);
 	auto const & source = nano::dev::genesis_key;
-	ASSERT_TRUE (wallet->insert_adhoc (source.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
-	// Two sends to itself, the first one received by hand, so that only the second is still receivable once both are cemented
+	// Three sends to itself, all cemented: one received by hand, one below the receive minimum, and one left to receive
 	auto const amount = node.config.receive_minimum.number ();
-	auto received = wallet->send_action (source.pub, source.pub, amount, /* work */ 0, /* generate work */ false);
+	auto received = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, received);
-	ASSERT_NE (nullptr, wallet->receive_action (received->hash (), source.pub, amount, source.pub, /* work */ 0, /* generate work */ false));
-	auto receivable = wallet->send_action (source.pub, source.pub, amount, /* work */ 0, /* generate work */ false);
+	ASSERT_TRUE (wallet->receive_action ({ .account = source.pub, .send_hash = received->hash (), .amount = amount, .representative = source.pub }, nano::wallet::next_work::on_demand));
+	auto small = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount - 1 }, nano::wallet::next_work::on_demand).value ().block;
+	ASSERT_NE (nullptr, small);
+	auto receivable = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
 	ASSERT_NE (nullptr, receivable);
 	nano::test::confirm (node.ledger, receivable);
 	ASSERT_EQ (0, wallets.actions.size ());
 
 	// The send that was received already queues nothing
 	wallets.receive_cemented_send (received->hash (), source.pub);
+	EXPECT_EQ (0, wallets.actions.size ());
+
+	// Nor does the one below the receive minimum
+	wallets.receive_cemented_send (small->hash (), source.pub);
 	EXPECT_EQ (0, wallets.actions.size ());
 
 	// Nor does a send to an account that no wallet holds
@@ -2119,7 +2114,7 @@ TEST (wallets, export_formats_after_store_read)
 	auto wallet = wallets.create (nano::random_wallet_id ());
 	ASSERT_NE (nullptr, wallet);
 	nano::keypair key;
-	ASSERT_TRUE (wallet->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 	// An export taken before any hook is in place holds every entry of the wallet, the special ones included, with its key data as stored
 	std::string expected;
@@ -2181,11 +2176,11 @@ TEST (wallets, summary)
 	ASSERT_NE (nullptr, second);
 
 	// The first wallet holds the genesis representative and watches an account, the second holds a key without weight
-	ASSERT_TRUE (first->insert_adhoc (nano::dev::genesis_key.prv, /* generate work */ false));
+	ASSERT_TRUE (first->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
 	nano::keypair watched;
 	ASSERT_TRUE (first->insert_watch (watched.pub));
 	nano::keypair key;
-	ASSERT_TRUE (second->insert_adhoc (key.prv, /* generate work */ false));
+	ASSERT_TRUE (second->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 	// Before any refresh the wallets and accounts are counted, the representatives are not
 	auto const unrefreshed = wallets.summary ();
@@ -2235,4 +2230,95 @@ TEST (wallets, summary_voting_disabled)
 	ASSERT_EQ (0, summary.locked);
 	ASSERT_EQ (1, summary.accounts);
 	ASSERT_FALSE (summary.representatives.has_value ());
+}
+
+/*
+ * A synchronous send, change or receive that never runs returns the cancellation instead of waiting
+ * The wallets are stopped here, so each request completes inside its own call and none of them changes the account
+ */
+TEST (wallets, cancel_sync_actions_after_stop)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop ();
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & source = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
+
+	// A send to itself leaves a receivable for the receive
+	auto amount = node.config.receive_minimum.number ();
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
+	ASSERT_NE (nullptr, send);
+	wallets.stop ();
+
+	// Each call returns the cancellation
+	auto const sent = wallet->send ({ .source = source.pub, .destination = source.pub, .amount = 1 });
+	ASSERT_FALSE (sent);
+	EXPECT_EQ (nano::error_wallet::action_cancelled, sent.error ());
+	auto const changed = wallet->change ({ .account = source.pub, .representative = source.pub });
+	ASSERT_FALSE (changed);
+	EXPECT_EQ (nano::error_wallet::action_cancelled, changed.error ());
+	auto const received = wallet->receive ({ .account = send->destination (), .send_hash = send->hash (), .amount = amount, .representative = source.pub });
+	ASSERT_FALSE (received);
+	EXPECT_EQ (nano::error_wallet::action_cancelled, received.error ());
+	EXPECT_EQ (send->hash (), node.latest (source.pub));
+}
+
+/*
+ * The queued block actions refuse an account the wallet cannot sign for before their call returns, and queue nothing for it
+ * That is any account of a locked wallet, an account the wallet does not hold and one it only watches, while an account it can sign for is queued
+ */
+TEST (wallets, actions_refused_when_requested)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & genesis = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand));
+	nano::keypair watched;
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+	nano::keypair absent;
+
+	// Requests a send, a receive and a representative change for the account, and returns what their callbacks reported before the calls returned
+	using reasons = std::vector<std::optional<nano::error_wallet>>;
+	auto const request = [&wallet] (nano::account const & account) {
+		nano::test::shared_result<nano::error_wallet> sent;
+		nano::test::shared_result<nano::error_wallet> received;
+		nano::test::shared_result<nano::error_wallet> changed;
+		auto const report = [] (nano::test::shared_result<nano::error_wallet> const & reported) {
+			return [reported] (auto const & made) {
+				reported.set (made.error ());
+			};
+		};
+		wallet->send_async ({ .source = account, .destination = account, .amount = 1 }, report (sent));
+		wallet->receive_async ({ .account = account, .send_hash = nano::dev::genesis->hash (), .amount = 1, .representative = account }, report (received));
+		wallet->change_async ({ .account = account, .representative = account }, report (changed));
+		reasons reported_before_return;
+		for (auto const & reported : { sent, received, changed })
+		{
+			reported_before_return.push_back (reported.is_set () ? std::make_optional (std::get<0> (reported.get ())) : std::nullopt);
+		}
+		return reported_before_return;
+	};
+
+	// A locked wallet refuses all three
+	wallet->lock ();
+	EXPECT_EQ (reasons (3, nano::error_wallet::wallet_locked), request (genesis.pub));
+
+	EXPECT_TRUE (wallets.actions.empty ());
+
+	// Unlocked, it refuses an account it does not hold and one it only watches; unlocking queued a receivable search
+	ASSERT_TRUE (wallet->enter_password (""));
+	auto const queued = wallets.actions.size ();
+	EXPECT_EQ (reasons (3, nano::error_wallet::account_not_found), request (absent.pub));
+	EXPECT_EQ (reasons (3, nano::error_wallet::account_watch_only), request (watched.pub));
+	EXPECT_EQ (queued, wallets.actions.size ());
+
+	// An account it can sign for is queued, so no callback has been called yet
+	EXPECT_EQ (reasons (3, std::nullopt), request (genesis.pub));
+	EXPECT_EQ (queued + 3, wallets.actions.size ());
+	wallets.stop ();
 }

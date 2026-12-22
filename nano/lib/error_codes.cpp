@@ -305,14 +305,32 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Unknown error";
 		case nano::error_wallet::account_not_found:
 			return "Account not found in wallet";
+		case nano::error_wallet::account_not_opened:
+			return "Account not found";
 		case nano::error_wallet::account_watch_only:
 			return "Account is watch-only";
+		case nano::error_wallet::action_cancelled:
+			return "Wallet action was cancelled";
+		case nano::error_wallet::amount_below_minimum:
+			return "Amount is below the receive minimum";
 		case nano::error_wallet::bad_private_key:
 			return "Bad private key";
 		case nano::error_wallet::bad_public_key:
 			return "Bad public key";
+		case nano::error_wallet::block_not_found:
+			return "Block not found";
+		case nano::error_wallet::block_not_receivable:
+			return "Unreceivable";
+		case nano::error_wallet::block_outcome_unknown:
+			return "Node did not report the outcome of the block";
+		case nano::error_wallet::block_rejected:
+			return "Block was rejected by the node";
+		case nano::error_wallet::insufficient_balance:
+			return "Insufficient balance";
 		case nano::error_wallet::invalid_password:
 			return "Invalid password";
+		case nano::error_wallet::send_id_rejected:
+			return "Send id could not be stored";
 		case nano::error_wallet::wallet_create_failed:
 			return "Failed to create wallet";
 		case nano::error_wallet::wallet_import_failed:
@@ -323,6 +341,8 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Wallet is locked";
 		case nano::error_wallet::wallet_not_found:
 			return "Wallet not found";
+		case nano::error_wallet::work_generation_failed:
+			return "Work generation cancellation or failure";
 	}
 
 	return "Invalid error code";

@@ -89,7 +89,7 @@ TEST (qt_wallet, construction)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	auto key_result = wallet_l->deterministic_insert ();
+	auto key_result = wallet_l->insert_deterministic ();
 	ASSERT_TRUE (key_result);
 	auto key = key_result.value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key);
@@ -179,8 +179,8 @@ TEST (qt_wallet, select_account)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	auto key1 = wallet_l->deterministic_insert ().value ();
-	auto key2 = wallet_l->deterministic_insert ().value ();
+	auto key1 = wallet_l->insert_deterministic ().value ();
+	auto key2 = wallet_l->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key1);
 	wallet->start ();
 	ASSERT_EQ (key1, wallet->account);
@@ -448,9 +448,9 @@ TEST (qt_wallet, create_open_receive)
 	nano::keypair key;
 	nano::test::system system (1);
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv));
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, 100);
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 100 });
 	nano::block_hash latest1 (system.nodes[0]->latest (nano::dev::genesis_key.pub));
-	system.wallet (0)->send_action (nano::dev::genesis_key.pub, key.pub, 100);
+	system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key.pub, .amount = 100 });
 	nano::block_hash latest2 (system.nodes[0]->latest (nano::dev::genesis_key.pub));
 	ASSERT_NE (latest1, latest2);
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (key.prv));
@@ -900,8 +900,8 @@ TEST (qt_wallet, change_seed)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto key1 = system.wallet (0)->deterministic_insert ().value ();
-	ASSERT_TRUE (system.wallet (0)->deterministic_insert ());
+	auto key1 = system.wallet (0)->insert_deterministic ().value ();
+	ASSERT_TRUE (system.wallet (0)->insert_deterministic ());
 	auto seed3 = system.wallet (0)->get_seed ();
 	ASSERT_TRUE (seed3);
 	auto wallet_key (key1);
@@ -946,7 +946,7 @@ TEST (qt_wallet, seed_work_generation)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto key1 = system.wallet (0)->deterministic_insert ().value ();
+	auto key1 = system.wallet (0)->insert_deterministic ().value ();
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1));
 	wallet->start ();
 	QTest::mouseClick (wallet->show_advanced, Qt::LeftButton);
@@ -977,7 +977,7 @@ TEST (qt_wallet, backup_seed)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto key1 = system.wallet (0)->deterministic_insert ().value ();
+	auto key1 = system.wallet (0)->insert_deterministic ().value ();
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1));
 	wallet->start ();
 	QTest::mouseClick (wallet->show_advanced, Qt::LeftButton);
@@ -994,7 +994,7 @@ TEST (qt_wallet, import_locked)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto key1 = system.wallet (0)->deterministic_insert ().value ();
+	auto key1 = system.wallet (0)->insert_deterministic ().value ();
 	ASSERT_TRUE (system.wallet (0)->rekey ("1"));
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1));
 	wallet->start ();
@@ -1105,8 +1105,8 @@ TEST (qt_wallet, import_malformed_seed)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	// The wallet holds two accounts of its seed, which an import would clear
-	auto key1 = system.wallet (0)->deterministic_insert ().value ();
-	auto key2 = system.wallet (0)->deterministic_insert ().value ();
+	auto key1 = system.wallet (0)->insert_deterministic ().value ();
+	auto key2 = system.wallet (0)->insert_deterministic ().value ();
 	auto seed = system.wallet (0)->get_seed ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1);
 	wallet->start ();
@@ -1140,7 +1140,7 @@ TEST (qt_wallet, import_malformed_adhoc_key)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	// The wallet holds a single account
-	auto key1 = system.wallet (0)->deterministic_insert ().value ();
+	auto key1 = system.wallet (0)->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key1);
 	wallet->start ();
 
@@ -1167,7 +1167,7 @@ TEST (qt_wallet, refresh_wallet_balance)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	// The wallet shows a fresh account without funds
-	auto key = system.wallet (0)->deterministic_insert ().value ();
+	auto key = system.wallet (0)->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key);
 	wallet->start ();
 	ASSERT_EQ ("Balance: " + wallet->format_balance (0), wallet->accounts.wallet_balance_label->text ().toStdString ());
@@ -1191,7 +1191,7 @@ TEST (qt_wallet, select_account_history)
 	nano::test::system system (1);
 	// Genesis has its open block in the ledger, the new account has no blocks yet
 	ASSERT_TRUE (system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv));
-	auto key = system.wallet (0)->deterministic_insert ().value ();
+	auto key = system.wallet (0)->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key);
 	wallet->start ();
 
@@ -1218,7 +1218,7 @@ TEST (qt_wallet, account_viewer_history)
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
 	// The wallet shows a fresh account without blocks
-	auto key = system.wallet (0)->deterministic_insert ().value ();
+	auto key = system.wallet (0)->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], system.wallet (0), key);
 	wallet->start ();
 
@@ -1245,8 +1245,8 @@ TEST (qt_wallet, select_account_observer)
 	// A wallet with a known id and two accounts to pick from
 	auto const id = nano::random_wallet_id ();
 	auto wallet_l = system.nodes[0]->wallets.create (id);
-	auto key1 = wallet_l->deterministic_insert ().value ();
-	auto key2 = wallet_l->deterministic_insert ().value ();
+	auto key1 = wallet_l->insert_deterministic ().value ();
+	auto key2 = wallet_l->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key1);
 	wallet->start ();
 	// Records every pick the wallet reports
@@ -1285,7 +1285,7 @@ TEST (qt_wallet, use_wallet)
 	// The wallet starts on a wallet with a fresh account, a second wallet holds genesis
 	auto const id1 = nano::random_wallet_id ();
 	auto wallet1 = node.wallets.create (id1);
-	auto key1 = wallet1->deterministic_insert ().value ();
+	auto key1 = wallet1->insert_deterministic ().value ();
 	auto const id2 = nano::random_wallet_id ();
 	auto wallet2 = node.wallets.create (id2);
 	ASSERT_TRUE (wallet2->insert_adhoc (nano::dev::genesis_key.prv));
@@ -1341,7 +1341,7 @@ TEST (qt_wallet, use_wallet_without_accounts)
 	auto & node = *system.nodes[0];
 	// Taken first, system.wallet only works while the node has a single wallet
 	auto system_wallet = system.wallet (0);
-	auto key = system_wallet->deterministic_insert ().value ();
+	auto key = system_wallet->insert_deterministic ().value ();
 	// A wallet without accounts, unlocked like every new wallet so it can create one
 	auto const id = nano::random_wallet_id ();
 	auto empty = node.wallets.create (id);
@@ -1369,7 +1369,7 @@ TEST (qt_wallet, use_wallet_destroyed)
 	auto & node = *system.nodes[0];
 	// Taken first, system.wallet only works while the node has a single wallet
 	auto system_wallet = system.wallet (0);
-	auto key = system_wallet->deterministic_insert ().value ();
+	auto key = system_wallet->insert_deterministic ().value ();
 	// A second wallet, listed on the wallets screen
 	auto const id = nano::random_wallet_id ();
 	ASSERT_NE (nullptr, node.wallets.create (id));
@@ -1401,11 +1401,11 @@ TEST (qt_wallet, use_wallet_lock_state)
 	// A wallet without a password, the one shown first
 	auto const id_open = nano::random_wallet_id ();
 	auto open = node.wallets.create (id_open);
-	auto key = open->deterministic_insert ().value ();
+	auto key = open->insert_deterministic ().value ();
 	// A locked wallet with an account
 	auto const id_locked = nano::random_wallet_id ();
 	auto locked = node.wallets.create (id_locked);
-	ASSERT_TRUE (locked->deterministic_insert ());
+	ASSERT_TRUE (locked->insert_deterministic ());
 	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A locked wallet without accounts
@@ -1468,13 +1468,13 @@ TEST (qt_wallet, use_wallet_clears_typed_input)
 	// The wallet shown first is locked, so its unlock field takes input
 	auto const id_locked = nano::random_wallet_id ();
 	auto locked = node.wallets.create (id_locked);
-	auto key = locked->deterministic_insert ().value ();
+	auto key = locked->insert_deterministic ().value ();
 	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A second wallet to switch to
 	auto const id_other = nano::random_wallet_id ();
 	auto other = node.wallets.create (id_other);
-	ASSERT_TRUE (other->deterministic_insert ());
+	ASSERT_TRUE (other->insert_deterministic ());
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, locked, key);
 	wallet->start ();
 	// Fills the wallets screen, which use_wallet picks from
@@ -1510,7 +1510,7 @@ TEST (qt_wallet, create_wallet)
 	auto & node = *system.nodes[0];
 	// The wallet starts on the test system's wallet
 	auto system_wallet = system.wallet (0);
-	auto key = system_wallet->deterministic_insert ().value ();
+	auto key = system_wallet->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
 	wallet->start ();
 	// Records every pick the wallet reports
@@ -1555,7 +1555,7 @@ TEST (qt_wallet, restore_wallet)
 	auto & node = *system.nodes[0];
 	// The wallet starts on the test system's wallet, whose seed must survive the restore
 	auto system_wallet = system.wallet (0);
-	auto key = system_wallet->deterministic_insert ().value ();
+	auto key = system_wallet->insert_deterministic ().value ();
 	auto system_seed = system_wallet->get_seed ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
 	wallet->start ();
