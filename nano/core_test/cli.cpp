@@ -13,6 +13,8 @@
 
 #include <boost/program_options.hpp>
 
+#include <filesystem>
+#include <fstream>
 #include <regex>
 
 using namespace std::chrono_literals;
@@ -181,8 +183,7 @@ TEST (cli, wallet_malformed_seed_or_key)
 		auto flags = nano::inactive_node_flag_defaults ();
 		flags.read_only = false;
 		nano::inactive_node node (path, flags);
-		auto wallet = node.node->wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = node.node->wallets.create (id).value ();
 		account = wallet->insert_deterministic ().value ();
 		seed = wallet->get_seed ().value ();
 	}
@@ -486,8 +487,7 @@ TEST (cli, wallet_decrypt_unsafe_keyless_accounts)
 		auto flags = nano::inactive_node_flag_defaults ();
 		flags.read_only = false;
 		nano::inactive_node node (path, flags);
-		auto wallet = node.node->wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = node.node->wallets.create (id).value ();
 		ASSERT_TRUE (wallet->insert_adhoc (adhoc.prv, nano::wallet::next_work::on_demand));
 		ASSERT_TRUE (wallet->insert_watch (watched.pub));
 	}
@@ -517,6 +517,91 @@ TEST (cli, wallet_decrypt_unsafe_keyless_accounts)
 	ASSERT_EQ (std::string::npos, failed.output.find (unusable.pub.to_account ()));
 	ASSERT_NE (std::string::npos, failed.output.find ("Pub: " + adhoc.pub.to_account () + " Prv: " + adhoc.prv.to_string () + "\n"));
 	ASSERT_NE (std::string::npos, failed.output.find ("Pub: " + watched.pub.to_account () + " (watch-only)\n"));
+}
+
+/*
+ * wallet_import creates a wallet that does not exist from the export when it is forced, with the account the export holds
+ * A file that is no export is reported as such, and no wallet is created from it
+ */
+TEST (cli, wallet_import_forced)
+{
+	// The export of a wallet with an account, and a file that is no export
+	auto const path = nano::unique_path ().string ();
+	nano::keypair const key;
+	std::string json;
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		nano::inactive_node node (path, flags);
+		auto wallet = node.node->wallets.create (nano::random_wallet_id ()).value ();
+		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+		wallet->serialize_json (json);
+	}
+	auto const exported = std::filesystem::path{ path } / "export.json";
+	std::ofstream{ exported } << json;
+	auto const garbage = std::filesystem::path{ path } / "garbage.json";
+	std::ofstream{ garbage } << "not a wallet";
+
+	// Imports a file into a wallet with an id of its own, which is only created when forced
+	auto import_file = [&path] (nano::wallet_id const & id, std::filesystem::path const & file, bool forced) {
+		auto options = cli_options ({ { "wallet_import", "" }, { "wallet", id.to_string () }, { "file", file.string () }, { "data_path", path } });
+		options.emplace ("force", boost::program_options::variable_value (forced, false));
+		return run_cli_command (options);
+	};
+	auto const id = nano::random_wallet_id ();
+
+	// Without force the wallet has to exist
+	ASSERT_EQ (std::error_code (nano::error_cli::invalid_arguments), import_file (id, exported, false).error);
+
+	// The file that is no export is refused with the reason, and leaves no wallet that the import below would find
+	auto const refused = import_file (id, garbage, true);
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_import_failed), refused.error);
+	ASSERT_TRUE (refused.output.empty ()) << refused.output;
+	{
+		nano::inactive_node node (path, nano::inactive_node_flag_defaults ());
+		ASSERT_EQ (nullptr, node.node->wallets.open (id));
+	}
+
+	// The export is imported, which leaves the exported wallet and the one created from it
+	auto const imported = import_file (id, exported, true);
+	ASSERT_FALSE (imported.error);
+	ASSERT_EQ ("Import completed\n", imported.output);
+	nano::inactive_node node (path, nano::inactive_node_flag_defaults ());
+	ASSERT_EQ (2, node.node->wallets.wallet_count ());
+	auto wallet = node.node->wallets.open (id);
+	ASSERT_NE (nullptr, wallet);
+	ASSERT_TRUE (wallet->exists (key.pub));
+}
+
+/*
+ * The commands that create a wallet report which setting to raise when the wallet store has no room for another one
+ */
+TEST (cli, wallet_table_limit)
+{
+	// A data directory with a full wallet store, and an export that can be read
+	auto const path = nano::unique_path ().string ();
+	std::string json;
+	{
+		auto flags = nano::inactive_node_flag_defaults ();
+		flags.read_only = false;
+		nano::inactive_node node (path, flags);
+		nano::test::fill_wallet_store (node.node->wallets);
+		node.node->wallets.all_wallets ().begin ()->second->serialize_json (json);
+	}
+	auto const exported = std::filesystem::path{ path } / "export.json";
+	std::ofstream{ exported } << json;
+
+	// wallet_create prints no id
+	auto const created = run_cli_command (cli_options ({ { "wallet_create", "" }, { "data_path", path } }));
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_lmdb_max_dbs), created.error);
+	ASSERT_TRUE (created.output.empty ()) << created.output;
+
+	// A forced wallet_import does not blame the export
+	auto options = cli_options ({ { "wallet_import", "" }, { "wallet", nano::random_wallet_id ().to_string () }, { "file", exported.string () }, { "data_path", path } });
+	options.emplace ("force", boost::program_options::variable_value (true, false));
+	auto const imported = run_cli_command (options);
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_lmdb_max_dbs), imported.error);
+	ASSERT_TRUE (imported.output.empty ()) << imported.output;
 }
 
 namespace

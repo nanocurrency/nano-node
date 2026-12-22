@@ -143,7 +143,7 @@ std::shared_ptr<nano::node> nano::test::system::add_node (nano::node_config cons
 {
 	auto node (std::make_shared<nano::node> (nano::unique_path (), node_config_a, work, node_flags_a, node_sequence++));
 	setup_node (*node);
-	auto wallet = node->wallets.create (nano::random_wallet_id ());
+	auto wallet = node->wallets.create (nano::random_wallet_id ()).value ();
 	if (rep)
 	{
 		auto result = wallet->insert_adhoc (rep->prv);

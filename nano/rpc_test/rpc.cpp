@@ -65,8 +65,11 @@
 #include <map>
 #include <ranges>
 #include <set>
+#include <string_view>
 #include <tuple>
 #include <utility>
+
+#include <lmdb/libraries/liblmdb/lmdb.h>
 
 using namespace std::chrono_literals;
 using namespace nano::test;
@@ -687,8 +690,7 @@ TEST (rpc, wallet_export)
 	auto response (wait_response (system, rpc_ctx, request));
 	std::string wallet_json (response.get<std::string> ("json"));
 	// Verify exported JSON is valid by importing it into a new wallet
-	auto new_wallet = node->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, new_wallet);
+	auto new_wallet = node->wallets.create (nano::random_wallet_id ()).value ();
 	ASSERT_TRUE (new_wallet->import (wallet_json, ""));
 	ASSERT_TRUE (new_wallet->exists (nano::dev::genesis_key.pub));
 }
@@ -716,7 +718,7 @@ TEST (rpc, account_move)
 	destination->insert_adhoc (nano::dev::genesis_key.prv);
 	nano::keypair key;
 	auto source_id = nano::random_wallet_id ();
-	auto source (node->wallets.create (source_id));
+	auto source = node->wallets.create (source_id).value ();
 	source->insert_adhoc (key.prv);
 	auto const rpc_ctx = add_rpc (system, node);
 	boost::property_tree::ptree request;
@@ -769,7 +771,7 @@ TEST (rpc, account_move_invalid_account)
 	auto destination (system.wallet (0));
 	nano::keypair key;
 	auto source_id = nano::random_wallet_id ();
-	auto source (node->wallets.create (source_id));
+	auto source = node->wallets.create (source_id).value ();
 	source->insert_adhoc (key.prv);
 
 	auto const rpc_ctx = add_rpc (system, node);
@@ -802,7 +804,7 @@ TEST (rpc, account_move_locked)
 	auto destination (system.wallet (0));
 	nano::keypair key;
 	auto source_id = nano::random_wallet_id ();
-	auto source (node->wallets.create (source_id));
+	auto source = node->wallets.create (source_id).value ();
 	source->insert_adhoc (key.prv);
 
 	// Lock destination wallet
@@ -5810,20 +5812,25 @@ TEST (rpc, wallet_locked)
 	ASSERT_EQ (account_text1, "0");
 }
 
+/*
+ * wallet_create on a node whose wallet store has no room for another wallet answers which setting to raise, and gives no wallet id
+ */
 TEST (rpc, wallet_create_fail)
 {
 	nano::test::system system;
 	auto node = add_ipc_enabled_node (system);
-	// lmdb_max_dbs should be removed once the wallet store is refactored to support more wallets.
-	for (int i = 0; i < 127; i++)
-	{
-		node->wallets.create (nano::random_wallet_id ());
-	}
 	auto const rpc_ctx = add_rpc (system, node);
+
+	// Fill the store
+	// lmdb_max_dbs should be removed once the wallet store is refactored to support more wallets
+	nano::test::fill_wallet_store (node->wallets);
+
+	// The request for one more wallet fails
 	boost::property_tree::ptree request;
 	request.put ("action", "wallet_create");
 	auto response (wait_response (system, rpc_ctx, request));
 	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_lmdb_max_dbs).message (), response.get<std::string> ("error"));
+	ASSERT_EQ (0, response.count ("wallet"));
 }
 
 TEST (rpc, wallet_ledger)
@@ -9284,7 +9291,7 @@ TEST (rpc, block_actions_refused_when_requested)
 
 	// A wallet that holds no account, a send to an account no wallet holds, and one to the wallet's account without blocks
 	auto const empty_id = nano::random_wallet_id ();
-	ASSERT_NE (nullptr, node->wallets.create (empty_id));
+	ASSERT_TRUE (node->wallets.create (empty_id));
 	auto const to_absent = wallet->send ({ .source = genesis.pub, .destination = absent.pub, .amount = 1 }, nano::wallet::next_work::on_demand).value ();
 	auto const to_unopened = wallet->send ({ .source = genesis.pub, .destination = unopened.pub, .amount = 1 }, nano::wallet::next_work::on_demand).value ();
 	auto const balance = node->balance (genesis.pub);
@@ -9428,4 +9435,38 @@ TEST (rpc, next_work_requested)
 	EXPECT_EQ (1, node->wallets.delayed_work->count (genesis.pub));
 	EXPECT_EQ (1, call ("account_representative_set", { { "account", account }, { "representative", nano::keypair ().pub.to_account () }, { "work", own_work () } }).count ("block"));
 	EXPECT_EQ (0, node->wallets.delayed_work->count (genesis.pub));
+}
+
+/*
+ * wallet_create on a node whose wallet store refuses another wallet for anything but the limit on tables answers that it failed, and does not name a setting to raise
+ */
+TEST (rpc, wallet_create_refused)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// Make LMDB refuse every further table in the wallet store, as it does next to a main table with integer keys
+	{
+		auto transaction = node->wallets_backend.tx_begin_write ();
+		nano::lock_guard<nano::mutex> guard{ node->wallets.mutex }; // Keeps readers of the wallets out until the change is complete
+		auto * txn = static_cast<MDB_txn *> (transaction.get_handle ());
+		MDB_dbi main_table{};
+		ASSERT_EQ (MDB_SUCCESS, mdb_dbi_open (txn, nullptr, MDB_INTEGERKEY, &main_table));
+
+		// The tables that exist are still found by name, as the names go on being compared as text
+		ASSERT_EQ (MDB_SUCCESS, mdb_set_compare (txn, main_table, [] (MDB_val const * left, MDB_val const * right) {
+			std::string_view const left_name{ static_cast<char const *> (left->mv_data), left->mv_size };
+			std::string_view const right_name{ static_cast<char const *> (right->mv_data), right->mv_size };
+			return left_name.compare (right_name);
+		}));
+		transaction.commit ();
+	}
+
+	// The request fails with the general reason and gives no wallet id
+	boost::property_tree::ptree request;
+	request.put ("action", "wallet_create");
+	auto response (wait_response (system, rpc_ctx, request));
+	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_create_failed).message (), response.get<std::string> ("error"));
+	ASSERT_EQ (0, response.count ("wallet"));
 }

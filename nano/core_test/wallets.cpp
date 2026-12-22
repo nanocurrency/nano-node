@@ -32,6 +32,8 @@
 #include <iterator>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -55,7 +57,7 @@ TEST (wallets, open_create)
 	ASSERT_EQ (1, wallets.wallet_count ()); // it starts out with a default wallet
 	auto id = nano::random_wallet_id ();
 	ASSERT_EQ (nullptr, wallets.open (id));
-	auto wallet (wallets.create (id));
+	auto wallet = wallets.create (id).value ();
 	ASSERT_NE (nullptr, wallet);
 	ASSERT_EQ (wallet, wallets.open (id));
 }
@@ -69,8 +71,7 @@ TEST (wallets, open_existing)
 	{
 		auto wallets = make_wallets (node);
 		ASSERT_EQ (1, wallets.wallet_count ());
-		auto wallet (wallets.create (id));
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = wallets.create (id).value ();
 		ASSERT_EQ (wallet, wallets.open (id));
 		nano::raw_key password;
 		password.clear ();
@@ -97,8 +98,7 @@ TEST (wallets, remove)
 	{
 		auto wallets = make_wallets (node);
 		ASSERT_EQ (1, wallets.wallet_count ());
-		auto wallet (wallets.create (one));
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = wallets.create (one).value ();
 		ASSERT_EQ (2, wallets.wallet_count ());
 		ASSERT_TRUE (wallets.destroy (one));
 		ASSERT_EQ (1, wallets.wallet_count ());
@@ -109,6 +109,10 @@ TEST (wallets, remove)
 	}
 }
 
+/*
+ * A wallet exported as JSON is created again from the export under an id no wallet has, with the account it held
+ * A text that cannot be read as an export is refused as such and adds no wallet, so the id stays free
+ */
 TEST (wallets, create_from_json)
 {
 	nano::test::system system (1);
@@ -117,10 +121,11 @@ TEST (wallets, create_from_json)
 	nano::wallet_id id (1);
 	std::string json;
 	nano::public_key account;
+
+	// Export a wallet that holds an account, then destroy it
 	{
 		auto wallets = make_wallets (node);
-		auto wallet = wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = wallets.create (id).value ();
 		auto account_result = wallet->insert_deterministic ();
 		ASSERT_TRUE (account_result);
 		account = account_result.value ();
@@ -131,15 +136,16 @@ TEST (wallets, create_from_json)
 	}
 	{
 		auto wallets = make_wallets (node);
-		// Invalid JSON should return nullptr
-		auto bad_wallet = wallets.create_from_json (id, "not valid json");
-		ASSERT_EQ (nullptr, bad_wallet);
+
+		// A text that is no export is refused and leaves nothing in the store that a reload would open as a wallet
+		ASSERT_EQ (nano::error_wallet::wallet_import_failed, wallets.create_from_json (id, "not valid json").error ());
+		wallets.reload ();
 		ASSERT_EQ (nullptr, wallets.open (id));
-		// Create wallet from exported JSON
-		auto wallet = wallets.create_from_json (id, json);
+
+		// The export makes the wallet again, with its account
+		auto wallet = wallets.create_from_json (id, json).value ();
 		ASSERT_NE (nullptr, wallet);
-		ASSERT_NE (nullptr, wallets.open (id));
-		// Verify the account was restored
+		ASSERT_EQ (wallet, wallets.open (id));
 		ASSERT_TRUE (wallet->exists (account));
 	}
 }
@@ -156,7 +162,7 @@ TEST (wallets, reload)
 	ASSERT_EQ (1, wallets2.wallet_count ());
 	nano::wallet_id id (1);
 	// A wallet created through wallets1 appears in wallets2 after reload
-	ASSERT_NE (nullptr, wallets1.create (id));
+	ASSERT_TRUE (wallets1.create (id));
 	ASSERT_EQ (nullptr, wallets2.open (id));
 	wallets2.reload ();
 	ASSERT_NE (nullptr, wallets2.open (id));
@@ -828,7 +834,7 @@ TEST (wallets, rep_keys_cache_multiple_wallets_partial_lock)
 	ASSERT_EQ (nano::block_status::progress, node.process (open));
 
 	// Wallet 2: rep2 key
-	auto wallet2 = node.wallets.create (nano::random_wallet_id ());
+	auto wallet2 = node.wallets.create (nano::random_wallet_id ()).value ();
 	wallet2->insert_adhoc (rep2.prv);
 
 	node.wallets.refresh_reps ();
@@ -1420,7 +1426,7 @@ TEST (wallets, cancel_actions_for_deleted_wallet)
 	node.wallets.stop ();
 	auto wallets = make_wallets (node);
 	auto id = nano::random_wallet_id ();
-	auto wallet = wallets.create (id);
+	auto wallet = wallets.create (id).value ();
 	auto const & source = nano::dev::genesis_key;
 	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
@@ -1451,7 +1457,7 @@ TEST (wallets, actions_refused_after_delete)
 	node.wallets.stop ();
 	auto wallets = make_wallets (node);
 	auto id = nano::random_wallet_id ();
-	auto wallet = wallets.create (id);
+	auto wallet = wallets.create (id).value ();
 	auto const & source = nano::dev::genesis_key;
 	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
@@ -1482,8 +1488,7 @@ TEST (wallets, representative_in_multiple_wallets)
 	node.wallets.stop ();
 	auto wallets = make_wallets (node); // Only the explicit refresh below runs a representative scan
 	auto primary = wallets.all_wallets ().begin ()->second;
-	auto secondary = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, secondary);
+	auto secondary = wallets.create (nano::random_wallet_id ()).value ();
 	auto const & rep = nano::dev::genesis_key;
 	auto sign = wallets.signer ();
 	auto signer_count = [&] () {
@@ -1531,8 +1536,7 @@ TEST (wallets, representative_watched_in_other_wallet)
 	node.wallets.stop ();
 	auto wallets = make_wallets (node); // Only the explicit refreshes below run a representative scan
 	auto first = wallets.all_wallets ().begin ()->second;
-	auto second = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, second);
+	auto second = wallets.create (nano::random_wallet_id ()).value ();
 	auto const & rep = nano::dev::genesis_key;
 	auto sign = wallets.signer ();
 	auto signer_count = [&] () {
@@ -1575,8 +1579,7 @@ TEST (wallets, destroyed_wallet_reads)
 
 	// A wallet with two accounts, so that none of the values checked below is what a new wallet reads as anyway
 	auto id = nano::random_wallet_id ();
-	auto wallet = wallets.create (id);
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = wallets.create (id).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
@@ -1627,8 +1630,7 @@ TEST (wallets, destroyed_wallet_writes)
 	auto wallets = make_wallets (node);
 
 	// A second wallet stays, as the other side of the moves and the source of a valid export
-	auto other = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, other);
+	auto other = wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair other_key;
 	ASSERT_TRUE (other->insert_adhoc (other_key.prv, nano::wallet::next_work::on_demand));
 	std::string json;
@@ -1637,8 +1639,7 @@ TEST (wallets, destroyed_wallet_writes)
 
 	// The wallet holds a key when it is destroyed while the test keeps its pointer
 	auto id = nano::random_wallet_id ();
-	auto wallet = wallets.create (id);
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = wallets.create (id).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 	ASSERT_TRUE (wallets.destroy (id));
@@ -1695,8 +1696,7 @@ TEST (wallets, destroyed_wallet_block_actions)
 	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
 	auto wallets = make_wallets (node);
 	auto id = nano::random_wallet_id ();
-	auto wallet = wallets.create (id);
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = wallets.create (id).value ();
 	auto const & source = nano::dev::genesis_key;
 	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
@@ -1733,8 +1733,7 @@ TEST (wallets, destroyed_wallet_running_send)
 	auto const running_send = [&] (std::optional<std::string> const & send_id) {
 		auto wallets = make_wallets (node);
 		auto id = nano::random_wallet_id ();
-		auto wallet = wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = wallets.create (id).value ();
 		ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
 		// The worker reports an action right before running it, which is after it checked the wallet: park it there
@@ -1786,8 +1785,7 @@ TEST (wallets, destroyed_wallet_running_precache)
 	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
 	auto wallets = make_wallets (node);
 	auto id = nano::random_wallet_id ();
-	auto wallet = wallets.create (id);
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = wallets.create (id).value ();
 
 	// The worker reports an action right before running it, which is after it checked the wallet: park it there, and count the actions it completes
 	nano::test::shared_gate gate;
@@ -1880,8 +1878,7 @@ TEST (wallets, destroy_waits_for_reads)
 	{
 		// A wallet of its own for every read, holding the account
 		auto id = nano::random_wallet_id ();
-		auto wallet = wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = wallets.create (id).value ();
 		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 		// Hold the read at its first access to the store
@@ -1924,7 +1921,7 @@ TEST (wallets, reload_closes_removed_wallet)
 
 	// A wallet created through wallets1 is picked up by a reload of wallets2, where the test holds it
 	auto id = nano::random_wallet_id ();
-	ASSERT_NE (nullptr, wallets1.create (id));
+	ASSERT_TRUE (wallets1.create (id));
 	wallets2.reload ();
 	auto held = wallets2.open (id);
 	ASSERT_NE (nullptr, held);
@@ -1968,8 +1965,7 @@ TEST (wallets, destroy_concurrent_operations)
 	{
 		// A wallet with one account, so that a read of its accounts tells a live wallet from a destroyed one
 		auto id = nano::random_wallet_id ();
-		auto wallet = wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = wallets.create (id).value ();
 		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 
 		// The reader lists the accounts and the writer adds one, each counting what it saw of the wallet
@@ -2039,8 +2035,7 @@ TEST (wallets, receive_cemented_send)
 
 	// The action worker of these wallets never starts, so a queued receive stays where the test can count it
 	auto wallets = make_wallets (node);
-	auto wallet = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
 	auto const & source = nano::dev::genesis_key;
 	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
 
@@ -2090,7 +2085,7 @@ TEST (wallets, destroy_unknown)
 
 	// The id of a wallet that is gone already
 	auto const id = nano::random_wallet_id ();
-	ASSERT_NE (nullptr, wallets.create (id));
+	ASSERT_TRUE (wallets.create (id));
 	ASSERT_TRUE (wallets.destroy (id));
 	ASSERT_EQ (nano::error_wallet::wallet_not_found, wallets.destroy (id).error ());
 
@@ -2113,8 +2108,7 @@ TEST (wallets, export_formats_after_store_read)
 	// Wallets on a backend that runs a hook when a read transaction is over
 	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
 	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
-	auto wallet = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
@@ -2172,10 +2166,8 @@ TEST (wallets, summary)
 	// Wallets that are never started, so that only the test refreshes their representatives, loading the node's own empty wallet from the shared store
 	auto wallets = make_wallets (node);
 	ASSERT_EQ (1, wallets.wallet_count ());
-	auto first = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, first);
-	auto second = wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, second);
+	auto first = wallets.create (nano::random_wallet_id ()).value ();
+	auto second = wallets.create (nano::random_wallet_id ()).value ();
 
 	// The first wallet holds the genesis representative and watches an account, the second holds a key without weight
 	ASSERT_TRUE (first->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
@@ -2341,7 +2333,7 @@ TEST (wallets, load_table_limit)
 		nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
 		for (auto i = 0; i < 3; ++i)
 		{
-			ASSERT_NE (nullptr, wallets.create (nano::random_wallet_id ()));
+			ASSERT_TRUE (wallets.create (nano::random_wallet_id ()));
 		}
 	}
 
@@ -2365,4 +2357,93 @@ TEST (wallets, load_table_limit)
 	ASSERT_EQ (2, wallets.wallet_count ());
 	ASSERT_EQ (nullptr, wallets.open (opened.front ()));
 	ASSERT_NE (nullptr, wallets.open (opened.back ()));
+}
+
+/*
+ * A store that has no room for another wallet's table refuses a new wallet and one from an export with the reason, and neither is added
+ * Destroying a wallet makes room for another one
+ */
+TEST (wallets, create_table_limit)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// A store of its own, with room for one wallet next to the backend's own table
+	nano::wallet::lmdb::wallets_backend_lmdb backend{ nano::unique_path () / "wallets.ldb", nano::lmdb_config{ .max_databases = 2 } };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const id = nano::random_wallet_id ();
+	auto const wallet = wallets.create (id).value ();
+	std::string json;
+	wallet->serialize_json (json);
+
+	// A second wallet does not fit, also when its export can be read
+	auto const refused = nano::random_wallet_id ();
+	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, wallets.create (refused).error ());
+	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, wallets.create_from_json (refused, json).error ());
+	ASSERT_EQ (nullptr, wallets.open (refused));
+	ASSERT_EQ (1, wallets.wallet_count ());
+
+	// It does once the first one is gone
+	ASSERT_TRUE (wallets.destroy (id));
+	ASSERT_TRUE (wallets.create_from_json (refused, json));
+	ASSERT_NE (nullptr, wallets.open (refused));
+}
+
+/*
+ * A failure that is neither the table limit nor an unreadable export is reported as wallet_create_failed, and no wallet is added
+ * That goes for an error without a code and for one of another kind, whatever its code's number would mean as a wallet's reason
+ */
+TEST (wallets, create_failed)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that can be made to fail, and an export that can be read
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const count = wallets.wallet_count ();
+	std::string json;
+	wallets.open (wallets.wallet_ids ().front ())->serialize_json (json);
+
+	// Each failure refuses both a new wallet and one from the export
+	auto const id = nano::random_wallet_id ();
+	std::vector<std::function<void ()>> const failures{
+		[] () { throw std::runtime_error ("no code"); },
+		[] () { throw std::system_error (static_cast<int> (nano::error_wallet::wallet_lmdb_max_dbs), std::generic_category ()); },
+	};
+	for (auto const & failure : failures)
+	{
+		backend.before_open = failure;
+		ASSERT_EQ (nano::error_wallet::wallet_create_failed, wallets.create (id).error ());
+		ASSERT_EQ (nano::error_wallet::wallet_create_failed, wallets.create_from_json (id, json).error ());
+		ASSERT_EQ (nullptr, wallets.open (id));
+		ASSERT_EQ (count, wallets.wallet_count ());
+	}
+
+	// Once the backend works again the id can still be used
+	backend.before_open = nullptr;
+	ASSERT_TRUE (wallets.create (id));
+	ASSERT_EQ (count + 1, wallets.wallet_count ());
+}
+
+/*
+ * A first start that cannot create its wallet returns the reason and leaves the config without an account
+ */
+TEST (configured_wallet, create_failed)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// An empty store that only has room for the backend's own table
+	nano::wallet::lmdb::wallets_backend_lmdb backend{ nano::unique_path () / "wallets.ldb", nano::lmdb_config{ .max_databases = 1 } };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+
+	// There is no wallet to open, and none can be created
+	nano::wallet_config config;
+	auto const opened = nano::wallet::open_configured_wallet (wallets, config);
+	ASSERT_FALSE (opened);
+	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, opened.error ());
+	ASSERT_EQ (0, wallets.wallet_count ());
+	ASSERT_TRUE (config.account.is_zero ());
 }

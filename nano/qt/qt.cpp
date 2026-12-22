@@ -472,16 +472,15 @@ nano_qt::wallets_viewer::wallets_viewer (nano_qt::wallet & wallet_a) :
 nano::wallet::wallet_result<void> nano_qt::wallets_viewer::add_wallet (std::optional<nano::raw_key> const & seed)
 {
 	auto const id = nano::random_wallet_id ();
-	auto created = wallet.node.wallets.create (id);
-	if (created == nullptr)
+	auto const created = wallet.node.wallets.create (id);
+	if (!created)
 	{
-		// create has logged the cause
-		return nano::error_wallet::wallet_create_failed;
+		return created.error ();
 	}
 	if (seed)
 	{
 		// Fails only on a locked wallet, and nothing else knows the new wallet's id to lock it
-		if (auto restored = created->change_seed (*seed); !restored)
+		if (auto restored = created.value ()->change_seed (*seed); !restored)
 		{
 			// The wallet is gone either way
 			std::ignore = wallet.node.wallets.destroy (id);

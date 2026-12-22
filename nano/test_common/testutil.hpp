@@ -455,5 +455,10 @@ namespace test
 	std::vector<std::shared_ptr<nano::block>> all_blocks (nano::node &);
 
 	nano::uint128_t minimum_principal_weight ();
+
+	/*
+	 * Creates wallets until the wallet store has no room for another one, as limited by the node's lmdb config
+	 */
+	void fill_wallet_store (nano::wallet::wallets &);
 }
 }

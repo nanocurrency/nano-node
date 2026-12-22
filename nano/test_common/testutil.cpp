@@ -1,13 +1,16 @@
 #include <nano/crypto_lib/random_pool.hpp>
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/lmdbconfig.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/network.hpp>
+#include <nano/node/nodeconfig.hpp>
 #include <nano/node/scheduler/component.hpp>
 #include <nano/node/scheduler/manual.hpp>
 #include <nano/node/scheduler/priority.hpp>
 #include <nano/node/transport/fake.hpp>
 #include <nano/node/vote_router.hpp>
+#include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/secure/ledger_set_cemented.hpp>
@@ -26,6 +29,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <numeric>
+#include <tuple>
 
 using namespace std::chrono_literals;
 
@@ -385,4 +389,17 @@ std::vector<std::shared_ptr<nano::block>> nano::test::all_blocks (nano::node & n
 nano::uint128_t nano::test::minimum_principal_weight ()
 {
 	return nano::dev::genesis->balance ().number () / nano::dev::network_params.network.principal_weight_factor;
+}
+
+void nano::test::fill_wallet_store (nano::wallet::wallets & wallets)
+{
+	// The backend takes one table for itself and every wallet another one, so all of these fit
+	auto const room = wallets.config.lmdb_config->max_databases - 1;
+	while (wallets.wallet_count () < room)
+	{
+		std::ignore = wallets.create (nano::random_wallet_id ()).value ();
+	}
+
+	// The next one does not fit
+	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, wallets.create (nano::random_wallet_id ()).error ());
 }

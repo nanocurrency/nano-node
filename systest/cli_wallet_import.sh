@@ -35,3 +35,21 @@ if [ "$status" -ne 1 ]; then
     echo "FAIL: importing a file that is no export exited with $status, expected 1" >&2
     exit 1
 fi
+
+# Forced into a wallet that does not exist, it is refused as well and the message says why.
+created=3333333333333333333333333333333333333333333333333333333333333333
+status=0
+message=$(cli --wallet_import --force true --wallet "$created" --file "$datadir/garbage.json" 2>&1 > /dev/null) || status=$?
+if [ "$status" -ne 1 ] || ! grep -q "Failed to import wallet" <<< "$message"; then
+    echo "FAIL: forcing the import of a file that is no export exited with $status and printed: $message" >&2
+    exit 1
+fi
+wallets=$(cli --wallet_list)
+if grep -q "$created" <<< "$wallets"; then
+    echo "FAIL: forcing the import of a file that is no export created a wallet" >&2
+    exit 1
+fi
+
+# The backup forced into the same wallet creates it with the accounts the backup holds.
+cli --wallet_import --force true --wallet "$created" --file "$datadir/backup.json"
+rpc "{\"action\":\"wallet_contains\",\"wallet\":\"$created\",\"account\":\"$additional\"}" | jq -e '.exists == "1"' > /dev/null

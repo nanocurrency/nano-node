@@ -895,8 +895,8 @@ TEST (wallet, move_accounts)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
-	auto wallet1 (node.wallets.create (nano::random_wallet_id ()));
-	auto wallet2 (node.wallets.create (nano::random_wallet_id ()));
+	auto wallet1 = node.wallets.create (nano::random_wallet_id ()).value ();
+	auto wallet2 = node.wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key1, key2;
 	wallet2->insert_adhoc (key1.prv);
 	wallet2->insert_adhoc (key2.prv);
@@ -922,8 +922,8 @@ TEST (wallet, move_accounts_locked)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
-	auto wallet1 (node.wallets.create (nano::random_wallet_id ()));
-	auto wallet2 (node.wallets.create (nano::random_wallet_id ()));
+	auto wallet1 = node.wallets.create (nano::random_wallet_id ()).value ();
+	auto wallet2 = node.wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key1;
 	wallet2->insert_adhoc (key1.prv);
 
@@ -1549,8 +1549,7 @@ TEST (wallet_store, import_json_watch_only)
 {
 	nano::test::system system (1);
 	auto source = system.wallet (0);
-	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, destination);
+	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 
 	// The source watches two accounts, and the destination already owns the second one
 	nano::keypair watched, already_owned;
@@ -1625,8 +1624,7 @@ TEST (wallet, move_accounts_batch)
 {
 	nano::test::system system (1);
 	auto source = system.wallet (0);
-	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, destination);
+	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 
 	// The source owns two keys and watches a third account
 	nano::keypair first, last, watched, missing;
@@ -1702,8 +1700,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 {
 	nano::test::system system (1);
 	auto destination = system.wallet (0);
-	auto source = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, source);
+	auto source = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 
 	// The destination holds a seed account with cached work, and the source holds the same key as an imported one
 	auto account = destination->insert_deterministic (nano::wallet::next_work::on_demand);

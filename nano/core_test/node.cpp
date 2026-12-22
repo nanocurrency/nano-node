@@ -119,7 +119,7 @@ TEST (node, password_fanout)
 	nano::work_pool pool{ nano::dev::network_params.network, std::numeric_limits<unsigned>::max () };
 	config.password_fanout = 10;
 	auto & node = *system.add_node (config);
-	auto wallet (node.wallets.create (100));
+	auto wallet = node.wallets.create (100).value ();
 	ASSERT_EQ (10, wallet->store.password.values.size ());
 }
 

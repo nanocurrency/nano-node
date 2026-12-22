@@ -548,10 +548,10 @@ public:
 	// Wallet management
 	// Wallet with the id, null when there is none
 	std::shared_ptr<wallet> open (nano::wallet_id const &);
-	// Creates an empty wallet under an id no wallet has yet, null when the store could not take it
-	std::shared_ptr<wallet> create (nano::wallet_id const &);
-	// Creates a wallet from its JSON export under an id no wallet has yet, null when the export or the store refused it
-	std::shared_ptr<wallet> create_from_json (nano::wallet_id const &, std::string const & json);
+	// Creates an empty wallet under an id no wallet has yet, or returns the reason the store did not take it
+	[[nodiscard]] auto create (nano::wallet_id const &) -> result<std::shared_ptr<wallet>>;
+	// Creates a wallet from its JSON export under an id no wallet has yet, or returns the reason: an export that cannot be read or a store that did not take the wallet
+	[[nodiscard]] auto create_from_json (nano::wallet_id const &, std::string const & json) -> result<std::shared_ptr<wallet>>;
 	// Destroys the wallet with the id and everything it holds, refusing an id no wallet has
 	[[nodiscard]] result<void> destroy (nano::wallet_id const &);
 	// Opens the wallets added to the store and closes those removed from it since they were loaded
@@ -648,6 +648,9 @@ public:
 	static nano::uint128_t const high_priority;
 
 private:
+	// Adds the wallet that construct makes under an id no wallet has yet, or returns the reason construct threw
+	auto create_impl (nano::wallet_id const &, std::function<std::shared_ptr<wallet> (nano::store::write_transaction &)> const & construct) -> result<std::shared_ptr<wallet>>;
+
 	// Rescans the local representatives periodically, logging the ones the first scan finds
 	void run_reps_scan ();
 	// Logs the local representatives found so far
