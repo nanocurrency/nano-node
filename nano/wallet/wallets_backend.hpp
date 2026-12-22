@@ -24,7 +24,9 @@ public:
 	virtual nano::store::write_transaction tx_begin_write () = 0;
 
 	// Per-wallet sub-tables
+	// Opens the wallet's table, making it when there is none, or throws: a std::system_error holding wallet_lmdb_max_dbs when there is no room for another table, a plain std::runtime_error otherwise
 	virtual wallet_handle wallet_open_or_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) = 0;
+	// Deletes the wallet's table with every entry in it and empties the handle
 	virtual void wallet_drop (nano::store::write_transaction const &, wallet_handle &) = 0;
 
 	// KV on a sub-table. Keys and values are opaque byte ranges; callers convert to/from typed values

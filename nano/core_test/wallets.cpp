@@ -2,6 +2,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/config.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/result.hpp>
 #include <nano/lib/walletconfig.hpp>
 #include <nano/node/active_elections.hpp>
@@ -16,6 +17,7 @@
 #include <nano/test_common/hooked_wallets_backend.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
+#include <nano/wallet/lmdb/wallets_backend_lmdb.hpp>
 
 #include <gtest/gtest.h>
 
@@ -2321,4 +2323,46 @@ TEST (wallets, actions_refused_when_requested)
 	EXPECT_EQ (reasons (3, std::nullopt), request (genesis.pub));
 	EXPECT_EQ (queued + 3, wallets.actions.size ());
 	wallets.stop ();
+}
+
+/*
+ * A store with more wallets than its table limit has room for opens the ones that fit and leaves the rest out, when it is loaded and when it is reloaded
+ * A wallet left out is opened by a later reload, once there is room for it
+ */
+TEST (wallets, load_table_limit)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	auto const path = nano::unique_path () / "wallets.ldb";
+
+	// A store of its own with three wallets, made while it had room for them
+	{
+		nano::wallet::lmdb::wallets_backend_lmdb backend{ path };
+		nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+		for (auto i = 0; i < 3; ++i)
+		{
+			ASSERT_NE (nullptr, wallets.create (nano::random_wallet_id ()));
+		}
+	}
+
+	// Loaded with room for two of them next to the backend's own table, it opens two
+	nano::wallet::lmdb::wallets_backend_lmdb backend{ path, nano::lmdb_config{ .max_databases = 3 } };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	ASSERT_EQ (2, wallets.wallet_count ());
+
+	// A reload does not get the third one open either, and keeps the two
+	auto const opened = wallets.wallet_ids ();
+	wallets.reload ();
+	ASSERT_EQ (2, wallets.wallet_count ());
+	for (auto const & id : opened)
+	{
+		ASSERT_NE (nullptr, wallets.open (id));
+	}
+
+	// Destroying one of the two leaves its room to the third
+	ASSERT_TRUE (wallets.destroy (opened.front ()));
+	wallets.reload ();
+	ASSERT_EQ (2, wallets.wallet_count ());
+	ASSERT_EQ (nullptr, wallets.open (opened.front ()));
+	ASSERT_NE (nullptr, wallets.open (opened.back ()));
 }

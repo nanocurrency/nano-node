@@ -28,8 +28,9 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <future>
-#include <stdexcept>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 
@@ -107,21 +108,21 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 		{
 			boost::property_tree::read_json (istream, wallet_l);
 		}
-		catch (...)
+		catch (boost::property_tree::json_parser_error const &)
 		{
-			throw std::runtime_error ("Failed to parse wallet JSON");
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to parse wallet JSON");
 		}
 		for (auto i (wallet_l.begin ()), n (wallet_l.end ()); i != n; ++i)
 		{
 			nano::account key;
 			if (key.decode_hex (i->first))
 			{
-				throw std::runtime_error ("Failed to decode wallet key hex");
+				throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet key hex");
 			}
 			nano::raw_key value;
 			if (value.decode_hex (wallet_l.get<std::string> (i->first)))
 			{
-				throw std::runtime_error ("Failed to decode wallet value hex");
+				throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet value hex");
 			}
 			entry_put_raw (transaction_a, key, nano::wallet::wallet_value (value, 0));
 		}
@@ -133,7 +134,7 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 		missing |= !backend.entry_exists (transaction_a, handle, representative_special);
 		if (missing)
 		{
-			throw std::runtime_error ("Wallet is missing required entries");
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Wallet is missing required entries");
 		}
 		nano::raw_key key;
 		key.clear ();

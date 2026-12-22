@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <future>
+#include <system_error>
 #include <tuple>
 
 using namespace std::chrono_literals;
@@ -2942,4 +2943,60 @@ TEST (wallet, remove_account_locked)
 	ASSERT_TRUE (wallet->enter_password (""));
 	ASSERT_TRUE (wallet->remove_account (key.pub));
 	ASSERT_FALSE (wallet->exists (key.pub));
+}
+
+/*
+ * An export that cannot be read as a wallet is refused as wallet_import_failed, by an error that also names what is wrong with it
+ * The store takes nothing over from it, so the same path is free for an export that can be read
+ */
+TEST (wallet_store, unreadable_json)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto const entries = wallet.entries (transaction);
+
+	struct unreadable_export
+	{
+		std::string json;
+		std::string detail; // What the error says is wrong with it
+	};
+	std::vector<unreadable_export> exports{
+		{ "not a wallet", "Failed to parse wallet JSON" },
+		{ R"({ "not hex": "00" })", "Failed to decode wallet key hex" },
+		{ R"({ "00": "not hex" })", "Failed to decode wallet value hex" },
+	};
+
+	// An export of the wallet above without one of the entries a wallet cannot do without, for each of them
+	for (auto const & required : { nano::wallet::wallet_store::version_special, nano::wallet::wallet_store::salt_special, nano::wallet::wallet_store::wallet_key_special, nano::wallet::wallet_store::check_special, nano::wallet::wallet_store::representative_special })
+	{
+		auto incomplete = entries;
+		ASSERT_EQ (1, std::erase_if (incomplete, [&required] (auto const & entry) { return entry.first == required; }));
+		std::string json;
+		nano::wallet::wallet_store::serialize_json (incomplete, json);
+		exports.push_back ({ json, "Wallet is missing required entries" });
+	}
+
+	// Each of them is refused with the reason, and the error names what is wrong
+	for (auto const & unreadable : exports)
+	{
+		try
+		{
+			nano::wallet::wallet_store refused (kdf, transaction, backend, 1, "1", unreadable.json);
+			FAIL () << "read as a wallet: " << unreadable.json;
+		}
+		catch (std::system_error const & error)
+		{
+			ASSERT_EQ (nano::error_wallet::wallet_import_failed, error.code ());
+			ASSERT_NE (std::string::npos, std::string{ error.what () }.find (unreadable.detail)) << error.what ();
+		}
+	}
+
+	// The complete export is read under the path they were refused at
+	std::string json;
+	nano::wallet::wallet_store::serialize_json (entries, json);
+	nano::wallet::wallet_store imported (kdf, transaction, backend, 1, "1", json);
+	ASSERT_EQ (entries.size (), imported.entries (transaction).size ());
+	ASSERT_TRUE (imported.valid_password (transaction));
 }

@@ -89,7 +89,9 @@ public:
 	};
 
 public:
+	// Opens the wallet at the path, making it when there is none, or throws what the backend threw for its table
 	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
+	// Makes the wallet at the path from its JSON export, or throws: what the backend threw for its table, or a std::system_error holding wallet_import_failed when the export cannot be read as a wallet
 	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
 
 	// Returns a cipher if the password decrypts the wallet key correctly.
