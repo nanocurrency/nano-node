@@ -74,6 +74,7 @@ add_executable(
   migrations.cpp
   network.cpp
   network_functions.cpp
+  network_params.cpp
   network_reachout.cpp
   node.cpp
   node_config.cpp

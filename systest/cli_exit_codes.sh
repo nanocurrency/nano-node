@@ -26,5 +26,16 @@ expect_failure --generate_config invalid
 echo "[node" > $DATADIR/config-node.toml
 expect_failure --database_info
 
+# a genesis block or account for the test network that cannot be read fails every command, whatever the network, and the error names the variable
+# 5 is JSON but not a block, and hex but too short for an account
+for variable in NANO_TEST_GENESIS_BLOCK NANO_TEST_GENESIS_PUB; do
+    status=0
+    message=$(env "$variable=5" $NANO_NODE_EXE --key_create 2>&1) || status=$?
+    if [ "$status" -ne 1 ] || ! grep -q "Invalid $variable: 5" <<< "$message"; then
+        echo "FAIL: $variable=5 exited with $status and printed: $message" >&2
+        exit 1
+    fi
+done
+
 # if it got this far then it is a pass
 exit 0
