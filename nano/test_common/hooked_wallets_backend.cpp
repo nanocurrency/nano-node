@@ -19,6 +19,22 @@ private:
 	nano::test::hooked_wallets_backend const & backend;
 	std::optional<nano::store::read_transaction> inner;
 };
+
+// Write transaction of the wrapped backend that tells the hooked one when it is committed
+class hooked_write_transaction_impl final : public nano::store::write_transaction_impl
+{
+public:
+	hooked_write_transaction_impl (nano::test::hooked_wallets_backend const &, nano::store::write_transaction inner);
+
+	void * get_handle () const override;
+	void commit () override;
+	void renew () override;
+	bool contains (nano::store::table) const override;
+
+private:
+	nano::test::hooked_wallets_backend const & backend;
+	nano::store::write_transaction inner;
+};
 }
 
 /*
@@ -59,6 +75,42 @@ void hooked_read_transaction_impl::renew ()
 }
 
 /*
+ * hooked_write_transaction_impl
+ */
+
+hooked_write_transaction_impl::hooked_write_transaction_impl (nano::test::hooked_wallets_backend const & backend_a, nano::store::write_transaction inner_a) :
+	nano::store::write_transaction_impl{ inner_a.store_id () },
+	backend{ backend_a },
+	inner{ std::move (inner_a) }
+{
+}
+
+void * hooked_write_transaction_impl::get_handle () const
+{
+	return inner.get_handle ();
+}
+
+void hooked_write_transaction_impl::commit ()
+{
+	inner.commit ();
+
+	if (backend.after_commit)
+	{
+		backend.after_commit ();
+	}
+}
+
+void hooked_write_transaction_impl::renew ()
+{
+	inner.renew ();
+}
+
+bool hooked_write_transaction_impl::contains (nano::store::table table) const
+{
+	return inner.contains (table);
+}
+
+/*
  * hooked_wallets_backend
  */
 
@@ -77,12 +129,21 @@ void nano::test::hooked_wallets_backend::notify () const
 
 nano::store::read_transaction nano::test::hooked_wallets_backend::tx_begin_read () const
 {
-	return nano::store::read_transaction{ std::make_unique<hooked_read_transaction_impl> (*this, inner.tx_begin_read ()) };
+	nano::store::read_transaction transaction{ std::make_unique<hooked_read_transaction_impl> (*this, inner.tx_begin_read ()) };
+	if (after_begin_read)
+	{
+		after_begin_read ();
+	}
+	return transaction;
 }
 
 nano::store::write_transaction nano::test::hooked_wallets_backend::tx_begin_write ()
 {
-	return inner.tx_begin_write ();
+	if (before_begin_write)
+	{
+		before_begin_write ();
+	}
+	return nano::store::write_transaction{ std::make_unique<hooked_write_transaction_impl> (*this, inner.tx_begin_write ()) };
 }
 
 nano::wallet::wallet_handle nano::test::hooked_wallets_backend::wallet_open_or_create (nano::store::write_transaction const & txn, std::string const & wallet_id_hex)

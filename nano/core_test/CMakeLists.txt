@@ -137,6 +137,7 @@ add_executable(
   vote_router.cpp
   wallet.cpp
   wallet_result.cpp
+  wallet_table.cpp
   wallets.cpp
   wallets_backend.cpp
   websocket.cpp
