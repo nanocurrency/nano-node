@@ -153,7 +153,7 @@ TEST (rpc, wallet_concurrent_destroy)
 	for (auto i = 0; i < 8; ++i)
 	{
 		auto id (nano::random_wallet_id ());
-		ASSERT_NE (nullptr, node->wallets.create (id));
+		ASSERT_TRUE (node->wallets.create (id));
 		requests.push_back (wallet_destroy_request (id));
 	}
 	auto responses = wait_responses (system, rpc_ctx, requests);
@@ -178,7 +178,7 @@ TEST (rpc, wallet_concurrent_destroy_same)
 	for (auto round = 0; round < 10; ++round)
 	{
 		auto id (nano::random_wallet_id ());
-		ASSERT_NE (nullptr, node->wallets.create (id));
+		ASSERT_TRUE (node->wallets.create (id));
 
 		std::vector<boost::property_tree::ptree> requests (8, wallet_destroy_request (id));
 		auto responses = wait_responses (system, rpc_ctx, requests);
@@ -211,8 +211,7 @@ TEST (rpc, wallet_concurrent_create_destroy_read)
 
 	// Stable wallet targeted by the read requests while other wallets churn
 	auto stable_id (nano::random_wallet_id ());
-	auto stable_wallet = node->wallets.create (stable_id);
-	ASSERT_NE (nullptr, stable_wallet);
+	auto stable_wallet = node->wallets.create (stable_id).value ();
 	ASSERT_TRUE (stable_wallet->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
 
 	auto const initial_count = node->wallets.wallet_count ();
@@ -224,8 +223,7 @@ TEST (rpc, wallet_concurrent_create_destroy_read)
 		// A fresh wallet whose only account is moved into the stable wallet mid-batch
 		nano::keypair key;
 		auto source_id (nano::random_wallet_id ());
-		auto source_wallet = node->wallets.create (source_id);
-		ASSERT_NE (nullptr, source_wallet);
+		auto source_wallet = node->wallets.create (source_id).value ();
 		ASSERT_TRUE (source_wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
 
 		std::vector<boost::property_tree::ptree> requests;
@@ -296,8 +294,7 @@ TEST (rpc, wallet_concurrent_lock_create)
 	auto const rpc_ctx = add_rpc (system, node, { .num_ipc_connections = ipc_connections });
 
 	auto wallet_id (nano::random_wallet_id ());
-	auto wallet = node->wallets.create (wallet_id);
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = node->wallets.create (wallet_id).value ();
 
 	auto const rounds = 5;
 	for (auto round = 0; round < rounds; ++round)
@@ -361,8 +358,7 @@ TEST (rpc, wallet_concurrent_destroy_use)
 	{
 		// A wallet with an account, used from both sides of the destroy request
 		auto id (nano::random_wallet_id ());
-		auto wallet = node->wallets.create (id);
-		ASSERT_NE (nullptr, wallet);
+		auto wallet = node->wallets.create (id).value ();
 		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
 
 		std::vector<boost::property_tree::ptree> requests;
@@ -430,8 +426,7 @@ TEST (rpc, account_remove_concurrent)
 	auto node = add_ipc_enabled_node (system);
 	auto const rpc_ctx = add_rpc (system, node, { .num_ipc_connections = ipc_connections });
 	auto id (nano::random_wallet_id ());
-	auto wallet = node->wallets.create (id);
-	ASSERT_NE (nullptr, wallet);
+	auto wallet = node->wallets.create (id).value ();
 
 	// Repeated rounds give the removals more chances to overlap
 	for (auto round = 0; round < 10; ++round)

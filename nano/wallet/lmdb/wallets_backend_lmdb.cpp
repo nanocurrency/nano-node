@@ -1,3 +1,4 @@
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/store/lmdb/common.hpp>
@@ -7,6 +8,7 @@
 #include <nano/wallet/lmdb/wallets_backend_lmdb.hpp>
 
 #include <stdexcept>
+#include <system_error>
 
 namespace nano::wallet::lmdb
 {
@@ -36,7 +38,17 @@ wallet_handle wallets_backend_lmdb::wallet_open_or_create (nano::store::write_tr
 	auto status = mdb_dbi_open (environment.tx (wallet_txn), wallet_id_hex.c_str (), MDB_CREATE, &dbi);
 	if (!nano::store::lmdb::success (status))
 	{
-		throw std::runtime_error ("Failed to open wallet database '" + wallet_id_hex + "': " + nano::store::lmdb::error_string (status));
+		auto const detail = "Failed to open wallet database '" + wallet_id_hex + "': " + nano::store::lmdb::error_string (status);
+		if (status == MDB_DBS_FULL)
+		{
+			// The environment has as many tables open as its max_databases setting allows
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_lmdb_max_dbs), detail);
+		}
+		else
+		{
+			// Any other refusal has no reason of its own
+			throw std::runtime_error (detail);
+		}
 	}
 	return wallet_handle{ dbi };
 }

@@ -21,6 +21,8 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <nano/qt_test/QTest>
 #include <thread>
 
@@ -88,7 +90,7 @@ TEST (qt_wallet, construction)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ());
+	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 	auto key_result = wallet_l->insert_deterministic ();
 	ASSERT_TRUE (key_result);
 	auto key = key_result.value ();
@@ -107,7 +109,7 @@ TEST (qt_wallet, DISABLED_status)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ());
+	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet_l->insert_adhoc (key.prv));
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key.pub);
@@ -140,7 +142,7 @@ TEST (qt_wallet, status_with_peer)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (2);
-	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ());
+	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet_l->insert_adhoc (key.prv));
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key.pub);
@@ -164,7 +166,7 @@ TEST (qt_wallet, startup_balance)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto wallet_l (system.nodes[0]->wallets.create (nano::random_wallet_id ()));
+	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet_l->insert_adhoc (key.prv));
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key.pub));
@@ -178,7 +180,7 @@ TEST (qt_wallet, select_account)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ());
+	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 	auto key1 = wallet_l->insert_deterministic ().value ();
 	auto key2 = wallet_l->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key1);
@@ -210,7 +212,7 @@ TEST (qt_wallet, main)
 {
 	nano_qt::eventloop_processor processor;
 	nano::test::system system (1);
-	auto wallet_l (system.nodes[0]->wallets.create (nano::random_wallet_id ()));
+	auto wallet_l = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key;
 	ASSERT_TRUE (wallet_l->insert_adhoc (key.prv));
 	auto wallet (std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key.pub));
@@ -1244,7 +1246,7 @@ TEST (qt_wallet, select_account_observer)
 	nano::test::system system (1);
 	// A wallet with a known id and two accounts to pick from
 	auto const id = nano::random_wallet_id ();
-	auto wallet_l = system.nodes[0]->wallets.create (id);
+	auto wallet_l = system.nodes[0]->wallets.create (id).value ();
 	auto key1 = wallet_l->insert_deterministic ().value ();
 	auto key2 = wallet_l->insert_deterministic ().value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, *system.nodes[0], wallet_l, key1);
@@ -1284,10 +1286,10 @@ TEST (qt_wallet, use_wallet)
 	auto & node = *system.nodes[0];
 	// The wallet starts on a wallet with a fresh account, a second wallet holds genesis
 	auto const id1 = nano::random_wallet_id ();
-	auto wallet1 = node.wallets.create (id1);
+	auto wallet1 = node.wallets.create (id1).value ();
 	auto key1 = wallet1->insert_deterministic ().value ();
 	auto const id2 = nano::random_wallet_id ();
-	auto wallet2 = node.wallets.create (id2);
+	auto wallet2 = node.wallets.create (id2).value ();
 	ASSERT_TRUE (wallet2->insert_adhoc (nano::dev::genesis_key.prv));
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, wallet1, key1);
 	wallet->start ();
@@ -1344,7 +1346,7 @@ TEST (qt_wallet, use_wallet_without_accounts)
 	auto key = system_wallet->insert_deterministic ().value ();
 	// A wallet without accounts, unlocked like every new wallet so it can create one
 	auto const id = nano::random_wallet_id ();
-	auto empty = node.wallets.create (id);
+	auto empty = node.wallets.create (id).value ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
 	wallet->start ();
 	// Fills the wallets screen, which use_wallet picks from
@@ -1372,7 +1374,7 @@ TEST (qt_wallet, use_wallet_destroyed)
 	auto key = system_wallet->insert_deterministic ().value ();
 	// A second wallet, listed on the wallets screen
 	auto const id = nano::random_wallet_id ();
-	ASSERT_NE (nullptr, node.wallets.create (id));
+	ASSERT_TRUE (node.wallets.create (id));
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
 	wallet->start ();
 	wallet->wallets_viewer.refresh ();
@@ -1400,17 +1402,17 @@ TEST (qt_wallet, use_wallet_lock_state)
 	auto & node = *system.nodes[0];
 	// A wallet without a password, the one shown first
 	auto const id_open = nano::random_wallet_id ();
-	auto open = node.wallets.create (id_open);
+	auto open = node.wallets.create (id_open).value ();
 	auto key = open->insert_deterministic ().value ();
 	// A locked wallet with an account
 	auto const id_locked = nano::random_wallet_id ();
-	auto locked = node.wallets.create (id_locked);
+	auto locked = node.wallets.create (id_locked).value ();
 	ASSERT_TRUE (locked->insert_deterministic ());
 	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A locked wallet without accounts
 	auto const id_empty = nano::random_wallet_id ();
-	auto empty = node.wallets.create (id_empty);
+	auto empty = node.wallets.create (id_empty).value ();
 	ASSERT_TRUE (empty->rekey ("password"));
 	empty->lock ();
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, open, key);
@@ -1467,13 +1469,13 @@ TEST (qt_wallet, use_wallet_clears_typed_input)
 	auto & node = *system.nodes[0];
 	// The wallet shown first is locked, so its unlock field takes input
 	auto const id_locked = nano::random_wallet_id ();
-	auto locked = node.wallets.create (id_locked);
+	auto locked = node.wallets.create (id_locked).value ();
 	auto key = locked->insert_deterministic ().value ();
 	ASSERT_TRUE (locked->rekey ("password"));
 	locked->lock ();
 	// A second wallet to switch to
 	auto const id_other = nano::random_wallet_id ();
-	auto other = node.wallets.create (id_other);
+	auto other = node.wallets.create (id_other).value ();
 	ASSERT_TRUE (other->insert_deterministic ());
 	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, locked, key);
 	wallet->start ();
@@ -1590,4 +1592,127 @@ TEST (qt_wallet, restore_wallet)
 	// The wallet shown before keeps its seed and accounts
 	ASSERT_EQ (system_seed, system_wallet->get_seed ().value ());
 	ASSERT_TRUE (system_wallet->exists (key));
+}
+
+/*
+ * When the wallet store has no room for another wallet, Create wallet and Restore wallet from seed say on the button which setting to raise.
+ * The shown wallet stays, no pick is reported and the seed is left in its field.
+ */
+TEST (qt_wallet, create_wallet_table_limit)
+{
+	nano_qt::eventloop_processor processor;
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	// The wallet starts on the test system's wallet
+	auto system_wallet = system.wallet (0);
+	auto key = system_wallet->insert_deterministic ().value ();
+	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
+	wallet->start ();
+	// Records every pick the wallet reports
+	std::vector<selection> selections;
+	wallet->selection_observer = [&selections] (nano::wallet_id const & wallet_id, nano::account const & account) {
+		selections.push_back ({ wallet_id, account });
+	};
+	// No other wallet fits into the store
+	nano::test::fill_wallet_store (node.wallets);
+	auto const count = node.wallets.wallet_count ();
+	auto const reason = make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ();
+
+	// Creating one says why it fails
+	QTest::mouseClick (wallet->wallets_viewer.create_wallet, Qt::LeftButton);
+	ASSERT_EQ (reason, wallet->wallets_viewer.create_wallet->text ().toStdString ());
+
+	// So does restoring one, which keeps the seed for another try
+	auto const seed = nano::keypair ().prv;
+	QTest::keyClicks (wallet->wallets_viewer.seed, seed.to_string ().c_str ());
+	QTest::mouseClick (wallet->wallets_viewer.restore_wallet, Qt::LeftButton);
+	ASSERT_EQ (reason, wallet->wallets_viewer.restore_wallet->text ().toStdString ());
+	ASSERT_EQ (seed.to_string (), wallet->wallets_viewer.seed->text ().toStdString ());
+
+	// Nothing was added or shown
+	ASSERT_EQ (count, node.wallets.wallet_count ());
+	ASSERT_EQ (system_wallet, wallet->wallet_m);
+	ASSERT_EQ (key, wallet->account);
+	ASSERT_TRUE (selections.empty ());
+}
+
+/*
+ * When an export is not taken over, the import screen shows the reason on its button for a while and marks the password only if that is what was wrong.
+ * The fields keep what was typed for another try. Each try starts without the marks of the one before, and one that works clears the fields.
+ */
+TEST (qt_wallet, import_failed)
+{
+	nano_qt::eventloop_processor processor;
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	// The wallet starts on the test system's wallet
+	auto system_wallet = system.wallet (0);
+	auto key = system_wallet->insert_deterministic ().value ();
+	auto wallet = std::make_shared<nano_qt::wallet> (*test_application, processor, node, system_wallet, key);
+	wallet->start ();
+	auto & screen = wallet->import;
+	// The export of another wallet, which has a password of its own, and a file that is no export
+	auto const exported_id = nano::random_wallet_id ();
+	auto exported = node.wallets.create (exported_id).value ();
+	nano::keypair const exported_key;
+	ASSERT_TRUE (exported->insert_adhoc (exported_key.prv));
+	ASSERT_TRUE (exported->rekey ("secret"));
+	std::string json;
+	exported->serialize_json (json);
+	auto const directory = nano::unique_path ();
+	std::filesystem::create_directories (directory);
+	auto const export_file = directory / "export.json";
+	std::ofstream{ export_file } << json;
+	auto const garbage_file = directory / "garbage.json";
+	std::ofstream{ garbage_file } << "not a wallet";
+	// Fills in a file and a password and clicks Import
+	auto import_file = [&screen] (std::filesystem::path const & file, std::string const & password) {
+		screen.filename->setText (QString::fromStdString (file.string ()));
+		screen.password->setText (QString::fromStdString (password));
+		QTest::mouseClick (screen.perform, Qt::LeftButton);
+	};
+	// The timer that puts the button back, which the test runs out by hand
+	auto * const restore = screen.perform->findChild<QTimer *> ();
+	ASSERT_NE (nullptr, restore);
+	// How a field looks when it is marked and when it is not
+	std::string const marked = "QLineEdit { color: red }";
+	std::string const unmarked = "QLineEdit { color: black }";
+
+	// A file that is no export is reported as one, and the password is not blamed
+	import_file (garbage_file, "secret");
+	ASSERT_EQ (make_error_code (nano::error_wallet::wallet_import_failed).message (), screen.perform->text ().toStdString ());
+	ASSERT_EQ (unmarked, screen.password->styleSheet ().toStdString ());
+	ASSERT_TRUE (restore->isActive ());
+
+	// A password that does not unlock the export is marked, and the reason stays although the button was about to be put back
+	restore->start (0);
+	import_file (export_file, "wrong");
+	test_application->processEvents ();
+	ASSERT_EQ (make_error_code (nano::error_wallet::invalid_password).message (), screen.perform->text ().toStdString ());
+	ASSERT_EQ (marked, screen.password->styleSheet ().toStdString ());
+
+	// Once its time is up the button is put back
+	restore->start (0);
+	ASSERT_TIMELY (5s, (test_application->processEvents (), screen.perform->text () == "Import"));
+
+	// A file that is not there is marked itself, and the password no longer is
+	import_file (directory / "missing.json", "secret");
+	ASSERT_EQ (marked, screen.filename->styleSheet ().toStdString ());
+	ASSERT_EQ (unmarked, screen.password->styleSheet ().toStdString ());
+
+	// In a full store the reason is the lack of room, and both fields keep what was typed
+	nano::test::fill_wallet_store (node.wallets);
+	import_file (export_file, "secret");
+	ASSERT_EQ (make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message (), screen.perform->text ().toStdString ());
+	ASSERT_EQ (unmarked, screen.filename->styleSheet ().toStdString ());
+	ASSERT_EQ (unmarked, screen.password->styleSheet ().toStdString ());
+	ASSERT_FALSE (system_wallet->exists (exported_key.pub));
+
+	// Once there is room a click alone imports the same file, puts the button back at once and clears both fields
+	ASSERT_TRUE (node.wallets.destroy (exported_id));
+	QTest::mouseClick (screen.perform, Qt::LeftButton);
+	ASSERT_TRUE (system_wallet->exists (exported_key.pub));
+	ASSERT_EQ ("Import", screen.perform->text ().toStdString ());
+	ASSERT_TRUE (screen.filename->text ().isEmpty ());
+	ASSERT_TRUE (screen.password->text ().isEmpty ());
 }

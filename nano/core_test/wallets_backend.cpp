@@ -1,4 +1,6 @@
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/lib/utility.hpp>
@@ -17,7 +19,9 @@
 #include <filesystem>
 #include <memory>
 #include <set>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -661,4 +665,57 @@ TEST (wallets_backend, entry_count)
 	auto read_txn = backend->tx_begin_read ();
 	ASSERT_EQ (1, backend->entry_count (read_txn, handle_a));
 	ASSERT_EQ (1, backend->entry_count (read_txn, handle_b));
+}
+
+/*
+ * The backend opens as many tables as its max_databases setting allows, one of them its own
+ * A wallet's table past that limit is refused with the reason, which leaves the open tables usable, and fits once another one is dropped
+ */
+TEST (wallets_backend, wallet_open_or_create_table_limit)
+{
+	// Room for the tables of two wallets
+	nano::wallet::lmdb::wallets_backend_lmdb backend{ nano::unique_path () / "wallet.ldb", nano::lmdb_config{ .max_databases = 3 } };
+	auto wallet_txn = backend.tx_begin_write ();
+	auto const id = nano::random_wallet_id ().to_string ();
+	auto handle = backend.wallet_open_or_create (wallet_txn, id);
+	auto dropped = backend.wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+
+	// The table of a third one is refused
+	auto const refused = nano::random_wallet_id ().to_string ();
+	try
+	{
+		backend.wallet_open_or_create (wallet_txn, refused);
+		FAIL () << "a table past the limit was opened";
+	}
+	catch (std::system_error const & error)
+	{
+		ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, error.code ());
+	}
+
+	// Opening a table that is open already takes no more room
+	ASSERT_EQ (handle, backend.wallet_open_or_create (wallet_txn, id));
+
+	// A dropped table leaves its room to the one refused before
+	backend.wallet_drop (wallet_txn, dropped);
+	ASSERT_TRUE (backend.wallet_open_or_create (wallet_txn, refused).valid ());
+}
+
+/*
+ * A table that LMDB refuses for anything but the limit fails with an error that holds no reason, so that nobody is told to raise the limit
+ */
+TEST (wallets_backend, wallet_open_or_create_refused)
+{
+	auto backend = make_wallets_backend ();
+	auto wallet_txn = backend->tx_begin_write ();
+	try
+	{
+		// LMDB takes no table name of this length
+		backend->wallet_open_or_create (wallet_txn, std::string (1024, '0'));
+		FAIL () << "a table with an overlong name was opened";
+	}
+	catch (std::runtime_error const & error)
+	{
+		// An error with a reason would be a std::system_error
+		ASSERT_EQ (nullptr, dynamic_cast<std::system_error const *> (&error)) << error.what ();
+	}
 }

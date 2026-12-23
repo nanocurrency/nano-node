@@ -1289,8 +1289,9 @@ int main (int argc, char * const * argv)
 			}
 			// Insert representative
 			std::cout << "Initializing representative\n";
-			auto wallet (node1->wallets.create (nano::random_wallet_id ()));
-			wallet->insert_adhoc (nano::dev::genesis_key.prv);
+			auto const created = node1->wallets.create (nano::random_wallet_id ());
+			release_assert (created, make_error_code (created.error ()).message ());
+			created.value ()->insert_adhoc (nano::dev::genesis_key.prv);
 			node2->network.merge_peer (node1->network.endpoint ());
 			while (node2->rep_crawler.representative_count () == 0)
 			{

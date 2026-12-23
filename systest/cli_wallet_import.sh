@@ -27,11 +27,37 @@ rpc "{\"action\":\"wallet_change_seed\",\"wallet\":\"$destination\",\"seed\":\"2
 rpc "{\"action\":\"wallet_contains\",\"wallet\":\"$destination\",\"account\":\"$original\"}" | jq -e '.exists == "0"' > /dev/null
 rpc "{\"action\":\"wallet_contains\",\"wallet\":\"$destination\",\"account\":\"$additional\"}" | jq -e '.exists == "1"' > /dev/null
 
-# A file that is no wallet export is refused.
+# A file that is no wallet export is refused and the message says why.
 echo "not a wallet" > "$datadir/garbage.json"
 status=0
-cli --wallet_import --wallet "$destination" --file "$datadir/garbage.json" 2> /dev/null || status=$?
-if [ "$status" -ne 1 ]; then
-    echo "FAIL: importing a file that is no export exited with $status, expected 1" >&2
+message=$(cli --wallet_import --wallet "$destination" --file "$datadir/garbage.json" 2>&1 > /dev/null) || status=$?
+if [ "$status" -ne 1 ] || ! grep -q "Failed to import wallet" <<< "$message"; then
+    echo "FAIL: importing a file that is no export exited with $status and printed: $message" >&2
     exit 1
 fi
+
+# The backup has no password, so one that is given does not unlock it, and the message says that instead.
+status=0
+message=$(cli --wallet_import --wallet "$destination" --file "$datadir/backup.json" --password wrong 2>&1 > /dev/null) || status=$?
+if [ "$status" -ne 1 ] || ! grep -qE "^Invalid password[[:space:]]*$" <<< "$message"; then
+    echo "FAIL: importing the backup with a wrong password exited with $status and printed: $message" >&2
+    exit 1
+fi
+
+# Forced into a wallet that does not exist, the file that is no export is refused the same way.
+created=3333333333333333333333333333333333333333333333333333333333333333
+status=0
+message=$(cli --wallet_import --force true --wallet "$created" --file "$datadir/garbage.json" 2>&1 > /dev/null) || status=$?
+if [ "$status" -ne 1 ] || ! grep -q "Failed to import wallet" <<< "$message"; then
+    echo "FAIL: forcing the import of a file that is no export exited with $status and printed: $message" >&2
+    exit 1
+fi
+wallets=$(cli --wallet_list)
+if grep -q "$created" <<< "$wallets"; then
+    echo "FAIL: forcing the import of a file that is no export created a wallet" >&2
+    exit 1
+fi
+
+# The backup forced into the same wallet creates it with the accounts the backup holds.
+cli --wallet_import --force true --wallet "$created" --file "$datadir/backup.json"
+rpc "{\"action\":\"wallet_contains\",\"wallet\":\"$created\",\"account\":\"$additional\"}" | jq -e '.exists == "1"' > /dev/null

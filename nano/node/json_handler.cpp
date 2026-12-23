@@ -4802,19 +4802,19 @@ void nano::json_handler::wallet_create ()
 		if (!rpc_l->ec)
 		{
 			auto wallet_id = random_wallet_id ();
-			auto wallet (rpc_l->node.wallets.create (wallet_id));
-			if (wallet != nullptr)
+			auto const created = rpc_l->node.wallets.create (wallet_id);
+			if (created)
 			{
 				rpc_l->response_l.put ("wallet", wallet_id.to_string ());
 			}
 			else
 			{
-				rpc_l->ec = nano::error_wallet::wallet_lmdb_max_dbs;
+				rpc_l->ec = created.error ();
 			}
 			if (!rpc_l->ec && seed)
 			{
 				// A freshly created wallet is unlocked, but guard against a concurrent wallet_lock anyway
-				if (auto changed = wallet->change_seed (*seed))
+				if (auto changed = created.value ()->change_seed (*seed))
 				{
 					rpc_l->response_l.put ("last_restored_account", changed.value ().account.to_account ());
 					rpc_l->response_l.put ("restored_count", std::to_string (changed.value ().count));

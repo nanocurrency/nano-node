@@ -144,8 +144,9 @@ void run_pipeline_benchmark (boost::program_options::variables_map const & vm, s
 	fmt::print ("\n");
 
 	// Insert dev genesis representative key for voting
-	auto wallet = node->wallets.create (nano::random_wallet_id ());
-	wallet->insert_adhoc (nano::dev::genesis_key.prv);
+	auto const created = node->wallets.create (nano::random_wallet_id ());
+	release_assert (created, make_error_code (created.error ()).message ());
+	created.value ()->insert_adhoc (nano::dev::genesis_key.prv);
 
 	// Wait for node to be ready
 	std::this_thread::sleep_for (500ms);

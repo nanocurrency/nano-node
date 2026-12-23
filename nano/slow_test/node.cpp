@@ -47,6 +47,7 @@
 
 #include <iostream>
 #include <random>
+#include <tuple>
 
 using namespace std::chrono_literals;
 
@@ -116,7 +117,7 @@ TEST (system, receive_while_synchronizing)
 		system.generate_mass_activity (count, *system.nodes[0]);
 		nano::keypair key;
 		auto node1 (std::make_shared<nano::node> (system.get_available_port (), nano::unique_path (), system.work, nano::node_flags{}));
-		auto wallet (node1->wallets.create (1));
+		auto wallet = node1->wallets.create (1).value ();
 		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv)); // For voting
 		auto insert_result = wallet->insert_adhoc (key.prv);
 		ASSERT_TRUE (insert_result);
@@ -2052,7 +2053,8 @@ TEST (node, wallet_create_block_confirm_conflicts)
 		std::thread t ([node, &done] () {
 			while (!done)
 			{
-				node->wallets.create (nano::random_wallet_id ());
+				// Fails once the store has no room for another wallet
+				std::ignore = node->wallets.create (nano::random_wallet_id ());
 			}
 		});
 

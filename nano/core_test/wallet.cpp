@@ -2,6 +2,7 @@
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/work_version.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
@@ -13,6 +14,7 @@
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/store/db_val_templ.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/hooked_wallets_backend.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 #include <nano/wallet/lmdb/wallets_backend_lmdb.hpp>
@@ -21,6 +23,8 @@
 #include <gtest/gtest.h>
 
 #include <future>
+#include <stdexcept>
+#include <system_error>
 #include <tuple>
 
 using namespace std::chrono_literals;
@@ -894,8 +898,8 @@ TEST (wallet, move_accounts)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
-	auto wallet1 (node.wallets.create (nano::random_wallet_id ()));
-	auto wallet2 (node.wallets.create (nano::random_wallet_id ()));
+	auto wallet1 = node.wallets.create (nano::random_wallet_id ()).value ();
+	auto wallet2 = node.wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key1, key2;
 	wallet2->insert_adhoc (key1.prv);
 	wallet2->insert_adhoc (key2.prv);
@@ -921,8 +925,8 @@ TEST (wallet, move_accounts_locked)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
-	auto wallet1 (node.wallets.create (nano::random_wallet_id ()));
-	auto wallet2 (node.wallets.create (nano::random_wallet_id ()));
+	auto wallet1 = node.wallets.create (nano::random_wallet_id ()).value ();
+	auto wallet2 = node.wallets.create (nano::random_wallet_id ()).value ();
 	nano::keypair key1;
 	wallet2->insert_adhoc (key1.prv);
 
@@ -1548,8 +1552,7 @@ TEST (wallet_store, import_json_watch_only)
 {
 	nano::test::system system (1);
 	auto source = system.wallet (0);
-	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, destination);
+	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 
 	// The source watches two accounts, and the destination already owns the second one
 	nano::keypair watched, already_owned;
@@ -1624,8 +1627,7 @@ TEST (wallet, move_accounts_batch)
 {
 	nano::test::system system (1);
 	auto source = system.wallet (0);
-	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, destination);
+	auto destination = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 
 	// The source owns two keys and watches a third account
 	nano::keypair first, last, watched, missing;
@@ -1701,8 +1703,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 {
 	nano::test::system system (1);
 	auto destination = system.wallet (0);
-	auto source = system.nodes[0]->wallets.create (nano::random_wallet_id ());
-	ASSERT_NE (nullptr, source);
+	auto source = system.nodes[0]->wallets.create (nano::random_wallet_id ()).value ();
 
 	// The destination holds a seed account with cached work, and the source holds the same key as an imported one
 	auto account = destination->insert_deterministic (nano::wallet::next_work::on_demand);
@@ -2942,4 +2943,124 @@ TEST (wallet, remove_account_locked)
 	ASSERT_TRUE (wallet->enter_password (""));
 	ASSERT_TRUE (wallet->remove_account (key.pub));
 	ASSERT_FALSE (wallet->exists (key.pub));
+}
+
+/*
+ * An export that cannot be read as a wallet is refused as wallet_import_failed, by an error that also names what is wrong with it
+ * The store takes nothing over from it, so the same path is free for an export that can be read
+ */
+TEST (wallet_store, unreadable_json)
+{
+	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
+	auto transaction (backend.tx_begin_write ());
+	nano::kdf kdf{ nano::dev::network_params.kdf_work };
+	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
+	auto const entries = wallet.entries (transaction);
+
+	struct unreadable_export
+	{
+		std::string json;
+		std::string detail; // What the error says is wrong with it
+	};
+	std::vector<unreadable_export> exports{
+		{ "not a wallet", "Failed to parse wallet JSON" },
+		{ R"({ "not hex": "00" })", "Failed to decode wallet key hex" },
+		{ R"({ "00": "not hex" })", "Failed to decode wallet value hex" },
+	};
+
+	// An export of the wallet above without one of the entries a wallet cannot do without, for each of them
+	for (auto const & required : { nano::wallet::wallet_store::version_special, nano::wallet::wallet_store::salt_special, nano::wallet::wallet_store::wallet_key_special, nano::wallet::wallet_store::check_special, nano::wallet::wallet_store::representative_special })
+	{
+		auto incomplete = entries;
+		ASSERT_EQ (1, std::erase_if (incomplete, [&required] (auto const & entry) { return entry.first == required; }));
+		std::string json;
+		nano::wallet::wallet_store::serialize_json (incomplete, json);
+		exports.push_back ({ json, "Wallet is missing required entries" });
+	}
+
+	// Each of them is refused with the reason, and the error names what is wrong
+	for (auto const & unreadable : exports)
+	{
+		try
+		{
+			nano::wallet::wallet_store refused (kdf, transaction, backend, 1, "1", unreadable.json);
+			FAIL () << "read as a wallet: " << unreadable.json;
+		}
+		catch (std::system_error const & error)
+		{
+			ASSERT_EQ (nano::error_wallet::wallet_import_failed, error.code ());
+			ASSERT_NE (std::string::npos, std::string{ error.what () }.find (unreadable.detail)) << error.what ();
+		}
+	}
+
+	// The complete export is read under the path they were refused at
+	std::string json;
+	nano::wallet::wallet_store::serialize_json (entries, json);
+	nano::wallet::wallet_store imported (kdf, transaction, backend, 1, "1", json);
+	ASSERT_EQ (entries.size (), imported.entries (transaction).size ());
+	ASSERT_TRUE (imported.valid_password (transaction));
+}
+
+/*
+ * An import opens the export as one more wallet, so a store that has no room for one refuses it with that reason and the wallet stays as it was
+ * Once there is room the same export is taken over
+ */
+TEST (wallet, import_table_limit)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+
+	// A store of its own with two wallets, which leave no room next to the backend's own table
+	nano::wallet::lmdb::wallets_backend_lmdb backend{ nano::unique_path () / "wallets.ldb", nano::lmdb_config{ .max_databases = 3 } };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const exported_id = nano::random_wallet_id ();
+	auto const exported = wallets.create (exported_id).value ();
+	auto const wallet = wallets.create (nano::random_wallet_id ()).value ();
+
+	// The export of one of them, which holds a key
+	nano::keypair const key;
+	ASSERT_TRUE (exported->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	std::string json;
+	exported->serialize_json (json);
+
+	// The other one cannot import it, which says nothing about the export
+	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, wallet->import (json, "").error ());
+	ASSERT_FALSE (wallet->exists (key.pub));
+
+	// It can once the exported wallet is gone
+	ASSERT_TRUE (wallets.destroy (exported_id));
+	ASSERT_TRUE (wallet->import (json, ""));
+	ASSERT_TRUE (wallet->exists (key.pub));
+}
+
+/*
+ * An import that fails for a reason without a value of its own is reported as wallet_import_failed, and the wallet stays as it was
+ */
+TEST (wallet, import_failed)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that can be made to fail, and the export of one that holds a key
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const exported = wallets.create (nano::random_wallet_id ()).value ();
+	auto const wallet = wallets.create (nano::random_wallet_id ()).value ();
+	nano::keypair const key;
+	ASSERT_TRUE (exported->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	std::string json;
+	exported->serialize_json (json);
+
+	// The backend does not open the export
+	backend.before_open = [] () {
+		throw std::runtime_error ("no code");
+	};
+	ASSERT_EQ (nano::error_wallet::wallet_import_failed, wallet->import (json, "").error ());
+	ASSERT_FALSE (wallet->exists (key.pub));
+
+	// It does once the backend works again
+	backend.before_open = nullptr;
+	ASSERT_TRUE (wallet->import (json, ""));
+	ASSERT_TRUE (wallet->exists (key.pub));
 }

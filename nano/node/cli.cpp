@@ -1315,9 +1315,10 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 		{
 			auto inactive_node = nano::default_inactive_node (data_path, vm);
 			auto wallet_key = nano::random_wallet_id ();
-			auto wallet (inactive_node->node->wallets.create (wallet_key));
-			if (wallet != nullptr)
+			auto const created = inactive_node->node->wallets.create (wallet_key);
+			if (created)
 			{
+				auto const & wallet = created.value ();
 				if (vm.count ("password") > 0)
 				{
 					std::string password (vm["password"].as<std::string> ());
@@ -1340,8 +1341,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 			}
 			else
 			{
-				std::cerr << "Wallet creation error\n";
-				ec = nano::error_cli::invalid_arguments;
+				std::cerr << make_error_code (created.error ()).message () << "\n";
+				ec = created.error ();
 			}
 		}
 	}
@@ -1494,8 +1495,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 								}
 								else
 								{
-									std::cerr << "Unable to import wallet\n";
-									ec = nano::error_cli::invalid_arguments;
+									std::cerr << make_error_code (imported.error ()).message () << "\n";
+									ec = imported.error ();
 								}
 							}
 							else
@@ -1513,11 +1514,11 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 							}
 							else
 							{
-								auto wallet = node->wallets.create_from_json (wallet_id, contents.str ());
-								if (!wallet)
+								auto const created = node->wallets.create_from_json (wallet_id, contents.str ());
+								if (!created)
 								{
-									std::cerr << "Unable to import wallet\n";
-									ec = nano::error_cli::invalid_arguments;
+									std::cerr << make_error_code (created.error ()).message () << "\n";
+									ec = created.error ();
 								}
 								else
 								{

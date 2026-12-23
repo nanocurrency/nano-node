@@ -89,7 +89,9 @@ public:
 	};
 
 public:
+	// Opens the wallet at the path, making it when there is none, or throws what the backend threw for its table
 	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
+	// Makes the wallet at the path from its JSON export, or throws: what the backend threw for its table, or a std::system_error holding wallet_import_failed when the export cannot be read as a wallet
 	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
 
 	// Returns a cipher if the password decrypts the wallet key correctly.
@@ -402,7 +404,7 @@ public:
 	[[nodiscard]] result<void> search_receivable ();
 
 	// Import/export
-	// Takes over the entries of a wallet exported as JSON, which password has to unlock
+	// Takes over the entries of a wallet exported as JSON, which password has to unlock, and needs room in the store to open the export as one more wallet
 	[[nodiscard]] result<void> import (std::string const & json, std::string const & password);
 	// Sets json to the wallet's export, a destroyed wallet leaves it as it is
 	void serialize_json (std::string & json);
@@ -546,10 +548,10 @@ public:
 	// Wallet management
 	// Wallet with the id, null when there is none
 	std::shared_ptr<wallet> open (nano::wallet_id const &);
-	// Creates an empty wallet under an id no wallet has yet, null when the store could not take it
-	std::shared_ptr<wallet> create (nano::wallet_id const &);
-	// Creates a wallet from its JSON export under an id no wallet has yet, null when the export or the store refused it
-	std::shared_ptr<wallet> create_from_json (nano::wallet_id const &, std::string const & json);
+	// Creates an empty wallet under an id no wallet has yet, or returns the reason the store did not take it
+	[[nodiscard]] auto create (nano::wallet_id const &) -> result<std::shared_ptr<wallet>>;
+	// Creates a wallet from its JSON export under an id no wallet has yet, or returns the reason: an export that cannot be read or a store that did not take the wallet
+	[[nodiscard]] auto create_from_json (nano::wallet_id const &, std::string const & json) -> result<std::shared_ptr<wallet>>;
 	// Destroys the wallet with the id and everything it holds, refusing an id no wallet has
 	[[nodiscard]] result<void> destroy (nano::wallet_id const &);
 	// Opens the wallets added to the store and closes those removed from it since they were loaded
@@ -646,6 +648,9 @@ public:
 	static nano::uint128_t const high_priority;
 
 private:
+	// Adds the wallet that construct makes under an id no wallet has yet, or returns the reason construct threw
+	auto create_impl (nano::wallet_id const &, std::function<std::shared_ptr<wallet> (nano::store::write_transaction &)> const & construct) -> result<std::shared_ptr<wallet>>;
+
 	// Rescans the local representatives periodically, logging the ones the first scan finds
 	void run_reps_scan ();
 	// Logs the local representatives found so far

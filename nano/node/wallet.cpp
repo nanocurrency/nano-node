@@ -28,8 +28,9 @@
 #include <boost/property_tree/json_parser.hpp>
 
 #include <algorithm>
+#include <exception>
 #include <future>
-#include <stdexcept>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 
@@ -107,21 +108,21 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 		{
 			boost::property_tree::read_json (istream, wallet_l);
 		}
-		catch (...)
+		catch (boost::property_tree::json_parser_error const &)
 		{
-			throw std::runtime_error ("Failed to parse wallet JSON");
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to parse wallet JSON");
 		}
 		for (auto i (wallet_l.begin ()), n (wallet_l.end ()); i != n; ++i)
 		{
 			nano::account key;
 			if (key.decode_hex (i->first))
 			{
-				throw std::runtime_error ("Failed to decode wallet key hex");
+				throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet key hex");
 			}
 			nano::raw_key value;
 			if (value.decode_hex (wallet_l.get<std::string> (i->first)))
 			{
-				throw std::runtime_error ("Failed to decode wallet value hex");
+				throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet value hex");
 			}
 			entry_put_raw (transaction_a, key, nano::wallet::wallet_value (value, 0));
 		}
@@ -133,7 +134,7 @@ wallet_store::wallet_store (nano::kdf & kdf_a, nano::store::write_transaction & 
 		missing |= !backend.entry_exists (transaction_a, handle, representative_special);
 		if (missing)
 		{
-			throw std::runtime_error ("Wallet is missing required entries");
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Wallet is missing required entries");
 		}
 		nano::raw_key key;
 		key.clear ();
@@ -1152,6 +1153,7 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 
 	nano::uint256_union id;
 	random_pool::generate_block (id.bytes.data (), id.bytes.size ());
+	auto reason = nano::error_wallet::wallet_import_failed;
 	try
 	{
 		// The export is opened as a wallet of its own for as long as its entries are taken over
@@ -1167,8 +1169,9 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 	catch (std::exception const & ex)
 	{
 		logger.error (nano::log::type::wallet, "Failed to import wallet: {}", ex.what ());
+		reason = to_error_wallet (ex, reason);
 	}
-	return nano::error_wallet::wallet_import_failed;
+	return reason;
 }
 
 void wallet::serialize_json (std::string & json)
@@ -2346,45 +2349,42 @@ std::shared_ptr<wallet> wallets::open (nano::wallet_id const & id)
 	return result;
 }
 
-std::shared_ptr<wallet> wallets::create (nano::wallet_id const & id)
+auto wallets::create (nano::wallet_id const & id) -> result<std::shared_ptr<wallet>>
 {
-	auto transaction (tx_begin_write ());
+	return create_impl (id, [this, &id] (nano::store::write_transaction & transaction) {
+		auto created = std::make_shared<wallet> (transaction, *this, id.to_string ());
+		debug_assert (created->store.valid_password (transaction));
+		return created;
+	});
+}
+
+auto wallets::create_from_json (nano::wallet_id const & id, std::string const & json) -> result<std::shared_ptr<wallet>>
+{
+	return create_impl (id, [this, &id, &json] (nano::store::write_transaction & transaction) {
+		return std::make_shared<wallet> (transaction, *this, id.to_string (), json);
+	});
+}
+
+auto wallets::create_impl (nano::wallet_id const & id, std::function<std::shared_ptr<wallet> (nano::store::write_transaction &)> const & construct) -> result<std::shared_ptr<wallet>>
+{
+	auto transaction = tx_begin_write ();
 	nano::lock_guard<nano::mutex> lock{ mutex };
 	debug_assert (items.find (id) == items.end ());
+	auto reason = nano::error_wallet::wallet_create_failed;
 	try
 	{
-		auto result = std::make_shared<wallet> (transaction, *this, id.to_string ());
-		debug_assert (result->store.valid_password (transaction));
-		items[id] = result;
+		auto const created = construct (transaction);
+		items[id] = created;
 		// Commit before the mutex is released, the wallet's table is private to this transaction until then
 		transaction.commit ();
-		return result;
+		return created;
 	}
 	catch (std::exception const & ex)
 	{
 		logger.error (nano::log::type::wallet, "Failed to create wallet {}: {}", id, ex.what ());
+		reason = to_error_wallet (ex, reason);
 	}
-	return nullptr;
-}
-
-std::shared_ptr<wallet> wallets::create_from_json (nano::wallet_id const & id, std::string const & json)
-{
-	auto transaction (tx_begin_write ());
-	nano::lock_guard<nano::mutex> lock{ mutex };
-	debug_assert (items.find (id) == items.end ());
-	try
-	{
-		auto result = std::make_shared<wallet> (transaction, *this, id.to_string (), json);
-		items[id] = result;
-		// Commit before the mutex is released, the wallet's table is private to this transaction until then
-		transaction.commit ();
-		return result;
-	}
-	catch (std::exception const & ex)
-	{
-		logger.error (nano::log::type::wallet, "Failed to create wallet {} from JSON: {}", id, ex.what ());
-	}
-	return nullptr;
+	return reason;
 }
 
 auto wallets::search_receivable (nano::wallet_id const & id) -> result<void>
@@ -2926,12 +2926,12 @@ wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets
 		}
 		else
 		{
-			wallet = wallets.create (config.wallet);
-			if (wallet == nullptr)
+			auto const created = wallets.create (config.wallet);
+			if (!created)
 			{
-				// create has logged the cause
-				return nano::error_wallet::wallet_create_failed;
+				return created.error ();
 			}
+			wallet = created.value ();
 			wallets.logger.info (nano::log::type::wallet, "Created wallet {}", config.wallet);
 		}
 	}
