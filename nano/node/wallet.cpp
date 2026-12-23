@@ -785,11 +785,15 @@ bool wallet_store::valid_password (nano::wallet::transaction const & transaction
 
 auto wallet_store::attempt_password (nano::wallet::transaction const & transaction, std::string const & candidate) -> result<void>
 {
+	return attempt_password (transaction, derive_key (transaction, candidate));
+}
+
+auto wallet_store::attempt_password (nano::wallet::transaction const & transaction, nano::raw_key const & password_key) -> result<void>
+{
 	bool unlocked = false;
 	{
 		nano::lock_guard<std::recursive_mutex> lock{ mutex };
-		auto password_l = derive_key (transaction, candidate);
-		password.value_set (password_l);
+		password.value_set (password_key);
 		unlocked = valid_password (transaction);
 	}
 	if (unlocked)
@@ -836,7 +840,7 @@ void wallet_store::password_clear ()
 	password.value_set (empty);
 }
 
-auto wallet_store::rekey (nano::wallet::write_transaction const & transaction, std::string const & new_password) -> result<void>
+auto wallet_store::rekey (nano::wallet::write_transaction const & transaction, nano::raw_key const & new_password_key) -> result<void>
 {
 	nano::lock_guard<std::recursive_mutex> lock{ mutex };
 	auto cipher = unlock (transaction);
@@ -845,7 +849,6 @@ auto wallet_store::rekey (nano::wallet::write_transaction const & transaction, s
 		return nano::error_wallet::wallet_locked;
 	}
 	// The entries stay encrypted under the same wallet key, only its sealed copy changes
-	auto new_password_key = derive_key (transaction, new_password);
 	auto encrypted = cipher.value ().reseal (new_password_key, salt_get (transaction).owords[0]);
 	// The wallet stays unlocked, now with the new password
 	password.value_set (new_password_key);
@@ -945,27 +948,13 @@ void wallet::enter_initial_password ()
 	store.password.value (password_l);
 	if (password_l.is_zero ())
 	{
-		auto const wallet_txn = tx_begin_write ();
-		if (!wallet_txn)
-		{
-			return;
-		}
-
-		enter_password_impl (wallet_txn.value (), wallet_store::default_password);
+		std::ignore = enter_password_impl (wallet_store::default_password);
 	}
 }
 
 auto wallet::enter_password (std::string const & password) -> result<void>
 {
-	result<void> entered;
-	{
-		auto const wallet_txn = tx_begin_write ();
-		if (!wallet_txn)
-		{
-			return wallet_txn.error ();
-		}
-		entered = enter_password_impl (wallet_txn.value (), password);
-	}
+	auto const entered = enter_password_impl (password);
 	// Refresh even on failure: a failed attempt overwrites the password and locks the wallet, so cached rep keys must not outlive it
 	wallets.refresh_rep_keys_cache ();
 	return entered;
@@ -986,9 +975,27 @@ auto wallet::derive_key (std::string const & password) const -> result<nano::raw
 	return store.derive_key (salt, password);
 }
 
-auto wallet::enter_password_impl (nano::wallet::transaction const & transaction, std::string const & password) -> result<void>
+auto wallet::enter_password_impl (std::string const & password) -> result<void>
 {
-	auto const entered = store.attempt_password (transaction, password);
+	nano::lock_guard<nano::mutex> password_lock{ password_mutex };
+
+	auto const password_key = derive_key (password);
+	if (!password_key)
+	{
+		return password_key.error ();
+	}
+
+	result<void> entered;
+	{
+		// The password the wallet is tried with is only kept in memory, so this needs no write transaction
+		auto const wallet_txn = tx_begin_read ();
+		if (!wallet_txn)
+		{
+			return wallet_txn.error ();
+		}
+		entered = store.attempt_password (wallet_txn.value (), password_key.value ());
+	}
+
 	if (entered)
 	{
 		logger.info (nano::log::type::wallet, "Wallet unlocked");
@@ -1911,6 +1918,25 @@ void wallet::deterministic_restore_impl (nano::wallet::write_transaction const &
 
 auto wallet::rekey (std::string const & password) -> result<void>
 {
+	// A locked wallet is refused before the slow derivation, and again by the change itself in case it is locked meanwhile
+	{
+		auto const wallet_txn = tx_begin_read ();
+		if (!wallet_txn)
+		{
+			return wallet_txn.error ();
+		}
+		if (!store.valid_password (wallet_txn.value ()))
+		{
+			return nano::error_wallet::wallet_locked;
+		}
+	}
+
+	auto const password_key = derive_key (password);
+	if (!password_key)
+	{
+		return password_key.error ();
+	}
+
 	result<void> rekeyed;
 	{
 		auto const wallet_txn = tx_begin_write ();
@@ -1918,7 +1944,7 @@ auto wallet::rekey (std::string const & password) -> result<void>
 		{
 			return wallet_txn.error ();
 		}
-		rekeyed = store.rekey (wallet_txn.value (), password);
+		rekeyed = store.rekey (wallet_txn.value (), password_key.value ());
 	}
 	if (rekeyed)
 	{
@@ -1940,7 +1966,11 @@ bool wallet::is_locked () const
 void wallet::lock ()
 {
 	logger.info (nano::log::type::wallet, "Wallet locked");
-	store.password_clear ();
+	{
+		// Waits for a password attempt that is under way, which would unlock the wallet again
+		nano::lock_guard<nano::mutex> password_lock{ password_mutex };
+		store.password_clear ();
+	}
 	wallets.refresh_rep_keys_cache ();
 }
 

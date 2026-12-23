@@ -111,14 +111,16 @@ public:
 	// Number of those accounts, counted without reading them
 	uint64_t account_count (nano::wallet::transaction const &) const;
 
-	// Changes the password of an unlocked wallet, which stays unlocked with the new one
-	[[nodiscard]] result<void> rekey (nano::wallet::write_transaction const &, std::string const & new_password);
+	// Changes the password of an unlocked wallet to the one new_password_key was derived from, the wallet stays unlocked with it
+	[[nodiscard]] result<void> rekey (nano::wallet::write_transaction const &, nano::raw_key const & new_password_key);
 	// Whether the wallet is unlocked
 	bool valid_password (nano::wallet::transaction const &) const;
 	// Whether the key can be an account, which the keys of the wallet's own entries cannot
 	bool valid_public_key (nano::public_key const &) const;
 	// Makes candidate the password the wallet is tried with and reports whether it unlocks the wallet
 	[[nodiscard]] result<void> attempt_password (nano::wallet::transaction const &, std::string const & candidate);
+	// The same for a key already derived from the password and the wallet's salt
+	[[nodiscard]] result<void> attempt_password (nano::wallet::transaction const &, nano::raw_key const & password_key);
 	// Whether the wallet is unlocked with password, without attempting it
 	bool unlocked_with (nano::wallet::transaction const &, std::string const & password) const;
 	// The same for a key already derived from the password and the wallet's salt
@@ -458,7 +460,7 @@ private: // Internal implementation methods (accept transactions for batching sc
 	// Derives the key of a password for this wallet with no transaction open, as that is slow and one derivation waits for another
 	result<nano::raw_key> derive_key (std::string const & password) const;
 	// Attempts to unlock with the password and queues a receivable search on success
-	result<void> enter_password_impl (nano::wallet::transaction const &, std::string const & password);
+	result<void> enter_password_impl (std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
 	nano::public_key insert_deterministic_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &, next_work next = next_work::precache);
 	// Inserts the account at an explicit index unless the wallet can already sign for it, leaving the stored index untouched
@@ -480,6 +482,9 @@ private: // Internal implementation methods (accept transactions for batching sc
 
 private:
 	nano::locked<std::unordered_set<nano::account>> representatives;
+
+	// Held by a password attempt until it has reported its outcome, and by a lock: the last report is about the last attempt, and no attempt undoes a lock asked for after it
+	nano::mutex password_mutex;
 
 public:
 	// Consecutive unused accounts scanned past the last used one before a seed scan gives up

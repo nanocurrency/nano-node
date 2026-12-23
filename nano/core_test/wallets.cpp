@@ -1309,6 +1309,51 @@ TEST (wallets, queued_callers_hold_no_reader_slot)
 }
 
 /*
+ * Callers queued for the derivation of a password's key do not sit on a wallet read transaction either: the kdf
+ * serves one of them at a time, across all wallets. For each operation that derives a key, more callers get in
+ * line behind its lock than there are free slots
+ */
+TEST (wallets, queued_derivations_hold_no_reader_slot)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	auto wallets = make_wallets (node);
+	ASSERT_EQ (1, wallets.wallet_count ());
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+
+	std::vector<std::function<void (nano::wallet::wallet &)>> const operations{
+		[] (nano::wallet::wallet & wallet) { wallet.unlocked_with_empty_password (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.rekey (""); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.enter_password (""); },
+	};
+	for (auto const & operation : operations)
+	{
+		auto const threads_count = 100;
+		auto filler = fill_reader_table (node.wallets_backend, threads_count / 2);
+		std::vector<std::thread> threads;
+		{
+			// Hold up every derivation while the callers get in line one after another
+			nano::lock_guard<nano::mutex> guard{ wallets.kdf.mutex };
+			for (auto i = 0; i < threads_count; ++i)
+			{
+				threads.emplace_back ([&operation, wallet] () { operation (*wallet); });
+				std::this_thread::sleep_for (1ms);
+			}
+			std::this_thread::sleep_for (100ms);
+
+			// A reader slot per waiter would have aborted the process by now, from here on there are enough for all
+			filler.clear ();
+		}
+		for (auto & thread : threads)
+		{
+			thread.join ();
+		}
+	}
+	ASSERT_TRUE (wallet->unlocked_with_empty_password ());
+}
+
+/*
  * A reload waits for the wallet write transaction before taking wallets::mutex, so wallet lookups keep
  * answering while a writer is busy instead of queueing behind it
  */
@@ -2892,4 +2937,134 @@ TEST (wallets, lookup_in_one_transaction)
 	// The refresh of the representatives scans twice: for the accounts with weight, and for the keys to vote with
 	wallets.refresh_reps ();
 	ASSERT_EQ (6, transactions.value ());
+}
+
+/*
+ * A change of the password is prepared from a read of the wallet and made in the write that follows
+ * A wallet that is locked or destroyed in between is left as it was, and the call reports the reason
+ */
+TEST (wallets, changes_refused_after_preparation)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that runs a hook when a read transaction is over
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+
+	std::vector<std::function<nano::error_wallet (nano::wallet::wallet &)>> const changes{
+		[] (nano::wallet::wallet & wallet) { return wallet.rekey ("password").error (); },
+	};
+	for (auto const & change : changes)
+	{
+		auto id = nano::random_wallet_id ();
+		auto wallet = wallets.create (id).value ();
+		auto const seed = wallet->get_seed ();
+		ASSERT_TRUE (seed);
+
+		// Locked while the change is held at the end of its first read, the wallet refuses the write
+		{
+			nano::test::shared_gate gate;
+			backend.after_read_transaction = hold_first (gate);
+			auto changed = std::async (std::launch::async, [&change, wallet] () {
+				return change (*wallet);
+			});
+			EXPECT_TIMELY (5s, gate.waiting () == 1);
+			wallet->lock ();
+			gate.open ();
+			EXPECT_EQ (nano::error_wallet::wallet_locked, changed.get ());
+			backend.after_read_transaction = nullptr;
+		}
+
+		// It still has the empty password and its seed
+		EXPECT_TRUE (wallet->enter_password (""));
+		EXPECT_EQ (seed.value (), wallet->get_seed ().value ());
+
+		// Destroyed at the same point, it is reported as gone
+		{
+			nano::test::shared_gate gate;
+			backend.after_read_transaction = hold_first (gate);
+			auto changed = std::async (std::launch::async, [&change, wallet] () {
+				return change (*wallet);
+			});
+			EXPECT_TIMELY (5s, gate.waiting () == 1);
+			auto destroyed = std::async (std::launch::async, [&wallets, id] () {
+				return wallets.destroy (id);
+			});
+			EXPECT_TIMELY (5s, !wallet->store.is_open ());
+			gate.open ();
+			EXPECT_EQ (nano::error_wallet::wallet_not_found, changed.get ());
+			EXPECT_TRUE (destroyed.get ());
+			backend.after_read_transaction = nullptr;
+		}
+	}
+}
+
+/*
+ * Locking a wallet is not undone by a password attempt that began before: the lock waits for the attempt, which is held here before it has derived its key
+ */
+TEST (wallets, lock_during_password_attempt)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// A wallet on a backend that runs a hook right before every read of a wallet's entries
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
+
+	// Hold an attempt with the right password at its first access to the store
+	nano::test::shared_gate gate;
+	backend.before_read = hold_first (gate);
+	auto entered = std::async (std::launch::async, [wallet] () { return wallet->enter_password (""); });
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+
+	// A lock that is asked for meanwhile takes effect after the attempt
+	auto locked = std::async (std::launch::async, [wallet] () { wallet->lock (); });
+	EXPECT_EQ (std::future_status::timeout, locked.wait_for (100ms));
+	gate.open ();
+	EXPECT_TRUE (entered.get ());
+	locked.get ();
+	EXPECT_TRUE (wallet->is_locked ());
+}
+
+/*
+ * The last outcome reported to lock_observer is that of the last password attempt, or a wallet that is unlocked could be shown as locked
+ * A wrong password is held right before its outcome is reported, and the right one that is entered meanwhile waits for it
+ */
+TEST (wallets, password_outcomes_in_order)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// A wallet on a backend that runs a hook when a read transaction is over
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
+	nano::test::shared_locked<std::vector<bool>> outcomes;
+	wallet->lock_observer = [outcomes] (bool locked, bool) { outcomes->push_back (locked); };
+
+	// The first transaction of an attempt reads the salt, the second one tries the password: hold the wrong password at the end of that
+	nano::test::shared_gate gate;
+	backend.after_read_transaction = [gate, ended = std::make_shared<std::atomic<int>> (0)] () {
+		if (++*ended == 2)
+		{
+			EXPECT_TRUE (gate.wait ());
+		}
+	};
+	auto wrong = std::async (std::launch::async, [wallet] () { return wallet->enter_password ("wrong"); });
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+	EXPECT_TRUE (wallet->is_locked ());
+
+	// The right password is entered meanwhile
+	auto right = std::async (std::launch::async, [wallet] () { return wallet->enter_password (""); });
+	EXPECT_EQ (std::future_status::timeout, right.wait_for (100ms));
+	gate.open ();
+	EXPECT_EQ (nano::error_wallet::invalid_password, wrong.get ().error ());
+	EXPECT_TRUE (right.get ());
+	EXPECT_FALSE (wallet->is_locked ());
+	EXPECT_EQ ((std::vector<bool>{ true, false }), *outcomes.lock ());
 }
