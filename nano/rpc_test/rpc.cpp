@@ -8463,8 +8463,9 @@ TEST (rpc, work_set_refused)
 	ASSERT_EQ (0, response_watched.count ("success"));
 	ASSERT_EQ (nano::wallet::key_type::watch, wallet->key_type (watched.pub));
 	{
-		auto transaction = node->wallets_backend.tx_begin_read ();
-		ASSERT_EQ (0, wallet->store.entry_get_raw (transaction, watched.pub).work);
+		auto const transaction = wallet->store.tx_begin_read ();
+		ASSERT_TRUE (transaction);
+		ASSERT_EQ (0, wallet->store.entry_get_raw (transaction.value (), watched.pub).work);
 	}
 
 	// An account the wallet does not hold is not added to it
