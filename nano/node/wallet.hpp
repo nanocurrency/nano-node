@@ -11,7 +11,9 @@
 #include <nano/node/openclwork.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/store/typed_iterator.hpp>
+#include <nano/wallet/transaction.hpp>
 #include <nano/wallet/wallet_result.hpp>
+#include <nano/wallet/wallet_table.hpp>
 #include <nano/wallet/wallet_value.hpp>
 #include <nano/wallet/wallets_backend.hpp>
 
@@ -90,9 +92,15 @@ public:
 
 public:
 	// Opens the wallet at the path, making it when there is none, or throws what the backend threw for its table
-	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
+	wallet_store (nano::kdf &, nano::wallet::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
 	// Makes the wallet at the path from its JSON export, or throws: what the backend threw for its table, or a std::system_error holding wallet_import_failed when the export cannot be read as a wallet
-	wallet_store (nano::kdf &, nano::store::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
+	wallet_store (nano::kdf &, nano::wallet::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
+
+	// Begins a transaction on the wallet, refused with wallet_not_found once the store is closed. The calling thread must have no other wallet transaction open
+	[[nodiscard]] auto tx_begin_read () const -> result<nano::wallet::read_transaction>;
+	[[nodiscard]] auto tx_begin_write () -> result<nano::wallet::write_transaction>;
+	// Begins one write transaction on this wallet and another, refused when either is closed. The two may be the same wallet
+	[[nodiscard]] auto tx_begin_write (wallet_store & other) -> result<nano::wallet::write_transaction>;
 
 	// Returns a cipher if the password decrypts the wallet key correctly.
 	// The cipher is the only way to encrypt/decrypt account data.
@@ -153,8 +161,14 @@ public:
 	// Whether the wallet holds an entry for the account, with a key or watch-only
 	bool exists (nano::store::transaction const &, nano::account const & pub) const;
 
-	// Drops the wallet's table, after which the store must not be used
-	void destroy (nano::store::write_transaction const &);
+	// Refuses transactions from here on while those already open go on, returns false when the store was closed before
+	bool close ();
+	// Returns once the transactions that were open when the store was closed have ended. The calling thread must have no wallet transaction open
+	void wait_closed ();
+	// Whether transactions can begin, which may change right after the call
+	bool is_open () const;
+	// Drops the wallet's table, after which the store must not be used. The store has to be closed and no longer in use, unless the transaction created the wallet
+	void destroy (nano::wallet::write_transaction const &);
 
 	// Entry of the account, end when the wallet holds none
 	iterator find (nano::store::transaction const &, nano::account const & key) const;
@@ -199,7 +213,6 @@ public:
 	nano::fan password;
 	nano::fan wallet_key_mem;
 	nano::kdf & kdf;
-	nano::locked<nano::wallet::wallet_handle> handle;
 
 private:
 	// Serializes compound password/wallet-key operations; the fans are individually synchronized already
@@ -225,6 +238,9 @@ private:
 private:
 	nano::wallet::wallets_backend & backend;
 
+	// The wallet's table in the store, shared with the transactions that hold the wallet
+	std::shared_ptr<nano::wallet::wallet_table> const table;
+
 public:
 	static unsigned const version_1 = 1;
 	static unsigned const version_2 = 2;
@@ -242,6 +258,8 @@ public:
 	static std::size_t const seed_iv_index;
 	static int const special_count;
 	static std::string const default_password;
+
+	friend class wallets;
 };
 
 // When the work for an account's next block is generated
@@ -309,8 +327,8 @@ public:
 	using send_callback = std::function<void (result<send_result> const &)>;
 
 public:
-	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path);
-	wallet (nano::store::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
+	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path);
+	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
 
 	// Password and lock management
 	// Unlocks a wallet that still has the empty password it was created with
@@ -427,11 +445,18 @@ public: // Internal, exposed for tests
 	// Gives the block valid work, has the node process it and returns it, or the reason the node did not take it, and schedules work for the account's next block
 	auto submit_block (std::shared_ptr<nano::block> const & block, nano::account const & account, next_work next, nano::block_details const & details) -> result<std::shared_ptr<nano::block>>;
 
+private: // Transactions
+	// Begins a transaction on the wallet, refused with wallet_not_found once the wallet is destroyed
+	auto tx_begin_read () const -> result<nano::wallet::read_transaction>;
+	auto tx_begin_write () -> result<nano::wallet::write_transaction>;
+
 private: // Internal implementation methods (accept transactions for batching scenarios)
 	// Work for the account's next block: the work given, or the work cached for the account when that is zero, which is zero too when none was cached
 	uint64_t work_or_cached (nano::store::transaction const &, nano::account const & account, uint64_t work) const;
 	// Queues run for an account the wallet can sign for, or calls fail with the reason: at once when it cannot, action_cancelled when run never happens
 	void queue_action (nano::account const & account, nano::uint128_t const & priority, std::function<void (wallet &)> run, std::function<void (nano::error_wallet)> fail);
+	// Derives the key of a password for this wallet with no transaction open, as that is slow and one derivation waits for another
+	result<nano::raw_key> derive_key (std::string const & password) const;
 	// Attempts to unlock with the password and queues a receivable search on success
 	result<void> enter_password_impl (nano::store::transaction const &, std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
@@ -455,9 +480,6 @@ private: // Internal implementation methods (accept transactions for batching sc
 
 private:
 	nano::locked<std::unordered_set<nano::account>> representatives;
-
-	// Set once the wallet is destroyed or a reload finds it gone. Changes only with the wallet write transaction and wallets::mutex both held, so an operation that holds either can rely on it and on the store staying usable
-	std::atomic<bool> closed{ false };
 
 public:
 	// Consecutive unused accounts scanned past the last used one before a seed scan gives up
@@ -559,7 +581,7 @@ public:
 	// Forgets the ids that sends were made under, so that a repeated id sends again
 	void clear_send_ids ();
 
-	// Wallet queries, each returns a consistent snapshot
+	// Wallet queries, each returns a consistent snapshot of the wallets that are open: neither one being created nor one being destroyed
 	std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> all_wallets () const;
 	std::vector<nano::wallet_id> wallet_ids () const;
 	std::size_t wallet_count () const;
@@ -599,10 +621,6 @@ public:
 
 	nano::container_info container_info () const;
 
-private: // Transactions
-	nano::store::write_transaction tx_begin_write ();
-	nano::store::read_transaction tx_begin_read ();
-
 public: // Dependencies
 	nano::node & node;
 	nano::wallet::wallets_backend & backend;
@@ -628,7 +646,7 @@ public:
 
 	nano::kdf kdf;
 
-	// Guards items and keeps a wallet from being destroyed under an operation reading it, taken after a wallet write transaction and before a wallet read transaction
+	// Guards items, nothing is locked or begun while it is held
 	mutable nano::mutex mutex;
 
 	// Guards actions, taken last: nothing is locked or begun while it is held
@@ -649,7 +667,17 @@ public:
 
 private:
 	// Adds the wallet that construct makes under an id no wallet has yet, or returns the reason construct threw
-	auto create_impl (nano::wallet_id const &, std::function<std::shared_ptr<wallet> (nano::store::write_transaction &)> const & construct) -> result<std::shared_ptr<wallet>>;
+	auto create_impl (nano::wallet_id const &, std::function<std::shared_ptr<wallet> (nano::wallet::write_transaction &)> const & construct) -> result<std::shared_ptr<wallet>>;
+
+	// One transaction and the open wallets it holds
+	struct open_wallets
+	{
+		nano::wallet::read_transaction txn;
+		std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> wallets;
+	};
+
+	// Begins one read transaction on every wallet that is open, for a lookup or a scan that sees them all as of the same moment
+	auto tx_begin_read_all () const -> open_wallets;
 
 	// Rescans the local representatives periodically, logging the ones the first scan finds
 	void run_reps_scan ();
@@ -658,8 +686,6 @@ private:
 
 	void run_receivable_scan ();
 	bool check_rep_impl (wallet_representatives &, nano::account const &, nano::uint128_t const & half_principal_weight);
-	// Caller holds mutex
-	bool exists_impl (nano::store::transaction const &, nano::account const &);
 	// Rebuilds the local representatives from the accounts in the wallets, returns the accounts it found
 	std::unordered_set<nano::account> refresh_rep_index ();
 	// Rebuilds the keys of the local representatives the node holds unlocked, returns the accounts whose keys it holds
@@ -668,7 +694,7 @@ private:
 	bool work_precache_enabled () const;
 
 private:
-	// All open wallets, protected by mutex
+	// All loaded wallets, protected by mutex. Changed only inside a wallet write transaction, so that whoever has one open finds a wallet here for every table in the store
 	std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> items;
 
 	mutable nano::locked<wallet_representatives> representatives;
@@ -678,8 +704,11 @@ private:
 	// Local representatives as the last completed refresh counted them, none before the first one or with voting disabled
 	nano::locked<std::optional<representative_counts>> rep_counts;
 
-	// Lets one full refresh of the local representatives run at a time, so that the counts published last are the newest, taken before mutex
+	// Lets one full refresh of the local representatives run at a time, so that the counts published last are the newest, taken before rep_keys_refresh_mutex
 	nano::mutex reps_refresh_mutex;
+
+	// Lets one refresh of rep_keys_cache run at a time, so that the keys installed last are the newest
+	nano::mutex rep_keys_refresh_mutex;
 
 	friend class wallet;
 };

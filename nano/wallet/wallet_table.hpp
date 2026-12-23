@@ -46,6 +46,7 @@ public:
 	void drop (write_transaction const &);
 
 private:
+	friend class wallet_store;
 	friend class write_transaction;
 
 	wallet_table (wallets_backend &, wallet_handle);

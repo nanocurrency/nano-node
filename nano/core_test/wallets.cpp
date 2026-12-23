@@ -12,6 +12,7 @@
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
+#include <nano/store/iterator.hpp>
 #include <nano/store/lmdb/lmdb_env.hpp>
 #include <nano/store/versioning.hpp>
 #include <nano/test_common/hooked_wallets_backend.hpp>
@@ -45,6 +46,60 @@ namespace
 nano::wallet::wallets make_wallets (nano::node & node)
 {
 	return nano::wallet::wallets (node, node.wallets_backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger);
+}
+
+// Hook that holds the first caller at the gate and lets every later one pass
+std::function<void ()> hold_first (nano::test::shared_gate gate)
+{
+	return [gate, first = std::make_shared<std::atomic<bool>> (true)] () {
+		if (first->exchange (false))
+		{
+			EXPECT_TRUE (gate.wait ());
+		}
+	};
+}
+
+// Read transactions that take up every reader slot of the wallet environment but the given number
+std::vector<nano::store::read_transaction> fill_reader_table (nano::wallet::wallets_backend & backend, int free)
+{
+	std::vector<nano::store::read_transaction> filler;
+	for (auto i = 0; i < static_cast<int> (nano::store::lmdb::env::max_readers) - free; ++i)
+	{
+		filler.push_back (backend.tx_begin_read ());
+	}
+	return filler;
+}
+
+// Runs the operation on a new wallet that holds the key, destroys the wallet while the operation is inside the store, and expects the destruction to wait for it
+void expect_destroy_waits (nano::test::system & system, nano::wallet::wallets & wallets, nano::test::hooked_wallets_backend & backend, nano::keypair const & key, std::function<void (nano::wallet::wallet &)> const & operation)
+{
+	auto id = nano::random_wallet_id ();
+	auto wallet = wallets.create (id).value ();
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+
+	// Hold the operation at its first access to the store
+	nano::test::shared_gate gate;
+	backend.before_read = [gate] () {
+		EXPECT_TRUE (gate.wait ());
+	};
+	std::thread user ([&operation, wallet] () {
+		operation (*wallet);
+	});
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+
+	// A destruction that starts now is still waiting after a time in which it would otherwise be long done
+	auto destroyed = std::async (std::launch::async, [&wallets, id] () {
+		return wallets.destroy (id);
+	});
+	EXPECT_EQ (std::future_status::timeout, destroyed.wait_for (100ms));
+
+	// Let go of the operation: it returns, and the destruction goes through
+	gate.open ();
+	user.join ();
+	EXPECT_TRUE (destroyed.get ());
+	backend.before_read = nullptr;
+	EXPECT_EQ (nullptr, wallets.open (id));
+	EXPECT_TRUE (wallet->accounts ().empty ());
 }
 }
 
@@ -1203,62 +1258,53 @@ TEST (configured_wallet, locked_wallet)
 }
 
 /*
- * Callers queued on wallets::mutex must not sit on a wallet read transaction while they wait: every open
- * transaction occupies a reader slot of the wallet environment, and a full table aborts the node. Fills the
- * table until fewer slots are free than half the threads it then queues up behind the mutex, in the account
- * lookup and in the rep keys refresh
+ * Callers queued for a refresh of the representative keys must not sit on a wallet read transaction while they
+ * wait: every open transaction occupies a reader slot of the wallet environment, and a full table aborts the
+ * node. Fills the table until fewer slots are free than half the threads that then queue up behind a refresh
+ * that is held inside the store
  */
 TEST (wallets, queued_callers_hold_no_reader_slot)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
-	auto wallet = system.wallet (0);
-	nano::keypair key;
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
 
-	// Fewer free slots than the threads of either call path, a slot per waiter overflows the table while one at a time fits
+	// The node's one wallet, on a backend that runs a hook right before every read of a wallet's entries. It holds a representative, whose key a refresh reads
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	ASSERT_EQ (1, wallets.wallet_count ());
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
+
+	// Fewer free slots than threads, a slot per waiter overflows the table while one at a time fits
 	auto const threads_count = 200;
-	auto const filler_count = static_cast<int> (nano::store::lmdb::env::max_readers) - threads_count / 4;
-	std::vector<nano::store::read_transaction> filler;
-	for (auto i = 0; i < filler_count; ++i)
-	{
-		filler.push_back (node.wallets_backend.tx_begin_read ());
-	}
+	auto const filler = fill_reader_table (node.wallets_backend, threads_count / 4);
+
+	// Hold the refresh that lock () runs inside the store, so that every later one queues behind it
+	nano::test::shared_gate gate;
+	backend.before_read = hold_first (gate);
 	std::vector<std::thread> threads;
+	threads.emplace_back ([wallet] () { wallet->lock (); });
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
 	std::atomic<int> started{ 0 };
+	for (auto i = 0; i < threads_count; ++i)
 	{
-		// Hold the mutex so every caller queues behind it, alternating the account lookup with the refresh that lock () runs
-		nano::lock_guard<nano::mutex> guard{ node.wallets.mutex };
-		for (auto i = 0; i < threads_count; ++i)
-		{
-			threads.emplace_back ([&, i] () {
-				++started;
-				if (i % 2 == 0)
-				{
-					node.wallets.exists (key.pub);
-				}
-				else
-				{
-					wallet->lock ();
-				}
-			});
-		}
-
-		// Wait until every thread is inside its call, then give the last ones a moment to reach the mutex
-		auto const deadline = std::chrono::steady_clock::now () + 10s;
-		while (started < threads_count && std::chrono::steady_clock::now () < deadline)
-		{
-			std::this_thread::sleep_for (1ms);
-		}
-		std::this_thread::sleep_for (250ms);
+		threads.emplace_back ([&started, wallet] () {
+			++started;
+			wallet->lock ();
+		});
 	}
 
-	// A reader slot per waiter would have aborted the process by now, the calls complete once the mutex is free
+	// Wait until every thread is inside its call, then give the last ones a moment to get in line
+	EXPECT_TIMELY (10s, started == threads_count);
+	std::this_thread::sleep_for (250ms);
+
+	// A reader slot per waiter would have aborted the process by now, the calls complete once the first refresh goes on
+	gate.open ();
 	for (auto & thread : threads)
 	{
 		thread.join ();
 	}
-	ASSERT_EQ (threads_count, started.load ());
-	ASSERT_FALSE (node.wallets.exists (key.pub));
 	ASSERT_TRUE (wallet->is_locked ());
 }
 
@@ -1880,36 +1926,10 @@ TEST (wallets, destroy_waits_for_reads)
 		[send, key, amount] (nano::wallet::wallet & wallet) { std::ignore = wallet.receive_action ({ .account = key.pub, .send_hash = send->hash (), .amount = amount, .representative = key.pub }, nano::wallet::next_work::on_demand); },
 	};
 
+	// Each one holds up the destruction of its wallet
 	for (auto const & read : reads)
 	{
-		// A wallet of its own for every read, holding the account
-		auto id = nano::random_wallet_id ();
-		auto wallet = wallets.create (id).value ();
-		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
-
-		// Hold the read at its first access to the store
-		nano::test::shared_gate gate;
-		backend.before_read = [gate] () {
-			EXPECT_TRUE (gate.wait ());
-		};
-		std::thread reader ([&read, wallet] () {
-			read (*wallet);
-		});
-		EXPECT_TIMELY (5s, gate.waiting () == 1);
-
-		// A destruction that starts now is still waiting after a time in which it would otherwise be long done
-		auto destroyed = std::async (std::launch::async, [&wallets, id] () {
-			return wallets.destroy (id);
-		});
-		EXPECT_EQ (std::future_status::timeout, destroyed.wait_for (100ms));
-
-		// Let go of the read: it returns, and the destruction goes through
-		gate.open ();
-		reader.join ();
-		EXPECT_TRUE (destroyed.get ());
-		backend.before_read = nullptr;
-		EXPECT_EQ (nullptr, wallets.open (id));
-		EXPECT_TRUE (wallet->accounts ().empty ());
+		expect_destroy_waits (system, wallets, backend, key, read);
 	}
 }
 
@@ -2029,7 +2049,7 @@ TEST (wallets, destroy_concurrent_operations)
 }
 
 /*
- * A cemented send is received into the wallet that holds its destination for as long as it is receivable, and
+ * A cemented send is received into every wallet that holds its destination for as long as it is receivable, and
  * only then: one that was received already queues nothing, and neither does one below the receive minimum or one
  * to an account no wallet holds
  */
@@ -2073,6 +2093,12 @@ TEST (wallets, receive_cemented_send)
 	// The receivable one queues its receive, once for the one wallet that holds the destination
 	wallets.receive_cemented_send (receivable->hash (), source.pub);
 	EXPECT_EQ (1, wallets.actions.size ());
+
+	// With a second wallet that holds the destination, each of the two queues one
+	auto second = wallets.create (nano::random_wallet_id ()).value ();
+	ASSERT_TRUE (second->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
+	wallets.receive_cemented_send (receivable->hash (), source.pub);
+	EXPECT_EQ (3, wallets.actions.size ());
 }
 
 /*
@@ -2452,4 +2478,418 @@ TEST (configured_wallet, create_failed)
 	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, opened.error ());
 	ASSERT_EQ (0, wallets.wallet_count ());
 	ASSERT_TRUE (config.account.is_zero ());
+}
+
+/*
+ * A wallet's table is not dropped while a write is using it, which is held up the same way as a read: inside its first access to the store.
+ * The destruction of the wallet waits until the write is let go, for a write on two wallets whichever of them is destroyed
+ */
+TEST (wallets, destroy_waits_for_writes)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that runs a hook right before every read of a wallet's entries, which every write below starts with
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	nano::keypair key;
+	nano::keypair added;
+
+	// A second wallet stays, as the other side of the moves and the source of the import
+	auto other = wallets.create (nano::random_wallet_id ()).value ();
+	nano::keypair other_key;
+	ASSERT_TRUE (other->insert_adhoc (other_key.prv, nano::wallet::next_work::on_demand));
+	std::string json;
+	other->serialize_json (json);
+	ASSERT_FALSE (json.empty ());
+
+	std::vector<std::function<void (nano::wallet::wallet &)>> const writes{
+		[added] (nano::wallet::wallet & wallet) { std::ignore = wallet.insert_adhoc (added.prv, nano::wallet::next_work::on_demand); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.insert_deterministic (nano::wallet::next_work::on_demand); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.insert_deterministic (uint32_t{ 1 }, nano::wallet::next_work::on_demand); },
+		[added] (nano::wallet::wallet & wallet) { std::ignore = wallet.insert_watch (added.pub); },
+		[added] (nano::wallet::wallet & wallet) { std::ignore = wallet.insert_watch_accounts ({ added.pub }); },
+		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.remove_account (key.pub); },
+		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.set_work (key.pub, /* work */ 1); },
+		[key] (nano::wallet::wallet & wallet) { wallet.work_cache_blocking (key.pub, key.pub); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.enter_password (""); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.rekey ("password"); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.change_seed (nano::raw_key{ 1 }); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.deterministic_restore (); },
+		[json] (nano::wallet::wallet & wallet) { std::ignore = wallet.import (json, ""); },
+		[added] (nano::wallet::wallet & wallet) { std::ignore = wallet.send_action ({ .source = added.pub, .destination = added.pub, .amount = 1 }, nano::wallet::next_work::on_demand, std::string{ "id" }); },
+		[other, other_key] (nano::wallet::wallet & wallet) { std::ignore = wallet.move_accounts (*other, { other_key.pub }); },
+		[other, key] (nano::wallet::wallet & wallet) { std::ignore = other->move_accounts (wallet, { key.pub }); },
+	};
+
+	// Each one holds up the destruction of its wallet
+	for (auto const & write : writes)
+	{
+		expect_destroy_waits (system, wallets, backend, key, write);
+	}
+}
+
+/*
+ * A wallet is gone from the moment its destruction starts, also while that still waits for a read inside the wallet
+ * Everyone else is told so at once: a second destruction, operations on the wallet, and the lookups and counts over all wallets
+ */
+TEST (wallets, destroy_in_progress)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const id = nano::random_wallet_id ();
+	auto wallet = wallets.create (id).value ();
+	nano::keypair key;
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+
+	// The wallet's account is found by either name, and counted
+	nano::keypair unknown;
+	nano::keypair unknown2;
+	auto const count = wallets.summary ().wallets;
+	ASSERT_TRUE (wallets.exists_any (key.pub, unknown.pub));
+	ASSERT_TRUE (wallets.exists_any (unknown.pub, key.pub));
+	ASSERT_FALSE (wallets.exists_any (unknown.pub, unknown2.pub));
+
+	// Hold a read of the wallet inside the store, and start to destroy the wallet
+	nano::test::shared_gate gate;
+	backend.before_read = hold_first (gate);
+	std::thread reader ([wallet] () {
+		wallet->accounts ();
+	});
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+	auto destroyed = std::async (std::launch::async, [&wallets, id] () {
+		return wallets.destroy (id);
+	});
+	EXPECT_TIMELY (5s, !wallet->store.is_open ());
+	std::this_thread::sleep_for (50ms);
+
+	auto others = std::async (std::launch::async, [&] () {
+		// Nothing is left to destroy, to use or to find
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.destroy (id).error ());
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->fetch_prv (key.pub).error ());
+		EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->insert_watch (unknown.pub).error ());
+		EXPECT_EQ (nullptr, wallets.open (id));
+		EXPECT_FALSE (wallets.all_wallets ().contains (id));
+		EXPECT_EQ (count - 1, wallets.wallet_ids ().size ());
+		EXPECT_EQ (count - 1, wallets.wallet_count ());
+		EXPECT_FALSE (wallets.exists_any (key.pub, unknown.pub));
+		EXPECT_FALSE (wallets.exists (key.pub));
+		EXPECT_EQ (count - 1, wallets.summary ().wallets);
+		wallets.refresh_reps ();
+	});
+	EXPECT_EQ (std::future_status::ready, others.wait_for (10s));
+
+	// Let go of the read, the destruction goes through
+	gate.open ();
+	reader.join ();
+	EXPECT_TRUE (destroyed.get ());
+	others.get ();
+	EXPECT_EQ (nullptr, wallets.open (id));
+}
+
+/*
+ * A read that takes long holds up nothing but the destruction of its own wallet
+ * While one is held inside the store, wallets are looked up, created, destroyed and reloaded, and both another wallet and the one being read are read and written
+ */
+TEST (wallets, operations_during_read)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const id = nano::random_wallet_id ();
+	auto const other_id = nano::random_wallet_id ();
+	auto wallet = wallets.create (id).value ();
+	auto other = wallets.create (other_id).value ();
+	auto const count = wallets.wallet_count ();
+
+	// Hold a read of the first wallet at its first access to the store, the operations below are let through
+	nano::test::shared_gate gate;
+	backend.before_read = hold_first (gate);
+	std::thread reader ([wallet] () {
+		wallet->accounts ();
+	});
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+
+	auto operations = std::async (std::launch::async, [&] () {
+		// The wallets are looked up
+		EXPECT_EQ (count, wallets.wallet_count ());
+		EXPECT_EQ (wallet, wallets.open (id));
+
+		// Another wallet is written and read
+		nano::keypair key;
+		EXPECT_TRUE (other->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+		EXPECT_TRUE (other->exists (key.pub));
+
+		// So is the wallet the read is still in
+		nano::keypair watched;
+		EXPECT_TRUE (wallet->insert_watch (watched.pub));
+		EXPECT_TRUE (wallet->exists (watched.pub));
+
+		// Every wallet is searched for an account and for representatives
+		EXPECT_TRUE (wallets.exists (watched.pub));
+		wallets.refresh_reps ();
+
+		// Wallets come and go
+		auto const created_id = nano::random_wallet_id ();
+		EXPECT_TRUE (wallets.create (created_id));
+		EXPECT_TRUE (wallets.destroy (created_id));
+		EXPECT_TRUE (wallets.destroy (other_id));
+		wallets.reload ();
+		EXPECT_EQ (count - 1, wallets.wallet_count ());
+	});
+	EXPECT_EQ (std::future_status::ready, operations.wait_for (10s));
+
+	// Let go of the read
+	gate.open ();
+	operations.get ();
+	reader.join ();
+}
+
+/*
+ * A wallet has a single instance, also when a reload of the store runs into its creation or destruction
+ * A whole reload runs right before the write transaction of either is begun and right after it is committed. It finds the table of a new wallet only together with the wallet, and never the table of a wallet that is not listed anymore, or it would open a second instance
+ */
+TEST (wallets, create_destroy_during_reload)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that runs hooks around every write transaction
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto const id = nano::random_wallet_id ();
+
+	// Holds up whoever runs it until another thread has reloaded the wallets, which does not make a wallet of its own under the id. The reload writes too, which is let through
+	std::atomic<bool> reloading{ false };
+	auto reloads = 0;
+	auto const reload = [&] () {
+		if (reloading.exchange (true))
+		{
+			return;
+		}
+		std::async (std::launch::async, [&] () { wallets.reload (); }).get ();
+		++reloads;
+		EXPECT_EQ (nullptr, wallets.open (id));
+		reloading = false;
+	};
+	backend.before_begin_write = reload;
+	backend.after_commit = reload;
+
+	// The wallet that is created is the one found under the id
+	auto wallet = wallets.create (id).value ();
+	ASSERT_EQ (2, reloads);
+	ASSERT_EQ (wallet, wallets.open (id));
+
+	// None is found once it is destroyed
+	ASSERT_TRUE (wallets.destroy (id));
+	ASSERT_EQ (4, reloads);
+	ASSERT_EQ (nullptr, wallets.open (id));
+}
+
+/*
+ * A wallet can be gone from the store by the time its destruction gets to write, when another wallets instance has destroyed it and a reload has found out
+ * It is reported as not found, there is no table left to drop
+ */
+TEST (wallets, destroy_removed_meanwhile)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Two instances on the same store hold the wallet, the first on a backend that runs a hook right before every write transaction
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets1{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallets2 = make_wallets (node);
+	auto const id = nano::random_wallet_id ();
+	ASSERT_TRUE (wallets1.create (id));
+	wallets2.reload ();
+
+	// Right before the first instance writes, the second one destroys the wallet and a reload of the first finds it removed
+	std::atomic<bool> first{ true };
+	backend.before_begin_write = [&] () {
+		if (first.exchange (false))
+		{
+			std::async (std::launch::async, [&] () {
+				EXPECT_TRUE (wallets2.destroy (id));
+				wallets1.reload ();
+			})
+			.get ();
+		}
+	};
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets1.destroy (id).error ());
+	EXPECT_FALSE (first);
+	EXPECT_EQ (nullptr, wallets1.open (id));
+}
+
+/*
+ * The keys the node votes with are those of the refresh that began last, also when an earlier one takes longer
+ * A refresh that has read the key of an unlocked wallet and is held before it is done does not bring that key back after the wallet was locked
+ */
+TEST (wallets, rep_keys_refresh_order)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that runs a hook when a read transaction is over, one of them holds the genesis representative
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
+	auto other = wallets.create (nano::random_wallet_id ()).value ();
+	auto const keys = [&wallets] () {
+		auto count = 0;
+		wallets.foreach_representative ([&count] (nano::public_key const &, nano::raw_key const &) { ++count; });
+		return count;
+	};
+	ASSERT_EQ (1, keys ());
+
+	// Locking the other wallet refreshes the keys: hold that refresh at the end of its read, which covers every wallet
+	nano::test::shared_gate gate;
+	backend.after_read_transaction = hold_first (gate);
+	std::thread refreshing ([other] () { other->lock (); });
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+
+	// Lock the wallet with the representative, then let go of the refresh
+	auto locked = std::async (std::launch::async, [wallet] () { wallet->lock (); });
+	EXPECT_EQ (std::future_status::timeout, locked.wait_for (100ms));
+	gate.open ();
+	refreshing.join ();
+	locked.get ();
+	backend.after_read_transaction = nullptr;
+
+	// The key of the locked wallet is gone
+	EXPECT_EQ (0, keys ());
+}
+
+/*
+ * A representative that is added while the local representatives are being refreshed is one of them afterwards
+ * The refresh is held once it has begun to read the wallet, so that it does not see the account that is inserted meanwhile
+ */
+TEST (wallets, insert_representative_during_refresh)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// The node's one wallet, on a backend that runs a hook right before every read of a wallet's entries
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	ASSERT_EQ (1, wallets.wallet_count ());
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & genesis = nano::dev::genesis_key;
+
+	// Hold the refresh at its first access to the store
+	nano::test::shared_gate gate;
+	backend.before_read = hold_first (gate);
+	std::thread refreshing ([&wallets] () { wallets.refresh_reps (); });
+	EXPECT_TIMELY (5s, gate.waiting () == 1);
+
+	// The account gets into the wallet while the refresh is held
+	std::thread inserting ([&] () { EXPECT_TRUE (wallet->insert_adhoc (genesis.prv, nano::wallet::next_work::on_demand)); });
+	EXPECT_TIMELY (5s, wallet->exists (genesis.pub));
+	gate.open ();
+	refreshing.join ();
+	inserting.join ();
+
+	// It is a local representative, and the node votes with its key
+	EXPECT_TRUE (wallets.reps ().exists (genesis.pub));
+	auto count = 0;
+	wallets.foreach_representative ([&count] (nano::public_key const &, nano::raw_key const &) { ++count; });
+	EXPECT_EQ (1, count);
+}
+
+/*
+ * A lookup or a scan over all wallets finds an account that is moved from one wallet to another while it runs, and finds it once
+ * It sees the wallets as they were when it began, so the account is where it was before the move, whichever of the two wallets comes first
+ */
+TEST (wallets, lookup_during_move)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// The node's one wallet and a second one, on a backend that runs a hook when a read transaction has been begun. The account is a representative
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	ASSERT_EQ (1, wallets.wallet_count ());
+	auto source = wallets.open (wallets.wallet_ids ().front ());
+	auto target = wallets.create (nano::random_wallet_id ()).value ();
+	auto const & key = nano::dev::genesis_key;
+	nano::keypair unknown;
+	ASSERT_TRUE (source->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	ASSERT_EQ (1, wallets.summary ().accounts);
+
+	std::vector<std::function<bool ()>> const passes{
+		[&] () { return wallets.exists (key.pub); },
+		[&] () { return wallets.exists_any (key.pub, unknown.pub); },
+		[&] () { return wallets.exists_any (unknown.pub, key.pub); },
+		[&] () { return wallets.summary ().accounts == 1; },
+		[&] () {
+			wallets.refresh_reps ();
+			return wallets.reps ().exists (key.pub) && wallets.have_voting_reps ();
+		},
+	};
+	for (auto const & pass : passes)
+	{
+		// The account moves there and back, one of the two moves goes against the order the wallets are gone through in
+		for (auto i = 0; i < 2; ++i)
+		{
+			// Hold the pass once it has begun to read
+			nano::test::shared_gate gate;
+			backend.after_begin_read = hold_first (gate);
+			auto found = std::async (std::launch::async, pass);
+			EXPECT_TIMELY (5s, gate.waiting () == 1);
+
+			// Move the account meanwhile, then let the pass go on
+			EXPECT_TRUE (target->move_accounts (*source, { key.pub }));
+			gate.open ();
+			EXPECT_TRUE (found.get ());
+			backend.after_begin_read = nullptr;
+			std::swap (source, target);
+		}
+	}
+}
+
+/*
+ * A lookup or a scan over all wallets reads them in a single transaction, however many there are
+ */
+TEST (wallets, lookup_in_one_transaction)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Several wallets, on a backend that runs a hook when a read transaction is over
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	while (wallets.wallet_count () < 3)
+	{
+		ASSERT_TRUE (wallets.create (nano::random_wallet_id ()));
+	}
+	nano::test::shared_counter transactions;
+	backend.after_read_transaction = [transactions] () { transactions.inc (); };
+
+	// No wallet holds the accounts, so each lookup goes through all of them
+	nano::keypair unknown1;
+	nano::keypair unknown2;
+	ASSERT_FALSE (wallets.exists (unknown1.pub));
+	ASSERT_EQ (1, transactions.value ());
+	ASSERT_FALSE (wallets.exists_any (unknown1.pub, unknown2.pub));
+	ASSERT_EQ (2, transactions.value ());
+	wallets.receive_cemented_send (nano::block_hash{ 1 }, unknown1.pub);
+	ASSERT_EQ (3, transactions.value ());
+	ASSERT_EQ (3, wallets.summary ().wallets);
+	ASSERT_EQ (4, transactions.value ());
+
+	// The refresh of the representatives scans twice: for the accounts with weight, and for the keys to vote with
+	wallets.refresh_reps ();
+	ASSERT_EQ (6, transactions.value ());
 }

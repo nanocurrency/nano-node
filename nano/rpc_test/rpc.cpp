@@ -9446,10 +9446,13 @@ TEST (rpc, wallet_create_refused)
 	auto node = add_ipc_enabled_node (system);
 	auto const rpc_ctx = add_rpc (system, node);
 
+	// Destroy the node's only wallet, as nothing may read one while the change to the store below is incomplete
+	ASSERT_EQ (1, node->wallets.wallet_count ());
+	ASSERT_TRUE (node->wallets.destroy (node->wallets.wallet_ids ().front ()));
+
 	// Make LMDB refuse every further table in the wallet store, as it does next to a main table with integer keys
 	{
 		auto transaction = node->wallets_backend.tx_begin_write ();
-		nano::lock_guard<nano::mutex> guard{ node->wallets.mutex }; // Keeps readers of the wallets out until the change is complete
 		auto * txn = static_cast<MDB_txn *> (transaction.get_handle ());
 		MDB_dbi main_table{};
 		ASSERT_EQ (MDB_SUCCESS, mdb_dbi_open (txn, nullptr, MDB_INTEGERKEY, &main_table));
