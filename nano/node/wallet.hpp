@@ -471,12 +471,12 @@ private: // Internal implementation methods (accept transactions for batching sc
 	void work_ensure (nano::account const & account);
 	// Caches work for an account, discarding it if the root is no longer the account frontier or the wallet holds no key for the account
 	void work_update_impl (nano::wallet::write_transaction const &, nano::account const & account, nano::root const & root, uint64_t work);
-	// Scans accounts from index, returns the highest index with ledger activity, if any
-	std::optional<uint32_t> deterministic_check_impl (nano::wallet::transaction const &, nano::wallet::wallet_cipher const &, uint32_t index);
+	// Scans the accounts of seed from index, returns the highest index with ledger activity, if any
+	std::optional<uint32_t> deterministic_check_impl (nano::raw_key const & seed, uint32_t index) const;
 	// Inserts accounts until every index up to and including last exists, returns the last account inserted
 	std::optional<nano::public_key> insert_deterministic_up_to_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &, uint32_t last);
-	// Replaces the seed and inserts accounts 0..count, or up to the highest account in use when count is 0
-	nano::public_key change_seed_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & seed, uint32_t count = 0);
+	// Replaces the seed and inserts accounts 0..last, or only the first one without a last, returns the last account inserted
+	nano::public_key change_seed_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &, nano::raw_key const & seed, std::optional<uint32_t> last);
 	// Inserts accounts up to the highest one with ledger activity
 	void deterministic_restore_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &);
 

@@ -3070,7 +3070,7 @@ TEST (wallet, import_failed)
 
 /*
  * A password is tried without waiting for a wallet writer, since that writes nothing: a wrong one locks the wallet and the right one unlocks it while a writer is busy
- * A locked wallet refuses a new password without waiting for it either
+ * A locked wallet refuses a new password and a new seed without waiting for it either
  */
 TEST (wallet, enter_password_during_write)
 {
@@ -3081,10 +3081,11 @@ TEST (wallet, enter_password_during_write)
 	// A writer holds the wallet write transaction for as long as the attempts run
 	auto write_txn = node.wallets_backend.tx_begin_write ();
 	auto attempts = std::async (std::launch::async, [wallet] () {
-		// The wrong password locks the wallet, which then refuses the change
+		// The wrong password locks the wallet, which then refuses both changes
 		EXPECT_EQ (nano::error_wallet::invalid_password, wallet->enter_password ("wrong").error ());
 		EXPECT_TRUE (wallet->is_locked ());
 		EXPECT_EQ (nano::error_wallet::wallet_locked, wallet->rekey ("password").error ());
+		EXPECT_EQ (nano::error_wallet::wallet_locked, wallet->change_seed (nano::raw_key{ 1 }).error ());
 
 		// The empty one it was created with unlocks it
 		EXPECT_TRUE (wallet->enter_password (""));

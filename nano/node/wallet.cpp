@@ -1771,21 +1771,16 @@ auto wallet::search_receivable () -> result<void>
 
 std::optional<uint32_t> wallet::deterministic_check (uint32_t index)
 {
-	auto const wallet_txn = tx_begin_read ();
-	if (!wallet_txn)
+	// The scan needs nothing of the wallet but its seed, which a locked or destroyed one does not give out
+	auto const seed = get_seed ();
+	if (!seed)
 	{
 		return std::nullopt;
 	}
-
-	auto cipher = store.unlock (wallet_txn.value ());
-	if (!cipher)
-	{
-		return std::nullopt;
-	}
-	return deterministic_check_impl (wallet_txn.value (), cipher.value (), index);
+	return deterministic_check_impl (seed.value (), index);
 }
 
-std::optional<uint32_t> wallet::deterministic_check_impl (nano::wallet::transaction const & transaction, nano::wallet::wallet_cipher const & cipher, uint32_t index)
+std::optional<uint32_t> wallet::deterministic_check_impl (nano::raw_key const & seed, uint32_t index) const
 {
 	auto ledger_txn = wallets.ledger.tx_begin_read ();
 	std::optional<uint32_t> result;
@@ -1794,7 +1789,7 @@ std::optional<uint32_t> wallet::deterministic_check_impl (nano::wallet::transact
 		// Replaces a transaction that has grown old, the scan goes on for as long as it finds accounts in use
 		ledger_txn.refresh_if_needed ();
 
-		auto prv = store.deterministic_key (transaction, cipher, i);
+		auto prv = nano::deterministic_key (seed, i);
 		auto const pub = nano::pub_key (prv);
 		// Check if account received at least 1 block
 		auto latest (wallets.ledger.any.account_head (ledger_txn, pub));
@@ -1820,6 +1815,37 @@ std::optional<uint32_t> wallet::deterministic_check_impl (nano::wallet::transact
 
 auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> result<change_seed_result>
 {
+	// A locked wallet is refused before the scan, and again below in case it is locked meanwhile
+	{
+		auto const wallet_txn = tx_begin_read ();
+		if (!wallet_txn)
+		{
+			return wallet_txn.error ();
+		}
+		if (!store.valid_password (wallet_txn.value ()))
+		{
+			return nano::error_wallet::wallet_locked;
+		}
+	}
+
+	logger.info (nano::log::type::wallet, "Changing wallet seed");
+
+	// An explicit count requests accounts 0..count inclusive, otherwise the ledger scan finds the highest account in use
+	std::optional<uint32_t> last;
+	if (count == 0)
+	{
+		// The scan can take long and needs only the new seed, so it runs ahead of the write transaction. It starts at the second account, the first is restored in any case
+		last = deterministic_check_impl (seed, /* index */ 1);
+		if (last)
+		{
+			logger.info (nano::log::type::wallet, "Auto-detected used accounts up to index {} to restore from seed", last.value ());
+		}
+	}
+	else
+	{
+		last = count;
+	}
+
 	change_seed_result restored;
 	{
 		auto const wallet_txn = tx_begin_write ();
@@ -1833,9 +1859,12 @@ auto wallet::change_seed (nano::raw_key const & seed, uint32_t count) -> result<
 		{
 			return nano::error_wallet::wallet_locked;
 		}
-		restored.account = change_seed_impl (wallet_txn.value (), cipher.value (), seed, count);
+		restored.account = change_seed_impl (wallet_txn.value (), cipher.value (), seed, last);
 		restored.count = store.deterministic_index_get (wallet_txn.value ());
 	}
+
+	logger.info (nano::log::type::wallet, "Completed changing wallet seed and generating accounts");
+
 	// The accounts were inserted inside the transaction, a full refresh registers the representatives among them now that it has committed
 	wallets.refresh_reps ();
 	return restored;
@@ -1851,28 +1880,12 @@ std::optional<nano::public_key> wallet::insert_deterministic_up_to_impl (nano::w
 	return account;
 }
 
-nano::public_key wallet::change_seed_impl (nano::wallet::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::raw_key const & seed, uint32_t count)
+nano::public_key wallet::change_seed_impl (nano::wallet::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher, nano::raw_key const & seed, std::optional<uint32_t> last)
 {
-	logger.info (nano::log::type::wallet, "Changing wallet seed");
-
 	store.seed_set (transaction, cipher, seed);
 	// The wallet contains at least the first seed account
 	auto account = store.deterministic_restore (transaction, cipher, 0);
 	work_ensure (account);
-	// An explicit count requests accounts 0..count inclusive, otherwise the ledger scan finds the highest account in use
-	std::optional<uint32_t> last;
-	if (count == 0)
-	{
-		last = deterministic_check_impl (transaction, cipher, store.deterministic_index_get (transaction));
-		if (last)
-		{
-			logger.info (nano::log::type::wallet, "Auto-detected used accounts up to index {} to restore from seed", *last);
-		}
-	}
-	else
-	{
-		last = count;
-	}
 	if (last)
 	{
 		if (auto inserted = insert_deterministic_up_to_impl (transaction, cipher, *last))
@@ -1880,9 +1893,6 @@ nano::public_key wallet::change_seed_impl (nano::wallet::write_transaction const
 			account = *inserted;
 		}
 	}
-
-	logger.info (nano::log::type::wallet, "Completed changing wallet seed and generating accounts");
-
 	return account;
 }
 
@@ -1910,7 +1920,7 @@ auto wallet::deterministic_restore () -> result<void>
 void wallet::deterministic_restore_impl (nano::wallet::write_transaction const & transaction, nano::wallet::wallet_cipher const & cipher)
 {
 	// Scan the ledger for used accounts beyond those already inserted
-	if (auto last = deterministic_check_impl (transaction, cipher, store.deterministic_index_get (transaction)))
+	if (auto last = deterministic_check_impl (store.seed (transaction, cipher), store.deterministic_index_get (transaction)))
 	{
 		insert_deterministic_up_to_impl (transaction, cipher, *last);
 	}
