@@ -1354,10 +1354,10 @@ TEST (wallets, queued_derivations_hold_no_reader_slot)
 }
 
 /*
- * A reload waits for the wallet write transaction before taking wallets::mutex, so wallet lookups keep
- * answering while a writer is busy instead of queueing behind it
+ * A reload does not keep the list of wallets locked while it waits for the wallet write transaction, so wallet
+ * lookups keep answering while a writer is busy instead of queueing behind it
  */
-TEST (wallets, reload_waits_for_writer_outside_mutex)
+TEST (wallets, reload_waits_for_writer_outside_lock)
 {
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
@@ -1372,7 +1372,7 @@ TEST (wallets, reload_waits_for_writer_outside_mutex)
 	// Give the reload time to reach the write transaction wait
 	std::this_thread::sleep_for (250ms);
 
-	// A lookup needs only the mutex and must answer while the writer is held
+	// A lookup needs only the list and must answer while the writer is held
 	auto lookup = std::async (std::launch::async, [&node] () {
 		return node.wallets.wallet_count ();
 	});

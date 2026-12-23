@@ -651,11 +651,11 @@ public:
 
 	nano::kdf kdf;
 
-	// Guards items, nothing is locked or begun while it is held
-	mutable nano::mutex mutex;
-
 	// Guards actions, taken last: nothing is locked or begun while it is held
 	mutable nano::mutex action_mutex;
+
+	// Held by the scan threads from checking stopped until they wait, so that stop () does not slip in between
+	nano::mutex scan_mutex;
 
 	nano::condition_variable condition;
 	nano::condition_variable reps_condition;
@@ -699,8 +699,8 @@ private:
 	bool work_precache_enabled () const;
 
 private:
-	// All loaded wallets, protected by mutex. Changed only inside a wallet write transaction, so that whoever has one open finds a wallet here for every table in the store
-	std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> items;
+	// All loaded wallets, nothing else is locked or begun while the list is locked. Changed only inside a wallet write transaction, so that whoever has one open finds a wallet here for every table in the store
+	nano::locked<std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>>> items;
 
 	mutable nano::locked<wallet_representatives> representatives;
 	std::atomic<bool> have_voting_reps_m{ false }; // True if any local representative has voting weight

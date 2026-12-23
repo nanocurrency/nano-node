@@ -2249,11 +2249,11 @@ nano::logger & logger_a) :
 				continue;
 			}
 			auto text = id->to_string ();
-			release_assert (items.find (*id) == items.end ());
+			release_assert (!items.lock ()->contains (*id));
 			try
 			{
 				auto wallet_l = std::make_shared<wallet> (transaction, *this, text);
-				items[*id] = wallet_l;
+				items.lock ()->insert_or_assign (*id, wallet_l);
 			}
 			catch (std::exception const & ex)
 			{
@@ -2262,8 +2262,9 @@ nano::logger & logger_a) :
 		}
 	}
 
-	logger.info (nano::log::type::wallet, "Found {} wallet(s)", items.size ());
-	for (auto const & [id, wallet] : items)
+	auto const loaded = all_wallets ();
+	logger.info (nano::log::type::wallet, "Found {} wallet(s)", loaded.size ());
+	for (auto const & [id, wallet] : loaded)
 	{
 		if (auto const wallet_txn = wallet->tx_begin_read ())
 		{
@@ -2275,7 +2276,7 @@ nano::logger & logger_a) :
 	bool backup_required (false);
 	if (config.backup_before_upgrade)
 	{
-		for (auto const & [id, wallet] : items)
+		for (auto const & [id, wallet] : loaded)
 		{
 			auto const wallet_txn = wallet->tx_begin_read ();
 			if (wallet_txn && wallet->store.version (wallet_txn.value ()) != wallet_store::version_current)
@@ -2289,9 +2290,9 @@ nano::logger & logger_a) :
 	{
 		backend.backup (logger);
 	}
-	for (auto & item : items)
+	for (auto const & [id, wallet] : loaded)
 	{
-		item.second->enter_initial_password ();
+		wallet->enter_initial_password ();
 	}
 }
 
@@ -2329,8 +2330,8 @@ void wallets::start ()
 void wallets::stop ()
 {
 	{
-		// The scan threads check stopped under mutex right before they wait, setting it under the same mutex keeps the notify below from being lost
-		nano::lock_guard<nano::mutex> lock{ mutex };
+		// The scan threads check stopped under scan_mutex right before they wait, setting it under the same mutex keeps the notify below from being lost
+		nano::lock_guard<nano::mutex> scan_lock{ scan_mutex };
 		stopped = true;
 	}
 	decltype (actions) pending;
@@ -2369,10 +2370,10 @@ void wallets::stop ()
 
 std::shared_ptr<wallet> wallets::open (nano::wallet_id const & id)
 {
-	nano::lock_guard<nano::mutex> lock{ mutex };
-	auto const existing = items.find (id);
+	auto items_locked = items.lock ();
+	auto const existing = items_locked->find (id);
 	// One that is being created or destroyed is not there for anyone else
-	if (existing == items.end () || !existing->second->store.is_open ())
+	if (existing == items_locked->end () || !existing->second->store.is_open ())
 	{
 		return nullptr;
 	}
@@ -2404,9 +2405,9 @@ auto wallets::create_impl (nano::wallet_id const & id, std::function<std::shared
 		auto const created = construct (transaction);
 
 		// Listed ahead of the commit on return, or a reload in between would open the new table as another wallet. Nobody can use the wallet until then
-		nano::lock_guard<nano::mutex> lock{ mutex };
-		debug_assert (items.find (id) == items.end ());
-		items[id] = created;
+		auto items_locked = items.lock ();
+		debug_assert (!items_locked->contains (id));
+		items_locked->insert_or_assign (id, created);
 		return created;
 	}
 	catch (std::exception const & ex)
@@ -2454,10 +2455,9 @@ auto wallets::destroy (nano::wallet_id const & id) -> result<void>
 	wallet->store.wait_closed ();
 
 	nano::wallet::write_transaction transaction{ backend };
-	nano::lock_guard<nano::mutex> lock{ mutex };
 
 	// A reload that had the writer first may have found the wallet removed by another process, there is no table left to drop then
-	auto const listed = std::erase_if (items, [&wallet] (auto const & item) { return item.second == wallet; });
+	auto const listed = std::erase_if (*items.lock (), [&wallet] (auto const & item) { return item.second == wallet; });
 	if (listed == 0)
 	{
 		return nano::error_wallet::wallet_not_found;
@@ -2469,10 +2469,6 @@ auto wallets::destroy (nano::wallet_id const & id) -> result<void>
 void wallets::reload ()
 {
 	nano::wallet::write_transaction transaction{ backend };
-	auto const loaded = [this] (nano::wallet_id const & id) {
-		nano::lock_guard<nano::mutex> lock{ mutex };
-		return items.contains (id);
-	};
 	std::unordered_set<nano::uint256_union> stored_items;
 	for (auto it = backend.index_begin (transaction), end = backend.index_end (transaction); it != end; ++it)
 	{
@@ -2485,13 +2481,12 @@ void wallets::reload ()
 		}
 		auto text = id->to_string ();
 		// New wallet
-		if (!loaded (*id))
+		if (!items.lock ()->contains (*id))
 		{
 			try
 			{
 				auto wallet_l = std::make_shared<wallet> (transaction, *this, text);
-				nano::lock_guard<nano::mutex> lock{ mutex };
-				items[*id] = wallet_l;
+				items.lock ()->insert_or_assign (*id, wallet_l);
 			}
 			catch (std::exception const & ex)
 			{
@@ -2503,8 +2498,7 @@ void wallets::reload ()
 	}
 
 	// Delete non existing wallets from memory
-	nano::lock_guard<nano::mutex> lock{ mutex };
-	std::erase_if (items, [&stored_items] (auto const & item) {
+	std::erase_if (*items.lock (), [&stored_items] (auto const & item) {
 		auto const & [id, wallet] = item;
 		if (stored_items.contains (id))
 		{
@@ -2745,7 +2739,7 @@ void wallets::run_reps_scan ()
 		: std::chrono::minutes (15));
 	};
 
-	nano::unique_lock<nano::mutex> lock{ mutex };
+	nano::unique_lock<nano::mutex> lock{ scan_mutex };
 	bool first_scan = true;
 	while (!stopped)
 	{
@@ -2791,7 +2785,7 @@ void wallets::log_reps () const
 
 void wallets::run_receivable_scan ()
 {
-	nano::unique_lock<nano::mutex> lock{ mutex };
+	nano::unique_lock<nano::mutex> lock{ scan_mutex };
 	while (!stopped)
 	{
 		lock.unlock ();
@@ -2856,8 +2850,7 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 
 std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> wallets::all_wallets () const
 {
-	nano::lock_guard<nano::mutex> lock{ mutex };
-	auto result = items;
+	auto result = *items.lock ();
 	std::erase_if (result, [] (auto const & item) { return !item.second->store.is_open (); });
 	return result;
 }
@@ -2930,10 +2923,7 @@ void wallets::do_wallet_actions ()
 nano::container_info wallets::container_info () const
 {
 	nano::container_info info;
-	{
-		nano::lock_guard<nano::mutex> guard{ mutex };
-		info.put ("items", items.size ());
-	}
+	info.put ("items", items.lock ()->size ());
 	{
 		nano::lock_guard<nano::mutex> action_guard{ action_mutex };
 		info.put ("actions", actions.size ());
