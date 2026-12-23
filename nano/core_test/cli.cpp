@@ -507,8 +507,9 @@ TEST (cli, wallet_decrypt_unsafe_keyless_accounts)
 		nano::inactive_node node (path, flags);
 		auto wallet = node.node->wallets.open (id);
 		ASSERT_NE (nullptr, wallet);
-		auto transaction = node.node->wallets_backend.tx_begin_write ();
-		wallet->store.entry_put_raw (transaction, unusable.pub, nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 0));
+		auto const transaction = wallet->store.tx_begin_write ();
+		ASSERT_TRUE (transaction);
+		wallet->store.entry_put_raw (transaction.value (), unusable.pub, nano::wallet::wallet_value (nano::raw_key{ nano::uint256_t{ 1 } << 200 }, 0));
 	}
 
 	// The command fails for that account and prints no key for it, the other two are listed as before

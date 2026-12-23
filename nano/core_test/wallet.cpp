@@ -2310,8 +2310,9 @@ TEST (wallet, work_cache_blocking_watch_only)
 
 	// Nothing was stored for it
 	ASSERT_EQ (nano::wallet::key_type::watch, wallet->key_type (nano::dev::genesis_key.pub));
-	auto transaction = node.wallets_backend.tx_begin_read ();
-	ASSERT_EQ (0, wallet->store.entry_get_raw (transaction, nano::dev::genesis_key.pub).work);
+	auto const transaction = wallet->store.tx_begin_read ();
+	ASSERT_TRUE (transaction);
+	ASSERT_EQ (0, wallet->store.entry_get_raw (transaction.value (), nano::dev::genesis_key.pub).work);
 }
 
 /*
@@ -2531,10 +2532,11 @@ TEST (wallet, entries)
 	EXPECT_EQ (wallet->accounts (), listed);
 
 	// Every entry holds what the store keeps for its account
-	auto transaction = node.wallets_backend.tx_begin_read ();
+	auto const transaction = wallet->store.tx_begin_read ();
+	ASSERT_TRUE (transaction);
 	for (auto const & [account, stored] : entries.value ())
 	{
-		auto const kept = wallet->store.entry_get_raw (transaction, account);
+		auto const kept = wallet->store.entry_get_raw (transaction.value (), account);
 		EXPECT_EQ (kept.key, stored.key);
 		EXPECT_EQ (kept.work, stored.work);
 	}
