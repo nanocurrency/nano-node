@@ -240,6 +240,7 @@ enum class error_wallet
 	insufficient_balance, // The account holds less than the amount to send
 	invalid_password, // The password does not unlock the wallet
 	send_id_rejected, // The id the send was to be recorded under could not be stored
+	wallet_already_exists, // A wallet has the id already, which it keeps until its destruction is over
 	wallet_create_failed, // The wallet could not be created
 	wallet_import_failed, // The export could not be read or taken over as a wallet
 	wallet_lmdb_max_dbs, // The wallet store has no room for another wallet

@@ -75,6 +75,7 @@ TEST (wallet_result, error_message)
 	ASSERT_EQ ("Insufficient balance", make_error_code (nano::error_wallet::insufficient_balance).message ());
 	ASSERT_EQ ("Invalid password", make_error_code (nano::error_wallet::invalid_password).message ());
 	ASSERT_EQ ("Send id could not be stored", make_error_code (nano::error_wallet::send_id_rejected).message ());
+	ASSERT_EQ ("Wallet already exists", make_error_code (nano::error_wallet::wallet_already_exists).message ());
 	ASSERT_EQ ("Failed to create wallet", make_error_code (nano::error_wallet::wallet_create_failed).message ());
 	ASSERT_EQ ("Failed to import wallet", make_error_code (nano::error_wallet::wallet_import_failed).message ());
 	ASSERT_EQ ("No room for another wallet. Increase node.lmdb.max_databases in node config", make_error_code (nano::error_wallet::wallet_lmdb_max_dbs).message ());
