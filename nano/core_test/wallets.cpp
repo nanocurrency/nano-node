@@ -3141,7 +3141,7 @@ TEST (wallets, lookup_in_one_transaction)
 }
 
 /*
- * A change of the password is prepared from a read of the wallet and made in the write that follows
+ * A change of the password or the seed is prepared from a read of the wallet and made in the write that follows
  * A wallet that is locked or destroyed in between is left as it was, and the call reports the reason
  */
 TEST (wallets, changes_refused_after_preparation)
@@ -3156,6 +3156,7 @@ TEST (wallets, changes_refused_after_preparation)
 
 	std::vector<std::function<nano::error_wallet (nano::wallet::wallet &)>> const changes{
 		[] (nano::wallet::wallet & wallet) { return wallet.rekey ("password").error (); },
+		[] (nano::wallet::wallet & wallet) { return wallet.change_seed (nano::raw_key{ 1 }).error (); },
 	};
 	for (auto const & change : changes)
 	{
