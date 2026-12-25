@@ -11,6 +11,8 @@ add_library(
   election_ballot.cpp
   election_behavior.hpp
   election_behavior.cpp
+  election_core.hpp
+  election_core.cpp
   election_pacing.hpp
   election_pacing.cpp
   election_status.hpp

@@ -31,7 +31,6 @@ class cementing_set;
 class cementing_set_config;
 class distributed_work_factory;
 class election;
-struct election_snapshot;
 class epoch_upgrader;
 class fork_cache;
 class fork_cache_config;
@@ -93,7 +92,6 @@ class voting_policy;
 class websocket_server;
 
 enum class block_source;
-enum class election_state;
 }
 
 namespace nano::bootstrap
