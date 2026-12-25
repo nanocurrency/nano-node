@@ -481,8 +481,10 @@ TEST (telemetry, ongoing_broadcasts)
 	ASSERT_TIMELY (5s, node2.stats.count (nano::stat::type::telemetry, nano::stat::detail::process) >= 3)
 }
 
-// A well signed telemetry ack for another genesis strikes the peer off and disconnects it, on the thread that processes messages
-TEST (telemetry, genesis_mismatch_excludes_peer)
+/*
+ * A well signed telemetry ack naming another genesis is refused and counted, and the peer keeps its connection: peers of another genesis are turned away by the handshake
+ */
+TEST (telemetry, genesis_mismatch)
 {
 	nano::test::system system (2);
 	auto & node0 = *system.nodes[0];
@@ -491,7 +493,6 @@ TEST (telemetry, genesis_mismatch_excludes_peer)
 	auto const channel1 = node1.network.find_node_id (node0.get_node_id ());
 	ASSERT_NE (nullptr, channel0);
 	ASSERT_NE (nullptr, channel1);
-	auto const endpoint = nano::transport::map_endpoint_to_tcp (channel0->get_remote_endpoint ());
 
 	// Signed by node1's node id, reporting another genesis
 	nano::messages::telemetry_data data;
@@ -501,12 +502,13 @@ TEST (telemetry, genesis_mismatch_excludes_peer)
 	nano::messages::telemetry_ack const ack{ nano::dev::network_params.network, data };
 	channel1->send (ack, nano::transport::traffic_type::telemetry);
 
-	// The exclusion runs before the mismatch is counted, so once it is counted the rest holds
-	ASSERT_TIMELY_EQ (5s, 1, node0.stats.count (nano::stat::type::telemetry, nano::stat::detail::genesis_mismatch));
-	ASSERT_EQ (1, node0.network.excluded_peers.score (endpoint));
-	ASSERT_FALSE (channel0->alive ());
-	auto const channels = node0.network.list ();
-	ASSERT_EQ (channels.end (), std::find (channels.begin (), channels.end (), channel0));
+	// The ack is dropped for its genesis, and the drop is counted once its handling is over
+	ASSERT_TIMELY_EQ (5s, 1, node0.stats.count (nano::stat::type::message_drop, nano::stat::detail::telemetry_ack, nano::stat::dir::in));
+	ASSERT_EQ (1, node0.stats.count (nano::stat::type::telemetry, nano::stat::detail::genesis_mismatch));
+
+	// The peer is still connected
+	ASSERT_TRUE (channel0->alive ());
+	ASSERT_EQ (channel0, node0.network.find_node_id (node1.get_node_id ()));
 }
 
 /*

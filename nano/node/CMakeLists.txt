@@ -162,8 +162,6 @@ add_library(
   peer_blocklist.cpp
   peer_history.hpp
   peer_history.cpp
-  peer_exclusion.hpp
-  peer_exclusion.cpp
   peer_penalties.hpp
   peer_penalties.cpp
   peer_penalties_index.hpp

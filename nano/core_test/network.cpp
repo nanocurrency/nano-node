@@ -2,6 +2,7 @@
 #include <nano/lib/blockbuilders.hpp>
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/duplicate_filter.hpp>
+#include <nano/lib/error_codes.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/node_capabilities.hpp>
 #include <nano/lib/rate_limiting.hpp>
@@ -14,6 +15,7 @@
 #include <nano/node/election.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/repcrawler.hpp>
 #include <nano/node/transport/tcp_channel.hpp>
 #include <nano/node/transport/tcp_config.hpp>
@@ -447,38 +449,51 @@ TEST (network, expire_duplicate_filter)
 }
 
 /*
- * A peer struck off twice is refused when it connects and never reached out to, until it is removed from the exclusion list
+ * A banned address is refused when it connects, is not reached out to and is not connected to
  */
-TEST (network, tcp_no_accept_excluded_peers)
+TEST (network, tcp_no_accept_banned_peers)
 {
 	nano::test::system system;
 	auto & node = *system.add_node ();
 	nano::test::peer_listener listener{ node };
-	auto const endpoint = nano::transport::map_endpoint_to_tcp (listener.endpoint ());
+	auto const now = std::chrono::steady_clock::now ();
 
-	// The second strike reaches the score limit and excludes the peer
-	node.network.excluded_peers.add (endpoint);
-	ASSERT_FALSE (node.network.excluded_peers.check (endpoint));
-	node.network.excluded_peers.add (endpoint);
-	ASSERT_TRUE (node.network.excluded_peers.check (endpoint));
+	// Two peers at one address, each with a channel
+	nano::test::peer first{ node };
+	ASSERT_TRUE (first.handshake ());
+	auto const first_channel = node.network.find_node_id (first.node_id ());
+	ASSERT_NE (nullptr, first_channel);
+	nano::test::peer second{ node };
+	ASSERT_TRUE (second.handshake ());
+	auto const second_channel = node.network.find_node_id (second.node_id ());
+	ASSERT_NE (nullptr, second_channel);
+	auto const address = first_channel->get_remote_endpoint ().address ();
 
-	// A connection from its address is refused at the listener and no channel appears
+	// The second report against the address bans it, and both connections go
+	node.peer_penalties.report (first_channel, nano::peer_offense::vote_signature, now);
+	node.peer_penalties.report (second_channel, nano::peer_offense::vote_signature, now);
+	ASSERT_TRUE (node.peer_penalties.banned (address, now));
+	ASSERT_TIMELY_EQ (5s, 0, node.network.size ());
+
+	// A connection from the address is refused at the listener and no channel appears
 	nano::test::peer refused{ node };
 	ASSERT_TIMELY (5s, !refused.alive ());
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::excluded));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::banned, nano::stat::dir::in));
 	ASSERT_EQ (0, node.network.size ());
 
-	// Nor is it reached out to
+	// Nor is the address reached out to
 	ASSERT_FALSE (node.network.track_reachout (listener.endpoint ()));
 
-	// Removing the exclusion lets a connection through
-	node.network.excluded_peers.remove (endpoint);
-	ASSERT_FALSE (node.network.excluded_peers.check (endpoint));
-	ASSERT_TRUE (node.network.merge_peer (listener.endpoint ()));
-	auto const peer = listener.accept ();
-	ASSERT_NE (nullptr, peer);
-	ASSERT_TRUE (peer->handshake ());
-	ASSERT_EQ (1, node.network.size ());
+	// A direct connect is refused before any attempt starts, and its callback names the ban before the connect returns
+	nano::test::shared_result<std::error_code> result;
+	node.tcp_listener.connect (address, listener.endpoint ().port (), [result] (nano::tcp_endpoint const &, std::error_code ec) {
+		result.set (ec);
+	});
+	ASSERT_TRUE (result.is_set ());
+	auto const [ec] = result.get ();
+	ASSERT_EQ (nano::error_network::peer_banned, ec);
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener_rejected, nano::stat::detail::banned, nano::stat::dir::out));
+	ASSERT_EQ (0, node.tcp_listener.attempt_count ());
 }
 
 /*
@@ -728,38 +743,6 @@ TEST (network, sample_non_pr)
 		ASSERT_GT (entry.second, rounds / 2 * 8 / 10);
 		ASSERT_LT (entry.second, rounds / 2 * 12 / 10);
 	}
-}
-
-/*
- * Excluding a live channel strikes its peer once, closes it and drops it from the container at once
- */
-TEST (network, exclude)
-{
-	nano::test::system system (2);
-	auto & node0 = *system.nodes[0];
-	auto & node1 = *system.nodes[1];
-	auto const channel = node0.network.find_node_id (node1.get_node_id ());
-	ASSERT_NE (nullptr, channel);
-	auto const tcp_channel = std::dynamic_pointer_cast<nano::transport::tcp_channel> (channel);
-	ASSERT_NE (nullptr, tcp_channel);
-	auto const endpoint = nano::transport::map_endpoint_to_tcp (channel->get_remote_endpoint ());
-	ASSERT_TRUE (channel->alive ());
-	ASSERT_EQ (0, node0.network.excluded_peers.score (endpoint));
-
-	node0.network.exclude (channel);
-
-	// One strike, below the score limit, so the peer may still reconnect
-	ASSERT_EQ (1, node0.network.excluded_peers.score (endpoint));
-	ASSERT_FALSE (node0.network.excluded_peers.check (endpoint));
-
-	// Gone from the container at once, not by a later purge
-	auto const channels = node0.network.list ();
-	ASSERT_EQ (channels.end (), std::find (channels.begin (), channels.end (), channel));
-
-	// Closed, not merely dropped, and the other side sees the disconnect
-	ASSERT_FALSE (channel->alive ());
-	ASSERT_FALSE (tcp_channel->socket->alive ());
-	ASSERT_TIMELY (5s, node1.stats.count (nano::stat::type::tcp_channels, nano::stat::detail::erase_dead) >= 1);
 }
 
 /*
@@ -1201,10 +1184,8 @@ TEST (network, merge_peer_refused_locally)
 	ASSERT_NE (nullptr, nano::test::establish_tcp (system, node, peer_endpoint));
 	ASSERT_EQ (1, node.network.size ());
 
-	// Closing the channel frees the channel slot, while the listener keeps the IP slot for the reconnect cooldown
-	auto const channel = node.network.find_node_id (peer->get_node_id ());
-	ASSERT_NE (nullptr, channel);
-	node.network.erase (*channel);
+	// Purged as idle, the channel is closed and frees its slot, while the listener keeps the IP slot for the reconnect cooldown
+	node.network.purge (std::chrono::steady_clock::now () + 1h);
 	ASSERT_EQ (0, node.network.size ());
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::erase_dead));
 

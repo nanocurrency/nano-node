@@ -453,7 +453,6 @@ enum class detail
 	max_attempts_per_ip,
 	max_inbound,
 	max_outbound,
-	excluded,
 	blocklisted,
 	erase_dead,
 	connect_initiate,

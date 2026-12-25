@@ -187,7 +187,7 @@ public:
 		invalid, // Zero value of an unset result, never a verdict
 		accepted, // Within the limits, the connection or the connect may go ahead
 		rejected, // The listener has stopped
-		rejected_excluded, // The peer is on the exclusion list
+		rejected_banned, // The peer's address is banned for misbehavior
 		rejected_blocklisted, // The peer is blocklisted
 		rejected_max_per_ip, // Too many connections with the IP
 		rejected_max_per_subnetwork, // Too many connections with the subnetwork

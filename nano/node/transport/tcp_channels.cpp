@@ -7,6 +7,7 @@
 #include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/peer_blocklist.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/transport/formatting.hpp>
 #include <nano/node/transport/tcp_channels.hpp>
 #include <nano/node/transport/tcp_listener.hpp>
@@ -176,29 +177,6 @@ auto nano::transport::tcp_channels::create (const std::shared_ptr<nano::transpor
 	return { admission_result::accepted, channel };
 }
 
-void nano::transport::tcp_channels::erase (nano::tcp_endpoint const & endpoint_a)
-{
-	// Close outside the lock like `close ()` and `purge ()`: closing joins the entry's tasks, which must not happen under the mutex or on an io thread
-	std::optional<channel_entry> entry;
-	{
-		nano::lock_guard<nano::mutex> lock{ mutex };
-		auto & index = channels.get<endpoint_tag> ();
-		if (auto it = index.find (endpoint_a); it != index.end ())
-		{
-			entry = *it;
-			index.erase (it);
-		}
-	}
-	if (entry)
-	{
-		node.logger.debug (nano::log::type::tcp_channels, "Removing channel: {}", entry->channel);
-
-		entry->socket->close ();
-		entry->server->close ();
-		entry->channel->close ();
-	}
-}
-
 std::size_t nano::transport::tcp_channels::size () const
 {
 	nano::lock_guard<nano::mutex> lock{ mutex };
@@ -348,7 +326,7 @@ bool nano::transport::tcp_channels::track_reachout (nano::endpoint const & endpo
 	{
 		return false;
 	}
-	if (node.network.excluded_peers.check (tcp_endpoint))
+	if (node.peer_penalties.banned (tcp_endpoint.address ()))
 	{
 		return false;
 	}

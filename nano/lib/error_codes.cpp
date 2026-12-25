@@ -280,8 +280,8 @@ std::string nano::error_network_messages::message (int ev) const
 			return "Unknown error";
 		case nano::error_network::connection_rejected_locally:
 			return "Connection rejected by local node";
-		case nano::error_network::peer_excluded:
-			return "Peer is excluded";
+		case nano::error_network::peer_banned:
+			return "Peer is banned";
 		case nano::error_network::peer_blocklisted:
 			return "Peer is blocklisted";
 		case nano::error_network::max_connections_per_ip:
