@@ -83,10 +83,6 @@ add_library(
   cementing_set.cpp
   daemonconfig.hpp
   daemonconfig.cpp
-  distributed_work.hpp
-  distributed_work.cpp
-  distributed_work_factory.hpp
-  distributed_work_factory.cpp
   election.hpp
   election.cpp
   election_insertion_result.hpp
@@ -252,7 +248,11 @@ add_library(
   websocketconfig.hpp
   websocketconfig.cpp
   websocket_stream.hpp
-  websocket_stream.cpp)
+  websocket_stream.cpp
+  work_generator.hpp
+  work_generator.cpp
+  work_generator_index.hpp
+  work_generator_index.cpp)
 
 target_link_libraries(
   node

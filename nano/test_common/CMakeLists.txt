@@ -4,6 +4,8 @@ add_library(
   chains.cpp
   common.hpp
   common.cpp
+  fake_work_peer.hpp
+  fake_work_peer.cpp
   hex.hpp
   hex.cpp
   hooked_backend.hpp
