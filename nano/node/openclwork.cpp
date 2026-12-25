@@ -9,8 +9,11 @@
 
 #include <array>
 #include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
+
+#include <fmt/format.h>
 
 #if defined(__APPLE__)
 bool nano::opencl_loaded{ true };
@@ -128,7 +131,7 @@ __kernel void nano_work(__constant ulong *attempt,
 )%%%";
 }
 
-nano::opencl_environment::opencl_environment (bool & error_a)
+nano::opencl_environment::opencl_environment ()
 {
 	if (nano::opencl_loaded)
 	{
@@ -150,10 +153,6 @@ nano::opencl_environment::opencl_environment (bool & error_a)
 			}
 			platforms.push_back (platform);
 		}
-	}
-	else
-	{
-		error_a = true;
 	}
 }
 
@@ -251,7 +250,7 @@ void nano::opencl_environment::dump (std::ostream & stream)
 	}
 }
 
-nano::opencl_work::opencl_work (bool & error_a, nano::opencl_config const & config_a, nano::opencl_environment & environment_a, nano::logger & logger_a, nano::work_thresholds & work) :
+nano::opencl_work::opencl_work (nano::opencl_config const & config_a, nano::logger & logger_a, nano::work_thresholds & work) :
 	config (config_a),
 	context (0),
 	attempt_buffer (0),
@@ -264,167 +263,84 @@ nano::opencl_work::opencl_work (bool & error_a, nano::opencl_config const & conf
 	logger (logger_a),
 	work{ work }
 {
-	error_a |= config.platform >= environment_a.platforms.size ();
-	if (!error_a)
-	{
-		auto & platform (environment_a.platforms[config.platform]);
-		error_a |= config.device >= platform.devices.size ();
-		if (!error_a)
+}
+
+nano::opencl_work::opencl_work (nano::opencl_config const & config_a, nano::opencl_environment & environment_a, nano::logger & logger_a, nano::work_thresholds & work) :
+	opencl_work (config_a, logger_a, work)
+{
+	// Ends the setup when an OpenCL call failed
+	auto const check = [] (cl_int error, char const * step) {
+		if (error != CL_SUCCESS)
 		{
-			nano::random_pool::generate_block (reinterpret_cast<uint8_t *> (rand.s.data ()), rand.s.size () * sizeof (decltype (rand.s)::value_type));
-			std::array<cl_device_id, 1> selected_devices;
-			selected_devices[0] = platform.devices[config.device];
-			cl_context_properties contextProperties[] = {
-				CL_CONTEXT_PLATFORM,
-				reinterpret_cast<cl_context_properties> (platform.platform),
-				0, 0
-			};
-			cl_int createContextError (0);
-			context = clCreateContext (contextProperties, static_cast<cl_uint> (selected_devices.size ()), selected_devices.data (), nullptr, nullptr, &createContextError);
-			error_a |= createContextError != CL_SUCCESS;
-			if (!error_a)
-			{
-				cl_int queue_error (0);
-				queue = clCreateCommandQueue (context, selected_devices[0], 0, &queue_error);
-				error_a |= queue_error != CL_SUCCESS;
-				if (!error_a)
-				{
-					cl_int attempt_error (0);
-					attempt_buffer = clCreateBuffer (context, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY, sizeof (uint64_t), nullptr, &attempt_error);
-					error_a |= attempt_error != CL_SUCCESS;
-					if (!error_a)
-					{
-						cl_int result_error (0);
-						result_buffer = clCreateBuffer (context, CL_MEM_WRITE_ONLY | CL_MEM_HOST_READ_ONLY, sizeof (uint64_t), nullptr, &result_error);
-						error_a |= result_error != CL_SUCCESS;
-						if (!error_a)
-						{
-							cl_int item_error (0);
-							std::size_t item_size (sizeof (nano::uint256_union));
-							item_buffer = clCreateBuffer (context, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY, item_size, nullptr, &item_error);
-							error_a |= item_error != CL_SUCCESS;
-							if (!error_a)
-							{
-								cl_int difficulty_error (0);
-								difficulty_buffer = clCreateBuffer (context, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY, sizeof (uint64_t), nullptr, &difficulty_error);
-								error_a |= difficulty_error != CL_SUCCESS;
-								if (!error_a)
-								{
-									cl_int program_error (0);
-									char const * program_data (opencl_program.data ());
-									std::size_t program_length (opencl_program.size ());
-									program = clCreateProgramWithSource (context, 1, &program_data, &program_length, &program_error);
-									error_a |= program_error != CL_SUCCESS;
-									if (!error_a)
-									{
-										auto clBuildProgramError (clBuildProgram (program, static_cast<cl_uint> (selected_devices.size ()), selected_devices.data (), "-D __APPLE__", nullptr, nullptr));
-										error_a |= clBuildProgramError != CL_SUCCESS;
-										if (!error_a)
-										{
-											cl_int kernel_error (0);
-											kernel = clCreateKernel (program, "nano_work", &kernel_error);
-											error_a |= kernel_error != CL_SUCCESS;
-											if (!error_a)
-											{
-												cl_int arg0_error (clSetKernelArg (kernel, 0, sizeof (attempt_buffer), &attempt_buffer));
-												error_a |= arg0_error != CL_SUCCESS;
-												if (!error_a)
-												{
-													cl_int arg1_error (clSetKernelArg (kernel, 1, sizeof (result_buffer), &result_buffer));
-													error_a |= arg1_error != CL_SUCCESS;
-													if (!error_a)
-													{
-														cl_int arg2_error (clSetKernelArg (kernel, 2, sizeof (item_buffer), &item_buffer));
-														error_a |= arg2_error != CL_SUCCESS;
-														if (!error_a)
-														{
-															cl_int arg3_error (clSetKernelArg (kernel, 3, sizeof (difficulty_buffer), &difficulty_buffer));
-															error_a |= arg3_error != CL_SUCCESS;
-															if (!error_a)
-															{
-															}
-															else
-															{
-																logger.error (nano::log::type::opencl_work, "Bind argument 3 error: {}", arg3_error);
-															}
-														}
-														else
-														{
-															logger.error (nano::log::type::opencl_work, "Bind argument 2 error: {}", arg2_error);
-														}
-													}
-													else
-													{
-														logger.error (nano::log::type::opencl_work, "Bind argument 1 error: {}", arg1_error);
-													}
-												}
-												else
-												{
-													logger.error (nano::log::type::opencl_work, "Bind argument 0 error: {}", arg0_error);
-												}
-											}
-											else
-											{
-												logger.error (nano::log::type::opencl_work, "Create kernel error: {}", kernel_error);
-											}
-										}
-										else
-										{
-											logger.error (nano::log::type::opencl_work, "Build program error: {}", clBuildProgramError);
-											for (auto i (selected_devices.begin ()), n (selected_devices.end ()); i != n; ++i)
-											{
-												std::size_t log_size (0);
-												clGetProgramBuildInfo (program, *i, CL_PROGRAM_BUILD_LOG, 0, nullptr, &log_size);
-												std::vector<char> log (log_size);
-												clGetProgramBuildInfo (program, *i, CL_PROGRAM_BUILD_LOG, log.size (), log.data (), nullptr);
-												logger.info (nano::log::type::opencl_work, "Device log: {}", log.data ());
-											}
-										}
-									}
-									else
-									{
-										logger.error (nano::log::type::opencl_work, "Create program error: {}", program_error);
-									}
-								}
-								else
-								{
-									logger.error (nano::log::type::opencl_work, "Difficulty buffer error: {}", difficulty_error);
-								}
-							}
-							else
-							{
-								logger.error (nano::log::type::opencl_work, "Item buffer error: {}", item_error);
-							}
-						}
-						else
-						{
-							logger.error (nano::log::type::opencl_work, "Result buffer error: {}", result_error);
-						}
-					}
-					else
-					{
-						logger.error (nano::log::type::opencl_work, "Attempt buffer error: {}", attempt_error);
-					}
-				}
-				else
-				{
-					logger.error (nano::log::type::opencl_work, "Unable to create command queue: {}", queue_error);
-				}
-			}
-			else
-			{
-				logger.error (nano::log::type::opencl_work, "Unable to create context: {}", createContextError);
-			}
+			throw std::runtime_error (fmt::format ("{}: {}", step, error));
 		}
-		else
+	};
+
+	// The platform and the device the config asks for
+	if (config.platform >= environment_a.platforms.size ())
+	{
+		throw std::runtime_error (fmt::format ("Requested platform {} and only have {}", config.platform, environment_a.platforms.size ()));
+	}
+
+	auto & platform = environment_a.platforms[config.platform];
+	if (config.device >= platform.devices.size ())
+	{
+		throw std::runtime_error (fmt::format ("Requested device {} and only have {}", config.device, platform.devices.size ()));
+	}
+
+	std::array<cl_device_id, 1> const selected_devices{ platform.devices[config.device] };
+
+	nano::random_pool::generate_block (reinterpret_cast<uint8_t *> (rand.s.data ()), rand.s.size () * sizeof (decltype (rand.s)::value_type));
+
+	// The context and its command queue
+	cl_int error = CL_SUCCESS;
+	cl_context_properties contextProperties[] = {
+		CL_CONTEXT_PLATFORM,
+		reinterpret_cast<cl_context_properties> (platform.platform),
+		0, 0
+	};
+	context = clCreateContext (contextProperties, static_cast<cl_uint> (selected_devices.size ()), selected_devices.data (), nullptr, nullptr, &error);
+	check (error, "Unable to create context");
+	queue = clCreateCommandQueue (context, selected_devices[0], 0, &error);
+	check (error, "Unable to create command queue");
+
+	// The buffers the kernel reads its input from and writes its result to
+	attempt_buffer = clCreateBuffer (context, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY, sizeof (uint64_t), nullptr, &error);
+	check (error, "Attempt buffer error");
+	result_buffer = clCreateBuffer (context, CL_MEM_WRITE_ONLY | CL_MEM_HOST_READ_ONLY, sizeof (uint64_t), nullptr, &error);
+	check (error, "Result buffer error");
+	item_buffer = clCreateBuffer (context, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY, sizeof (nano::uint256_union), nullptr, &error);
+	check (error, "Item buffer error");
+	difficulty_buffer = clCreateBuffer (context, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY, sizeof (uint64_t), nullptr, &error);
+	check (error, "Difficulty buffer error");
+
+	// The program, whose build log is worth having when it does not compile
+	char const * program_data = opencl_program.data ();
+	std::size_t program_length = opencl_program.size ();
+	program = clCreateProgramWithSource (context, 1, &program_data, &program_length, &error);
+	check (error, "Create program error");
+	error = clBuildProgram (program, static_cast<cl_uint> (selected_devices.size ()), selected_devices.data (), "-D __APPLE__", nullptr, nullptr);
+	if (error != CL_SUCCESS)
+	{
+		for (auto const & device : selected_devices)
 		{
-			logger.error (nano::log::type::opencl_work, "Requested device {} and only have {}", config.device, platform.devices.size ());
+			std::size_t log_size = 0;
+			clGetProgramBuildInfo (program, device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &log_size);
+			std::vector<char> log (log_size);
+			clGetProgramBuildInfo (program, device, CL_PROGRAM_BUILD_LOG, log.size (), log.data (), nullptr);
+			logger.info (nano::log::type::opencl_work, "Device log: {}", log.data ());
 		}
 	}
-	else
-	{
-		logger.error (nano::log::type::opencl_work, "Requested platform {} and only have {}", config.platform, environment_a.platforms.size ());
-	}
+
+	check (error, "Build program error");
+
+	// The kernel and its arguments
+	kernel = clCreateKernel (program, "nano_work", &error);
+	check (error, "Create kernel error");
+	check (clSetKernelArg (kernel, 0, sizeof (attempt_buffer), &attempt_buffer), "Bind argument 0 error");
+	check (clSetKernelArg (kernel, 1, sizeof (result_buffer), &result_buffer), "Bind argument 1 error");
+	check (clSetKernelArg (kernel, 2, sizeof (item_buffer), &item_buffer), "Bind argument 2 error");
+	check (clSetKernelArg (kernel, 3, sizeof (difficulty_buffer), &difficulty_buffer), "Bind argument 3 error");
 }
 
 nano::opencl_work::~opencl_work ()
@@ -523,26 +439,26 @@ std::optional<uint64_t> nano::opencl_work::generate_work (nano::work_version con
 	return value;
 }
 
-std::unique_ptr<nano::opencl_work> nano::opencl_work::create (bool create_a, nano::opencl_config const & config_a, nano::logger & logger_a, nano::work_thresholds & work)
+std::unique_ptr<nano::opencl_work> nano::opencl_work::create (bool enable, nano::opencl_config const & config, nano::logger & logger, nano::work_thresholds & work)
 {
-	std::unique_ptr<nano::opencl_work> result;
-	if (create_a)
+	if (enable)
 	{
-		auto error (false);
-
-		nano::opencl_environment environment (error);
+		nano::opencl_environment environment;
 		std::stringstream stream;
 		environment.dump (stream);
-		logger_a.info (nano::log::type::opencl_work, "OpenCL environment: {}", stream.str ());
+		logger.info (nano::log::type::opencl_work, "OpenCL environment: {}", stream.str ());
 
-		if (!error)
+		if (nano::opencl_loaded)
 		{
-			result.reset (new nano::opencl_work (error, config_a, environment, logger_a, work));
-			if (error)
+			try
 			{
-				result.reset ();
+				return std::make_unique<nano::opencl_work> (config, environment, logger, work);
+			}
+			catch (std::runtime_error const & error)
+			{
+				logger.error (nano::log::type::opencl_work, "{}", error.what ());
 			}
 		}
 	}
-	return result;
+	return nullptr;
 }

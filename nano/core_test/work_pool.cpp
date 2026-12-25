@@ -15,6 +15,7 @@
 
 #include <future>
 #include <iostream>
+#include <limits>
 
 // produce one proof of work for a block and check that its difficulty is higher than the base difficulty
 TEST (work, one)
@@ -98,15 +99,15 @@ TEST (work, cancel_one_out_of_many)
 TEST (work, opencl)
 {
 	nano::logger logger;
-	bool error = false;
-	nano::opencl_environment environment (error);
-	ASSERT_TRUE (!error || !nano::opencl_loaded);
+	nano::opencl_environment environment;
 
+	// Runs only on a machine that has a device
 	if (environment.platforms.empty () || environment.platforms.begin ()->devices.empty ())
 	{
 		GTEST_SKIP () << "Device with OpenCL support not found. Skipping OpenCL test" << std::endl;
 	}
 
+	// The first device of the first platform can be set up
 	nano::opencl_config config (0, 0, 16 * 1024);
 	auto opencl = nano::opencl_work::create (true, config, logger, nano::dev::network_params.work);
 	ASSERT_TRUE (opencl);
@@ -120,6 +121,7 @@ TEST (work, opencl)
 		} };
 	ASSERT_NE (nullptr, pool.opencl);
 
+	// The work it finds meets the difficulty asked for, which rises with every root
 	nano::root root;
 	uint64_t difficulty (0xffff000000000000);
 	uint64_t difficulty_add (0x00000f0000000000);
@@ -132,6 +134,8 @@ TEST (work, opencl)
 		ASSERT_GE (nano::dev::network_params.work.difficulty (nano::work_version::work_1, root, nonce), difficulty);
 		difficulty += difficulty_add;
 	}
+
+	// The pool had the device generate it
 	ASSERT_TRUE (opencl_function_called);
 }
 
@@ -215,4 +219,22 @@ TEST (work, value_known_answer)
 
 	// The value computed outside the node
 	ASSERT_EQ (0xff14'75ba'5c83'2b89ULL, nano::dev::network_params.work.value (genesis.root (), genesis.block_work ()));
+}
+
+/*
+ * A platform or a device that is not there gives no OpenCL work generator, whether or not this machine has the library
+ */
+TEST (work, opencl_unknown_device)
+{
+	nano::logger logger;
+	auto & thresholds = nano::dev::network_params.work;
+	auto const missing = std::numeric_limits<unsigned>::max ();
+
+	// A platform past any the machine has
+	nano::opencl_config const unknown_platform{ missing, /* device */ 0, /* threads */ 1024 };
+	ASSERT_EQ (nullptr, nano::opencl_work::create (true, unknown_platform, logger, thresholds));
+
+	// A device past any its first platform has
+	nano::opencl_config const unknown_device{ /* platform */ 0, missing, /* threads */ 1024 };
+	ASSERT_EQ (nullptr, nano::opencl_work::create (true, unknown_device, logger, thresholds));
 }
