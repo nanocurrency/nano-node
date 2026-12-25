@@ -3731,7 +3731,7 @@ void nano::json_handler::receive_minimum ()
 {
 	if (!ec)
 	{
-		response_l.put ("amount", node.config.receive_minimum.to_string_dec ());
+		response_l.put ("amount", node.wallets.get_receive_minimum ().to_string_dec ());
 	}
 	response_errors ();
 }
@@ -3741,7 +3741,7 @@ void nano::json_handler::receive_minimum_set ()
 	auto amount (amount_impl ());
 	if (!ec)
 	{
-		node.config.receive_minimum = amount;
+		node.wallets.set_receive_minimum (amount);
 		response_l.put ("success", "");
 	}
 	response_errors ();

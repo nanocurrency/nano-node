@@ -25,6 +25,7 @@
 #include <boost/property_tree/ptree.hpp>
 
 #include <atomic>
+#include <barrier>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -2452,4 +2453,89 @@ TEST (configured_wallet, create_failed)
 	ASSERT_EQ (nano::error_wallet::wallet_lmdb_max_dbs, opened.error ());
 	ASSERT_EQ (0, wallets.wallet_count ());
 	ASSERT_TRUE (config.account.is_zero ());
+}
+
+/*
+ * A receive minimum that is set replaces the configured one in every check the wallets make: of a send that was just cemented, in a receivable search, and in the receive action itself
+ */
+TEST (wallets, set_receive_minimum)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// The action worker of these wallets never starts, so a queued receive stays where the test can count it
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
+	auto const & source = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
+	ASSERT_EQ (node.config.receive_minimum, wallets.get_receive_minimum ());
+
+	// A cemented send just below the configured minimum
+	auto const amount = node.config.receive_minimum.number () - 1;
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = amount }, nano::wallet::next_work::on_demand).value ().block;
+	ASSERT_NE (nullptr, send);
+	nano::test::confirm (node.ledger, send);
+	nano::wallet::receive_params const receive{ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub };
+
+	// None of the three checks lets it through
+	wallets.receive_cemented_send (send->hash (), source.pub);
+	EXPECT_EQ (0, wallets.actions.size ());
+	ASSERT_TRUE (wallet->search_receivable ());
+	EXPECT_EQ (0, wallets.actions.size ());
+	EXPECT_EQ (nano::error_wallet::amount_below_minimum, wallet->receive_action (receive, nano::wallet::next_work::on_demand).error ());
+
+	// With the minimum set to the send's amount all three do
+	wallets.set_receive_minimum (amount);
+	ASSERT_EQ (nano::amount{ amount }, wallets.get_receive_minimum ());
+	wallets.receive_cemented_send (send->hash (), source.pub);
+	EXPECT_EQ (1, wallets.actions.size ());
+	ASSERT_TRUE (wallet->search_receivable ());
+	EXPECT_EQ (2, wallets.actions.size ());
+	EXPECT_TRUE (wallet->receive_action (receive, nano::wallet::next_work::on_demand));
+}
+
+/*
+ * The receive minimum can be set while the wallets check a send against it, as an RPC does from its own thread
+ * Both minimums used here let the send through, so every check has to queue its receive, whichever of the two it sees
+ */
+TEST (wallets, set_receive_minimum_concurrent)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// The action worker of these wallets never starts, so a queued receive stays where the test can count it
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
+	auto const & source = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
+
+	// The send is as large as the higher minimum, a value mixed from bytes or halves of the two can be larger than that
+	nano::uint128_t const higher = nano::uint128_t{ 1 } << 64;
+	nano::uint128_t const lower = higher - 1;
+	auto send = wallet->send_action ({ .source = source.pub, .destination = source.pub, .amount = higher }, nano::wallet::next_work::on_demand).value ().block;
+	ASSERT_NE (nullptr, send);
+	nano::test::confirm (node.ledger, send);
+	wallets.set_receive_minimum (higher);
+
+	// In every round one thread sets a minimum while the other one checks the send
+	std::size_t const rounds = 25;
+	std::barrier barrier{ 2 };
+	std::thread setter{ [&] () {
+		for (std::size_t round = 0; round < rounds; ++round)
+		{
+			barrier.arrive_and_wait ();
+			wallets.set_receive_minimum (round % 2 == 0 ? lower : higher);
+		}
+	} };
+	for (std::size_t round = 0; round < rounds; ++round)
+	{
+		barrier.arrive_and_wait ();
+		wallets.receive_cemented_send (send->hash (), source.pub);
+	}
+	setter.join ();
+
+	// No check left the send out
+	EXPECT_EQ (rounds, wallets.actions.size ());
 }

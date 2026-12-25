@@ -1209,7 +1209,7 @@ auto wallet::receive_action (receive_params params, next_work next) -> result<st
 			return nano::error_wallet::wallet_not_found;
 		}
 
-		if (params.amount < wallets.config.receive_minimum.number ())
+		if (params.amount < wallets.get_receive_minimum ().number ())
 		{
 			// Someone sent us something below the threshold of receiving
 			logger.warn (nano::log::type::wallet, "Not receiving block: {} due to minimum receive threshold", params.send_hash);
@@ -1693,7 +1693,7 @@ auto wallet::search_receivable () -> result<void>
 			auto hash (key.hash);
 			nano::pending_info pending (j->second);
 			auto amount (pending.amount.number ());
-			if (wallets.config.receive_minimum.number () <= amount)
+			if (wallets.get_receive_minimum ().number () <= amount)
 			{
 				bool const confirmed = wallets.ledger.cemented.block_exists_or_pruned (ledger_txn, hash);
 
@@ -2200,7 +2200,8 @@ nano::logger & logger_a) :
 	logger{ logger_a },
 	observer{ [] (bool) {} },
 	kdf{ network_params.kdf_work },
-	workers{ config.wallet_threads, nano::thread_role::name::wallet_worker }
+	workers{ config.wallet_threads, nano::thread_role::name::wallet_worker },
+	receive_minimum{ config.receive_minimum }
 {
 	logger.info (nano::log::type::wallet, "Loading wallets from: {}", backend.database_path ().string ());
 
@@ -2799,7 +2800,7 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 		{
 			// A send below the receive minimum is left alone, as the receivable search leaves it
 			auto const amount = pending->amount.number ();
-			if (config.receive_minimum.number () <= amount)
+			if (get_receive_minimum ().number () <= amount)
 			{
 				wallet->receive_async ({ .account = destination, .send_hash = send_hash, .amount = amount, .representative = representative }, [] (auto const &) {});
 			}
@@ -2817,6 +2818,16 @@ void wallets::receive_cemented_send (nano::block_hash const & send_hash, nano::a
 			}
 		}
 	}
+}
+
+nano::amount wallets::get_receive_minimum () const
+{
+	return *receive_minimum.lock ();
+}
+
+void wallets::set_receive_minimum (nano::amount const & amount)
+{
+	*receive_minimum.lock () = amount;
 }
 
 std::unordered_map<nano::wallet_id, std::shared_ptr<wallet>> wallets::all_wallets () const

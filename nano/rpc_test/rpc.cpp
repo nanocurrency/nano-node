@@ -3836,19 +3836,32 @@ TEST (rpc, receive_minimum)
 	ASSERT_EQ (node->config.receive_minimum.to_string_dec (), amount);
 }
 
+/*
+ * Setting the receive minimum changes the one the wallets use, which receive_minimum then reports, and leaves the configured one alone
+ */
 TEST (rpc, receive_minimum_set)
 {
 	nano::test::system system;
 	auto node = add_ipc_enabled_node (system);
 	auto const rpc_ctx = add_rpc (system, node);
+	auto const configured = node->config.receive_minimum;
+	ASSERT_NE ("100", configured.to_string_dec ());
+
+	// The wallets take the new minimum, and the config stays as it was loaded
 	boost::property_tree::ptree request;
 	request.put ("action", "receive_minimum_set");
 	request.put ("amount", "100");
-	ASSERT_NE (node->config.receive_minimum.to_string_dec (), "100");
 	auto response (wait_response (system, rpc_ctx, request));
 	std::string success (response.get<std::string> ("success"));
 	ASSERT_TRUE (success.empty ());
-	ASSERT_EQ (node->config.receive_minimum.to_string_dec (), "100");
+	ASSERT_EQ ("100", node->wallets.get_receive_minimum ().to_string_dec ());
+	ASSERT_EQ (configured, node->config.receive_minimum);
+
+	// receive_minimum reports the new one
+	boost::property_tree::ptree minimum_request;
+	minimum_request.put ("action", "receive_minimum");
+	auto const reported = wait_response (system, rpc_ctx, minimum_request);
+	ASSERT_EQ ("100", reported.get<std::string> ("amount"));
 }
 
 TEST (rpc, work_get)
