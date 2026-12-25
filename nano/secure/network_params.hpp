@@ -108,6 +108,15 @@ struct election_constants final
 	unsigned quorum_percent{ 67 }; // Percent of the online weight that confirms a block
 };
 
+/** Strikes against the address of a misbehaving peer and the bans they earn */
+struct peer_penalties_constants final
+{
+	std::chrono::seconds ban_initial{ 10min }; // Ban the second strike against an address earns, every further strike doubles it
+	std::chrono::seconds ban_max{ 1h }; // Longest ban a strike earns
+	std::chrono::seconds retention{ 24h }; // How long an address is remembered after its last strike or the end of its ban, its next strike is a first one after that
+	std::size_t max_size{ 64 * 1024 }; // Addresses remembered at once, a new one takes the place of the one that would be forgotten soonest
+};
+
 nano::work_thresholds work_thresholds_for_network (nano::network_type);
 
 /** Constants whose value depends on the active network */
@@ -125,6 +134,7 @@ public:
 	nano::bootstrap_constants bootstrap;
 	nano::solicitation_constants solicitation;
 	nano::election_constants election;
+	nano::peer_penalties_constants peer_penalties;
 };
 
 namespace dev
