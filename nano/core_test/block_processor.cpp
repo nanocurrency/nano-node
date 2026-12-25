@@ -5,12 +5,14 @@
 #include <nano/node/block_processor.hpp>
 #include <nano/node/bounded_backlog.hpp>
 #include <nano/node/ledger_notifications.hpp>
+#include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/unchecked_map.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/peer.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -35,7 +37,7 @@ struct idle_block_processor
 	nano::node & node;
 	nano::unchecked_map unchecked{ node.config.max_unchecked_blocks, node.stats, /* disable_delete */ false };
 	nano::ledger_notifications notifications{ node.config, node.stats, node.logger };
-	nano::block_processor processor{ node.config, node.ledger, notifications, unchecked, node.stats, node.logger };
+	nano::block_processor processor{ node.config, node.ledger, notifications, unchecked, node.peer_penalties, node.stats, node.logger };
 };
 }
 
@@ -987,4 +989,128 @@ TEST (block_processor, predecessor_other_account_not_kept)
 	node.block_processor.add (open, nano::block_source::live);
 	ASSERT_TIMELY (5s, node.block_or_pruned_exists (receive->hash ()));
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::block_position));
+}
+
+/*
+ * A block of any type whose signature does not verify costs the peer that delivered it its connection, and the same block from no peer penalizes nobody
+ */
+TEST (block_processor, bad_signature_penalizes_peer)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::keypair key;
+	nano::block_builder builder;
+
+	// A state send and a legacy send from genesis, each with one bit of its signature flipped
+	auto state = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 1)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*system.work.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	state->signature.bytes[0] ^= 1;
+	auto legacy = builder
+				  .send ()
+				  .previous (nano::dev::genesis->hash ())
+				  .destination (key.pub)
+				  .balance (nano::dev::constants.genesis_amount - 1)
+				  .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				  .work (*system.work.generate (nano::dev::genesis->hash ()))
+				  .build ();
+	legacy->signature.bytes[0] ^= 1;
+
+	// Queued without a channel, the state block is refused and nobody is penalized
+	ASSERT_TRUE (node.block_processor.add (state, nano::block_source::live));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::peer_penalties, nano::stat::detail::ignored));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
+
+	// Delivered by a peer, it is held against the peer, whose connection is closed
+	nano::test::peer first{ node };
+	ASSERT_TRUE (first.handshake ());
+	ASSERT_TRUE (node.block_processor.add (state, nano::block_source::live, node.network.find_node_id (first.node_id ())));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::peer_penalties, nano::stat::detail::warned));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
+	ASSERT_TIMELY (5s, !first.alive ());
+
+	// The legacy block from a second peer at the same address is the second strike, which bans the address
+	nano::test::peer second{ node };
+	ASSERT_TRUE (second.handshake ());
+	ASSERT_TRUE (node.block_processor.add (legacy, nano::block_source::live, node.network.find_node_id (second.node_id ())));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::peer_penalties, nano::stat::detail::banned));
+	ASSERT_EQ (3, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
+	ASSERT_EQ (3, node.stats.count (nano::stat::type::peer_penalties_offense, nano::stat::detail::block_signature));
+	ASSERT_TIMELY (5s, !second.alive ());
+}
+
+/*
+ * A badly signed state block whose link reads like an epoch link could be a block of an epoch this node does not know, so it is refused without a penalty for the peer that delivered it
+ * With any other link it is held against the peer, even when the node lacks the block before it
+ */
+TEST (block_processor, bad_signature_could_be_epoch)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::keypair key;
+	nano::keypair other;
+	nano::block_builder builder;
+
+	// A peer the node holds a channel to
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+	auto const channel = node.network.find_node_id (peer.node_id ());
+	ASSERT_NE (nullptr, channel);
+
+	// The genesis account's balance kept under the link of an epoch the node does not know, signed by a key it does not know either
+	auto unknown_epoch = builder
+						 .state ()
+						 .account (nano::dev::genesis_key.pub)
+						 .previous (nano::dev::genesis->hash ())
+						 .representative (nano::dev::genesis_key.pub)
+						 .balance (nano::dev::constants.genesis_amount)
+						 .link (nano::link{ "epoch v99 block" })
+						 .sign (key.prv, key.pub)
+						 .work (*system.work.generate (nano::dev::genesis->hash ()))
+						 .build ();
+	// The same under the link of an epoch the node knows, signed by a key that is not the epoch signer's
+	auto known_epoch = builder
+					   .state ()
+					   .account (nano::dev::genesis_key.pub)
+					   .previous (nano::dev::genesis->hash ())
+					   .representative (nano::dev::genesis_key.pub)
+					   .balance (nano::dev::constants.genesis_amount)
+					   .link (node.ledger.epoch_link (nano::epoch::epoch_1))
+					   .sign (key.prv, key.pub)
+					   .work (*system.work.generate (nano::dev::genesis->hash ()))
+					   .build ();
+
+	// Both fail on their signature, and neither is held against the peer
+	auto const result = node.block_processor.add_many ({ unknown_epoch, known_epoch }, nano::block_source::live, channel);
+	ASSERT_EQ (2, result.added);
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::could_be_epoch));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::peer_penalties_offense, nano::stat::detail::block_signature));
+	ASSERT_TRUE (channel->alive ());
+	ASSERT_TRUE (peer.alive ());
+
+	// A send names the account that has to sign it, so without the block before it a bad signature still closes the peer's connection
+	auto const missing = nano::block_hash{ 1 };
+	auto send = builder
+				.state ()
+				.account (key.pub)
+				.previous (missing)
+				.representative (key.pub)
+				.balance (1)
+				.link (other.pub)
+				.sign (other.prv, other.pub)
+				.work (*system.work.generate (missing))
+				.build ();
+	ASSERT_TRUE (node.block_processor.add (send, nano::block_source::live, channel));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::peer_penalties, nano::stat::detail::warned));
+	ASSERT_EQ (3, node.stats.count (nano::stat::type::block_processor_result, nano::stat::detail::bad_signature));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::could_be_epoch));
+	ASSERT_TIMELY (5s, !peer.alive ());
 }

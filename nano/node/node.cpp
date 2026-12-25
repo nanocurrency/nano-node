@@ -183,7 +183,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	tcp_listener{ *tcp_listener_impl },
 	port_mapping_impl{ std::make_unique<nano::port_mapping> (*this) },
 	port_mapping{ *port_mapping_impl },
-	block_processor_impl{ std::make_unique<nano::block_processor> (config, ledger, ledger_notifications, unchecked, stats, logger) },
+	block_processor_impl{ std::make_unique<nano::block_processor> (config, ledger, ledger_notifications, unchecked, peer_penalties, stats, logger) },
 	block_processor{ *block_processor_impl },
 	fork_cache_impl{ std::make_unique<nano::fork_cache> (config.fork_cache, stats) },
 	fork_cache{ *fork_cache_impl },

@@ -269,6 +269,7 @@ enum class detail
 	cooldown_backlog,
 	signature_checked,
 	signer_unresolved,
+	could_be_epoch,
 	forced_rollback,
 	forced_rollback_failed,
 
