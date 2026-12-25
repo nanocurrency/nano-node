@@ -558,7 +558,7 @@ void nano::active_elections::tick_elections (nano::unique_lock<nano::mutex> & lo
 					election->flood_sent (snapshot->winner->hash ());
 				}
 			}
-			if (actions.directed_broadcast)
+			if (actions.broadcast_block)
 			{
 				if (round.broadcast_block (*snapshot))
 				{

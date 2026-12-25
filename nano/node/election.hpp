@@ -36,7 +36,7 @@ struct election_actions final
 	// Flood the current winner block to random peers
 	bool flood_block{ false };
 	// Send the current winner block to the reps that still lack a vote, once its flood had time to spread
-	bool directed_broadcast{ false };
+	bool broadcast_block{ false };
 	// Solicit votes from representatives
 	bool request_votes{ false };
 	// Election is finished and should be erased from the active set

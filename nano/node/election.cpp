@@ -341,7 +341,7 @@ void nano::election::broadcast_sent (nano::block_hash const & winner)
 	nano::lock_guard<nano::mutex> guard{ mutex };
 	auto const now = std::chrono::steady_clock::now ();
 
-	pacing.directed_sent (winner, now);
+	pacing.broadcast_sent (winner, now);
 
 	node.logger.debug (nano::log::type::election, "Sent current winner to reps: {} for root: {} (behavior: {}, state: {}, voters: {}, blocks: {}, duration: {}ms)",
 	winner,
@@ -413,7 +413,7 @@ nano::election_actions nano::election::tick_locked (nano::election_effects & eff
 		{
 			broadcast_vote_locked (effects, now);
 			actions.flood_block = pacing.due_flood (ballot.winner ()->hash (), now);
-			actions.directed_broadcast = pacing.due_directed (ballot.winner ()->hash (), now);
+			actions.broadcast_block = pacing.due_broadcast (ballot.winner ()->hash (), now);
 			actions.request_votes = pacing.due_request (now);
 		}
 		break;
@@ -422,7 +422,7 @@ nano::election_actions nano::election::tick_locked (nano::election_effects & eff
 			actions.cleanup = true; // Election is done and should be cleaned up
 			// Ensure the election winner is broadcast
 			actions.flood_block = pacing.due_flood (ballot.winner ()->hash (), now);
-			actions.directed_broadcast = pacing.due_directed (ballot.winner ()->hash (), now);
+			actions.broadcast_block = pacing.due_broadcast (ballot.winner ()->hash (), now);
 			transition (nano::election_state::expired_confirmed, effects, now);
 		}
 		break;
@@ -442,7 +442,7 @@ nano::election_actions nano::election::tick_locked (nano::election_effects & eff
 			return actions;
 		}
 	}
-	if (actions.flood_block || actions.directed_broadcast || actions.request_votes)
+	if (actions.flood_block || actions.broadcast_block || actions.request_votes)
 	{
 		actions.snapshot = snapshot_locked ();
 	}

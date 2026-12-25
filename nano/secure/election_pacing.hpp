@@ -35,8 +35,8 @@ public:
 	bool is_first_flood () const;
 
 	// Directed winner broadcast is due once the block delay passed since the winner's latest flood, then again after the block interval or for a new winner
-	bool due_directed (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const;
-	void directed_sent (nano::block_hash const & winner, std::chrono::steady_clock::time_point now);
+	bool due_broadcast (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const;
+	void broadcast_sent (nano::block_hash const & winner, std::chrono::steady_clock::time_point now);
 
 	// Confirmation request is due when none went out yet or the request interval elapsed since the latest one
 	bool due_request (std::chrono::steady_clock::time_point now) const;
@@ -57,8 +57,8 @@ private:
 	std::optional<std::chrono::steady_clock::time_point> last_flood;
 	nano::block_hash last_flood_hash{ 0 };
 	unsigned floods{ 0 };
-	std::optional<std::chrono::steady_clock::time_point> last_directed;
-	nano::block_hash last_directed_hash{ 0 };
+	std::optional<std::chrono::steady_clock::time_point> last_broadcast;
+	nano::block_hash last_broadcast_hash{ 0 };
 	std::optional<std::chrono::steady_clock::time_point> last_request;
 	unsigned requests{ 0 };
 };

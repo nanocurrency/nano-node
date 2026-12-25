@@ -1044,7 +1044,7 @@ TEST (vote_solicitor_round, request_order_seed_independent)
 /*
  * An election's first broadcast only floods, the reps get the winner from the directed broadcast once the block broadcast delay passed
  */
-TEST (vote_solicitor, election_round_directed_delay)
+TEST (vote_solicitor, election_round_broadcast_delay)
 {
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
