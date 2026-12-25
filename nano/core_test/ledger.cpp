@@ -12020,3 +12020,49 @@ TEST (ledger, process_outcomes_counted)
 	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::old));
 	ASSERT_EQ (1, stats.count (nano::stat::type::ledger, nano::stat::detail::fork));
 }
+
+/*
+ * Cementing counts the blocks it cements: a block and the uncemented block below it count as two, and cementing them again counts nothing
+ */
+TEST (ledger, cemented_blocks_counted)
+{
+	auto ctx = nano::test::ledger_empty ();
+	auto & ledger = ctx.ledger ();
+	auto & pool = ctx.pool ();
+	auto & stats = ctx.stats ();
+	auto transaction = ledger.tx_begin_write ();
+
+	// Two sends on top of genesis, neither cemented
+	nano::keypair key;
+	nano::block_builder builder;
+	auto send1 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (nano::dev::genesis->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 1)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (nano::dev::genesis->hash ()))
+				 .build ();
+	auto send2 = builder
+				 .state ()
+				 .account (nano::dev::genesis_key.pub)
+				 .previous (send1->hash ())
+				 .representative (nano::dev::genesis_key.pub)
+				 .balance (nano::dev::constants.genesis_amount - 2)
+				 .link (key.pub)
+				 .sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				 .work (*pool.generate (send1->hash ()))
+				 .build ();
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send1));
+	ASSERT_EQ (nano::block_status::progress, ledger.process (transaction, send2));
+
+	// Cementing the second send cements the first along with it, and both are counted
+	ASSERT_EQ (2, ledger.cement (transaction, send2->hash ()).size ());
+	ASSERT_EQ (2, stats.count (nano::stat::type::ledger, nano::stat::detail::cemented));
+
+	// Nothing is left to cement the second time, so the count stays
+	ASSERT_TRUE (ledger.cement (transaction, send2->hash ()).empty ());
+	ASSERT_EQ (2, stats.count (nano::stat::type::ledger, nano::stat::detail::cemented));
+}

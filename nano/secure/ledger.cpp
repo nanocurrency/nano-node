@@ -449,7 +449,7 @@ std::deque<std::shared_ptr<nano::block>> nano::ledger::cement (secure::write_tra
 	debug_assert (dfs_result.resolved == result.size ());
 
 	stats.inc (nano::stat::type::ledger, dfs_result.overflow ? nano::stat::detail::cementing_overflow : nano::stat::detail::cementing);
-	stats.inc (nano::stat::type::ledger, nano::stat::detail::cemented, dfs_result.resolved);
+	stats.add (nano::stat::type::ledger, nano::stat::detail::cemented, dfs_result.resolved);
 
 	return result;
 }
