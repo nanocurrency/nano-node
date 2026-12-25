@@ -257,7 +257,7 @@ private:
 	nano::election_behavior behavior_m;
 	std::chrono::steady_clock::time_point const election_start{ std::chrono::steady_clock::now () };
 
-	// Result of the last ballot evaluation; the winner anchors switch detection, the tallies keep status reads cheap, and it becomes the frozen round of a sealed election
+	// Result of the last ballot evaluation; the tallies keep status reads cheap, and it becomes the frozen round of a sealed election
 	nano::election_ballot::round last_round;
 
 	// Wall-clock time the election reached confirmation, unset while unconfirmed

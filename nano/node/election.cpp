@@ -481,26 +481,22 @@ nano::election_ballot::round nano::election::evaluate_locked (nano::election_eff
 		return last_round;
 	}
 
-	// The switch detection below relies on last_round.winner mirroring the ballot winner between evaluations
-	release_assert (last_round.winner != nullptr);
-	release_assert (last_round.winner->hash () == ballot.winner ()->hash ());
-
 	// Every voter counts in the online weight too, which the quorum delta derives from; a voter is marked online before its vote reaches the election
 	debug_assert (std::ranges::all_of (ballot.votes (), [this] (auto const & vote) {
 		return node.online_reps.contains (vote.first);
 	}),
 	"voter outside the online set");
 
-	auto const round = ballot.evaluate (node.online_reps.delta ());
+	auto const previous = ballot.winner ()->hash ();
 
-	if (round.winner->hash () != last_round.winner->hash ())
+	last_round = ballot.evaluate (node.online_reps.delta ());
+
+	if (last_round.winner->hash () != previous)
 	{
-		effects.switched = { .previous = last_round.winner->hash (), .winner = round.winner };
+		effects.switched = { .previous = previous, .winner = last_round.winner };
 	}
 
-	last_round = round;
-
-	return round;
+	return last_round;
 }
 
 void nano::election::confirm_if_quorum (nano::election_effects & effects, std::chrono::steady_clock::time_point now)
