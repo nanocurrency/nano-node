@@ -1490,7 +1490,7 @@ auto wallet::submit_block (std::shared_ptr<nano::block> const & block, nano::acc
 	}
 	if (processed.value () != nano::block_status::progress)
 	{
-		return nano::error_wallet::block_rejected;
+		return to_error_wallet (processed.value ());
 	}
 	debug_assert (block->sideband ().details == details);
 
@@ -2961,5 +2961,41 @@ wallet_result<std::shared_ptr<wallet>> open_configured_wallet (wallets & wallets
 	debug_assert (wallet->exists (config.account));
 	wallets.logger.info (nano::log::type::wallet, "Opened wallet {} with account {}", config.wallet, config.account);
 	return wallet;
+}
+
+/*
+ *
+ */
+
+nano::error_wallet to_error_wallet (nano::block_status status)
+{
+	switch (status)
+	{
+		// The block is in the ledger already or can still get there
+		case nano::block_status::fork:
+			return nano::error_wallet::block_fork;
+		case nano::block_status::gap_previous:
+			return nano::error_wallet::block_gap_previous;
+		case nano::block_status::gap_source:
+			return nano::error_wallet::block_gap_source;
+		case nano::block_status::old:
+			return nano::error_wallet::block_old;
+		// The block is dropped for good
+		case nano::block_status::bad_signature:
+		case nano::block_status::balance_mismatch:
+		case nano::block_status::block_position:
+		case nano::block_status::insufficient_work:
+		case nano::block_status::negative_spend:
+		case nano::block_status::opened_burn_account:
+		case nano::block_status::representative_mismatch:
+		case nano::block_status::unreceivable:
+			return nano::error_wallet::block_rejected;
+		// Not failures
+		case nano::block_status::invalid:
+		case nano::block_status::progress:
+			break;
+	}
+	debug_assert (false);
+	return nano::error_wallet::generic;
 }
 }
