@@ -30,6 +30,15 @@ void nano::network_reachout::start ()
 {
 	auto const & config = *node.config.network;
 
+	if (!node.flags.disable_add_initial_peers)
+	{
+		reachout_cached ();
+	}
+	else
+	{
+		node.logger.warn (nano::log::type::network, "Not reaching out to cached peers at start because `disable_add_initial_peers` flag is set");
+	}
+
 	if (!node.flags.disable_reachout && config.peer_reachout.count () > 0)
 	{
 		live_thread = std::thread ([this] () {
@@ -78,18 +87,18 @@ void nano::network_reachout::stop ()
 	join_or_pass (preconfigured_thread);
 }
 
-void nano::network_reachout::run_live ()
+bool nano::network_reachout::wait (std::chrono::milliseconds interval)
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
-	while (!stopped)
-	{
-		condition.wait_for (lock, node.network_params.network.merge_period, [this] { return stopped.load (); });
-		if (stopped)
-		{
-			return;
-		}
-		lock.unlock ();
+	return condition.wait_for (lock, interval, [this] { return stopped.load (); });
+}
 
+void nano::network_reachout::run_live ()
+{
+	auto const interval = node.config.network->peer_reachout;
+
+	while (!wait (interval))
+	{
 		node.stats.inc (nano::stat::type::network, nano::stat::detail::loop_reachout);
 
 		auto keepalive = node.network.tcp_channels.sample_keepalive ();
@@ -97,55 +106,43 @@ void nano::network_reachout::run_live ()
 		{
 			for (auto const & peer : keepalive->peers)
 			{
-				if (stopped)
-				{
-					return;
-				}
-
 				node.stats.inc (nano::stat::type::network, nano::stat::detail::reachout_live);
 
 				node.network.merge_peer (peer);
 
-				// Throttle reachout attempts
-				std::this_thread::sleep_for (node.network_params.network.merge_period);
+				// Throttle reachout attempts, the outer loop waits after the last one
+				bool const last = &peer == &keepalive->peers.back ();
+				if (!last && wait (interval))
+				{
+					return;
+				}
 			}
 		}
-
-		lock.lock ();
 	}
 }
 
 void nano::network_reachout::run_cached ()
 {
-	nano::unique_lock<nano::mutex> lock{ mutex };
-	while (!stopped)
-	{
-		condition.wait_for (lock, node.network_params.network.merge_period, [this] { return stopped.load (); });
-		if (stopped)
-		{
-			return;
-		}
-		lock.unlock ();
+	auto const interval = node.config.network->cached_peer_reachout;
 
+	while (!wait (interval))
+	{
 		node.stats.inc (nano::stat::type::network, nano::stat::detail::loop_reachout_cached);
 
 		auto cached_peers = node.peer_history.peers ();
 		for (auto const & peer : cached_peers)
 		{
-			if (stopped)
-			{
-				return;
-			}
-
 			node.stats.inc (nano::stat::type::network, nano::stat::detail::reachout_cached);
 
 			node.network.merge_peer (peer);
 
-			// Throttle reachout attempts
-			std::this_thread::sleep_for (node.network_params.network.merge_period);
+			// Throttle reachout attempts, the outer loop waits after the last one
+			bool const last = &peer == &cached_peers.back ();
+			if (!last && wait (interval))
+			{
+				return;
+			}
 		}
-
-		lock.lock ();
 	}
 }
 
@@ -241,5 +238,17 @@ void nano::network_reachout::reachout_preconfigured ()
 				node_l->logger.paced (1h, peer).info (nano::log::type::network, "Connected to preconfigured peer '{}' ({})", peer, endpoint);
 			}
 		});
+	}
+}
+
+void nano::network_reachout::reachout_cached ()
+{
+	auto const cached_peers = node.peer_history.peers ();
+
+	node.logger.info (nano::log::type::network, "Reaching out to cached peers: {}", cached_peers.size ());
+
+	for (auto const & peer : cached_peers)
+	{
+		node.network.merge_peer (peer);
 	}
 }

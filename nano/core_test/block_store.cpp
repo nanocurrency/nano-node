@@ -1948,3 +1948,53 @@ TEST (block_store, block_details_known_answer)
 	check (nano::block_details{ nano::epoch::epoch_1, /* is_send */ false, /* is_receive */ false, /* is_epoch */ true }, "23");
 	check (nano::block_details{ nano::epoch::epoch_0, /* is_send */ false, /* is_receive */ false, /* is_epoch */ false }, "02");
 }
+
+/*
+ * Peers are found by when they were last seen, and a peer last seen exactly at either end of the range is inside it
+ */
+TEST (block_store, peers_find_outside)
+{
+	auto store = nano::test::make_store ();
+
+	// One peer on each end of the range and one just beyond each end, told apart by their ports
+	auto const address = boost::asio::ip::address_v6::loopback ().to_bytes ();
+	{
+		auto transaction = store->tx_begin_write ();
+		store->peer.put (transaction, nano::endpoint_key{ address, 1 }, /* timestamp */ 99);
+		store->peer.put (transaction, nano::endpoint_key{ address, 2 }, /* timestamp */ 100);
+		store->peer.put (transaction, nano::endpoint_key{ address, 3 }, /* timestamp */ 200);
+		store->peer.put (transaction, nano::endpoint_key{ address, 4 }, /* timestamp */ 201);
+	}
+
+	// Only the two beyond the ends are found
+	auto const found = store->peer.find_outside (store->tx_begin_read (), /* from */ 100, /* to */ 200);
+	ASSERT_EQ (2, found.size ());
+	ASSERT_EQ (1, found[0].port ());
+	ASSERT_EQ (4, found[1].port ());
+}
+
+/*
+ * Ledgers from V26 and older hold peers with an empty value, which can be walked like any other and read as last seen at time zero
+ */
+TEST (block_store, peers_empty_value)
+{
+	auto store = nano::test::make_store ();
+
+	// A peer stored the way those releases did it
+	nano::endpoint_key const peer{ boost::asio::ip::address_v6::loopback ().to_bytes (), 1 };
+	{
+		auto transaction = store->tx_begin_write ();
+		auto const status = store->backend.put (transaction, nano::store::table::peers, peer, nullptr);
+		ASSERT_TRUE (store->backend.success (status));
+	}
+
+	// Walking the table gives its endpoint
+	auto const transaction = store->tx_begin_read ();
+	auto const it = store->peer.begin (transaction);
+	ASSERT_FALSE (it.is_end ());
+	ASSERT_EQ (1, it->first.port ());
+
+	// It counts as last seen before any real time
+	ASSERT_EQ (0, store->peer.get (transaction, peer));
+	ASSERT_EQ (1, store->peer.find_outside (transaction, /* from */ 1, /* to */ 2).size ());
+}

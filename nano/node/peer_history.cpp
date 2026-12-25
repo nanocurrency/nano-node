@@ -59,31 +59,43 @@ size_t nano::peer_history::size () const
 
 void nano::peer_history::trigger ()
 {
+	{
+		nano::lock_guard<nano::mutex> guard{ mutex };
+		triggered = true;
+	}
 	condition.notify_all ();
 }
 
 void nano::peer_history::run ()
 {
+	auto const start = std::chrono::steady_clock::now ();
+
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		condition.wait_for (lock, config.check_interval, [this] { return stopped.load (); });
+		condition.wait_for (lock, config.check_interval, [this] { return stopped || triggered; });
 		if (!stopped)
 		{
+			triggered = false;
+
 			stats.inc (nano::stat::type::peer_history, nano::stat::detail::loop);
 
 			lock.unlock ();
 
-			run_one ();
+			auto const uptime = std::chrono::steady_clock::now () - start;
+			run_one (uptime);
 
 			lock.lock ();
 		}
 	}
 }
 
-void nano::peer_history::run_one ()
+void nano::peer_history::run_one (std::chrono::steady_clock::duration uptime)
 {
-	auto live_peers = network.list ();
+	auto const now = std::chrono::system_clock::now ();
+
+	// The network lists closed channels until its next purge
+	auto live_peers = network.list (/* max_count */ 0, [] (auto const & channel) { return channel->alive (); });
 	auto transaction = store.tx_begin_write ();
 
 	// Add or update live peers
@@ -91,7 +103,7 @@ void nano::peer_history::run_one ()
 	{
 		auto const endpoint = peer->get_peering_endpoint ();
 		bool const exists = store.peer.exists (transaction, endpoint);
-		store.peer.put (transaction, endpoint, nano::milliseconds_since_epoch ());
+		store.peer.put (transaction, endpoint, nano::milliseconds_since_epoch (now));
 		if (!exists)
 		{
 			stats.inc (nano::stat::type::peer_history, nano::stat::detail::inserted);
@@ -103,31 +115,25 @@ void nano::peer_history::run_one ()
 		}
 	}
 
-	// Erase old peers
-	auto const now = std::chrono::system_clock::now ();
-	auto const cutoff = now - config.erase_cutoff;
-
-	std::deque<nano::store::ledger::peer_view::iterator::value_type> to_remove;
-
-	for (auto it = store.peer.begin (transaction); it != store.peer.end (transaction); ++it)
+	// A peer cannot have been seen while the node was down, so nothing expires until the history has run for the whole cutoff
+	if (uptime < config.erase_cutoff)
 	{
-		auto const [endpoint, timestamp_millis] = *it;
-		auto timestamp = nano::from_milliseconds_since_epoch (timestamp_millis);
-		if (timestamp > now || timestamp < cutoff)
-		{
-			to_remove.push_back (*it);
-
-			stats.inc (nano::stat::type::peer_history, nano::stat::detail::erased);
-			logger.debug (nano::log::type::peer_history, "Erased peer: {} (not seen for {}s)",
-			endpoint.endpoint (),
-			nano::log::seconds_delta (timestamp));
-		}
+		return;
 	}
 
-	// Remove entries after iterating to avoid iterator invalidation
-	for (auto const & entry : to_remove)
+	// Erase old peers
+	auto const from = nano::milliseconds_since_epoch (now - config.erase_cutoff);
+	auto const to = nano::milliseconds_since_epoch (now);
+	for (auto const & endpoint : store.peer.find_outside (transaction, from, to))
 	{
-		store.peer.del (transaction, entry.first);
+		auto const timestamp = nano::from_milliseconds_since_epoch (store.peer.get (transaction, endpoint));
+
+		store.peer.del (transaction, endpoint);
+
+		stats.inc (nano::stat::type::peer_history, nano::stat::detail::erased);
+		logger.debug (nano::log::type::peer_history, "Erased peer: {} (not seen for {}s)",
+		endpoint.endpoint (),
+		nano::log::seconds_delta (timestamp, now));
 	}
 }
 
@@ -137,8 +143,7 @@ std::vector<nano::endpoint> nano::peer_history::peers () const
 	std::vector<nano::endpoint> peers;
 	for (auto it = store.peer.begin (transaction); it != store.peer.end (transaction); ++it)
 	{
-		auto const [endpoint, timestamp_millis] = *it;
-		peers.push_back (endpoint.endpoint ());
+		peers.push_back (it->first.endpoint ());
 	}
 	return peers;
 }
@@ -158,12 +163,16 @@ nano::peer_history_config::peer_history_config (nano::network_constants const & 
 
 nano::error nano::peer_history_config::serialize (nano::tomlconfig & toml) const
 {
-	// TODO: Serialization / deserialization
+	toml.put ("erase_cutoff", erase_cutoff.count (), "Time a peer stays in the history without being connected, in seconds. Only time since the node started counts. \ntype:seconds");
+	toml.put ("check_interval", check_interval.count (), "Interval between updates of the peer history in seconds. \ntype:seconds");
+
 	return toml.get_error ();
 }
 
 nano::error nano::peer_history_config::deserialize (nano::tomlconfig & toml)
 {
-	// TODO: Serialization / deserialization
+	toml.get_duration ("erase_cutoff", erase_cutoff);
+	toml.get_duration ("check_interval", check_interval);
+
 	return toml.get_error ();
 }

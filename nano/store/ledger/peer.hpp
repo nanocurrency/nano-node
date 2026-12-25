@@ -6,12 +6,15 @@
 #include <nano/store/typed_iterator.hpp>
 #include <nano/store/typed_iterator_templ.hpp>
 
+#include <deque>
+
 namespace nano::store::ledger
 {
 class peer_view
 {
 public:
-	using iterator = store::typed_iterator<nano::endpoint_key, nano::millis_t>;
+	// Walks the endpoints alone, `get` reads when a peer was last seen
+	using iterator = store::typed_iterator<nano::endpoint_key, std::nullptr_t>;
 
 public:
 	explicit peer_view (nano::store::backend &);
@@ -24,6 +27,9 @@ public:
 	void clear ();
 	iterator begin (nano::store::transaction const &) const;
 	iterator end (nano::store::transaction const &) const;
+
+	// The peers last seen before `from` or after `to`
+	std::deque<nano::endpoint_key> find_outside (nano::store::transaction const &, nano::millis_t from, nano::millis_t to) const;
 
 private:
 	nano::store::backend & backend;

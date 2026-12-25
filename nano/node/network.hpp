@@ -30,6 +30,11 @@ class network_config final
 public:
 	explicit network_config (nano::network_constants const & network)
 	{
+		if (network.is_dev_network ())
+		{
+			peer_reachout = 10ms;
+			cached_peer_reachout = 10ms;
+		}
 		if (network.is_dev_network () || network.is_beta_network ())
 		{
 			// During tests, all peers are on localhost
@@ -42,8 +47,8 @@ public:
 	nano::error serialize (nano::tomlconfig &) const;
 
 public:
-	std::chrono::milliseconds peer_reachout{ 250ms };
-	std::chrono::milliseconds cached_peer_reachout{ 1s };
+	std::chrono::milliseconds peer_reachout{ 250ms }; // Time between reachouts to peers found in keepalives, none when zero
+	std::chrono::milliseconds cached_peer_reachout{ 250ms }; // Time between reachouts to peers in the peer history, none when zero
 
 	/** Maximum number of peers per IP. It is also the max number of connections per IP */
 	size_t max_peers_per_ip{ 4 };

@@ -297,6 +297,9 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.message_processor->threads, defaults.node.message_processor->threads);
 	ASSERT_EQ (conf.node.message_processor->max_queue, defaults.node.message_processor->max_queue);
 
+	ASSERT_EQ (conf.node.peer_history->erase_cutoff, defaults.node.peer_history->erase_cutoff);
+	ASSERT_EQ (conf.node.peer_history->check_interval, defaults.node.peer_history->check_interval);
+
 	ASSERT_EQ (conf.node.tcp->max_inbound_connections, defaults.node.tcp->max_inbound_connections);
 	ASSERT_EQ (conf.node.tcp->max_outbound_connections, defaults.node.tcp->max_outbound_connections);
 	ASSERT_EQ (conf.node.tcp->max_attempts, defaults.node.tcp->max_attempts);
@@ -559,6 +562,10 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	threads = 999
 	max_queue = 999
 
+	[node.peer_history]
+	erase_cutoff = 999
+	check_interval = 999
+
 	[node.tcp]
 	max_inbound_connections = 999
 	max_outbound_connections = 999
@@ -786,6 +793,9 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 
 	ASSERT_NE (conf.node.message_processor->threads, defaults.node.message_processor->threads);
 	ASSERT_NE (conf.node.message_processor->max_queue, defaults.node.message_processor->max_queue);
+
+	ASSERT_NE (conf.node.peer_history->erase_cutoff, defaults.node.peer_history->erase_cutoff);
+	ASSERT_NE (conf.node.peer_history->check_interval, defaults.node.peer_history->check_interval);
 
 	ASSERT_NE (conf.node.tcp->max_inbound_connections, defaults.node.tcp->max_inbound_connections);
 	ASSERT_NE (conf.node.tcp->max_outbound_connections, defaults.node.tcp->max_outbound_connections);

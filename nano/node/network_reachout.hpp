@@ -8,6 +8,7 @@
 #include <boost/asio/ip/tcp.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <string>
 #include <thread>
 
@@ -27,6 +28,8 @@ public:
 	void reachout (std::string const & address, uint16_t port, nano::transport::connect_callback callback = nullptr);
 	// Reaches out to every preconfigured peer
 	void reachout_preconfigured ();
+	// Reaches out to every peer in the peer history at once
+	void reachout_cached ();
 	// Makes the preconfigured loop reach out now instead of at its next interval
 	void trigger ();
 
@@ -34,6 +37,9 @@ private:
 	void run_live ();
 	void run_cached ();
 	void run_preconfigured ();
+
+	// Waits for the interval to pass, true when the component stops before that
+	bool wait (std::chrono::milliseconds interval);
 
 private: // Dependencies
 	nano::node & node;

@@ -516,7 +516,6 @@ void nano::node::start ()
 	bootstrap_workers.start ();
 
 	network.start ();
-	network_reachout.start ();
 	message_processor.start ();
 
 	if (!flags.disable_rep_crawler)
@@ -572,15 +571,14 @@ void nano::node::start ()
 	telemetry.start ();
 	stats.start ();
 	local_block_broadcaster.start ();
-	peer_history.start ();
 	vote_router.start ();
 	online_reps.start ();
 	monitor.start ();
 	pruning.start ();
 	vote_rebroadcaster.start ();
 	block_rebroadcaster.start ();
-
-	add_initial_peers ();
+	network_reachout.start ();
+	peer_history.start ();
 }
 
 void nano::node::stop ()
@@ -797,24 +795,6 @@ std::optional<uint64_t> nano::node::work_generate_blocking (nano::root const & r
 {
 	debug_assert (network_params.network.is_dev_network ());
 	return work_generate_blocking (nano::work_version::work_1, root_a, difficulty_a);
-}
-
-void nano::node::add_initial_peers ()
-{
-	if (flags.disable_add_initial_peers)
-	{
-		logger.warn (nano::log::type::node, "Not adding initial peers because `disable_add_initial_peers` flag is set");
-		return;
-	}
-
-	auto initial_peers = peer_history.peers ();
-
-	logger.info (nano::log::type::node, "Adding cached initial peers: {}", initial_peers.size ());
-
-	for (auto const & peer : initial_peers)
-	{
-		network.merge_peer (peer);
-	}
 }
 
 void nano::node::trigger_reachout ()

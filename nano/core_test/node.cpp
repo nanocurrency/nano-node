@@ -16,6 +16,7 @@
 #include <nano/node/inactive_node.hpp>
 #include <nano/node/local_block_broadcaster.hpp>
 #include <nano/node/network.hpp>
+#include <nano/node/network_reachout.hpp>
 #include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
@@ -2351,13 +2352,19 @@ TEST (node, confirm_back)
 	ASSERT_TIMELY (10s, node.active.empty ());
 }
 
+/*
+ * A node connects to a peer stored in its database, and the record of a peer it cannot contact expires once the node has run for the cutoff
+ */
 TEST (node, peers)
 {
 	nano::test::system system (1);
 	auto node1 (system.nodes[0]);
 	ASSERT_TRUE (node1->network.empty ());
 
-	auto node2 (std::make_shared<nano::node> (system.get_available_port (), nano::unique_path (), system.work, nano::node_flags{}));
+	// A cutoff short enough to pass during the test
+	nano::node_config node_config = system.default_config ();
+	node_config.peer_history->erase_cutoff = 1s;
+	auto node2 (std::make_shared<nano::node> (nano::unique_path (), node_config, system.work, nano::node_flags{}));
 	system.nodes.push_back (node2);
 
 	auto endpoint = node1->network.endpoint ();
@@ -2372,6 +2379,7 @@ TEST (node, peers)
 		store.peer.put (transaction, nano::endpoint_key{ boost::asio::ip::address_v6::any ().to_bytes (), 55555 }, 42);
 	}
 
+	// The stored peer is contacted
 	node2->start ();
 	ASSERT_TIMELY (10s, !node2->network.empty () && !node1->network.empty ())
 	// Wait to finish TCP node ID handshakes
@@ -2386,7 +2394,7 @@ TEST (node, peers)
 	ASSERT_EQ (node1->get_node_id (), list2[0]->get_node_id ());
 	ASSERT_EQ (nano::transport::transport_type::tcp, list2[0]->get_type ());
 
-	// Uncontactable peer should not be stored
+	// The record of the uncontactable peer expires, the other one stays
 	ASSERT_TIMELY_EQ (5s, store.peer.count (store.tx_begin_read ()), 1);
 	ASSERT_TRUE (store.peer.exists (store.tx_begin_read (), endpoint_key));
 
@@ -2431,7 +2439,7 @@ TEST (node, peer_history_restart)
 		system.nodes.push_back (node3);
 		// Check cached peers after restart
 		node3->network.start ();
-		node3->add_initial_peers ();
+		node3->network_reachout.reachout_cached ();
 
 		auto & store = node3->store;
 		{

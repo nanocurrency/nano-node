@@ -625,8 +625,8 @@ nano::container_info nano::network::container_info () const
 
 nano::error nano::network_config::serialize (nano::tomlconfig & toml) const
 {
-	toml.put ("peer_reachout", peer_reachout.count (), "Time between attempts to reach out to peers. \ntype:milliseconds");
-	toml.put ("cached_peer_reachout", cached_peer_reachout.count (), "Time between attempts to reach out to cached peers. \ntype:milliseconds");
+	toml.put ("peer_reachout", peer_reachout.count (), "Time between attempts to reach out to peers. Use 0 to disable. \ntype:milliseconds");
+	toml.put ("cached_peer_reachout", cached_peer_reachout.count (), "Time between attempts to reach out to cached peers. Use 0 to disable. \ntype:milliseconds");
 	toml.put ("max_peers_per_ip", max_peers_per_ip, "Maximum number of peers allowed from a single IP address. \ntype:size_t");
 	toml.put ("max_peers_per_subnetwork", max_peers_per_subnetwork, "Maximum number of peers allowed from the same subnetwork. \ntype:size_t");
 	toml.put ("duplicate_filter_enable", duplicate_filter_enable, "Enable or disable dropping repeated blocks and votes before they are processed. \ntype:bool");
