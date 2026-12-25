@@ -5,6 +5,7 @@
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
 #include <nano/node/election.hpp>
+#include <nano/node/network.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/online_reps.hpp>
 #include <nano/node/scheduler/hinted.hpp>
@@ -20,6 +21,7 @@
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/vote.hpp>
 #include <nano/test_common/chains.hpp>
+#include <nano/test_common/peer.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
 
@@ -380,4 +382,37 @@ TEST (vote_cache_processor, former_principal_vote_not_delivered)
 	ASSERT_FALSE (votes.contains (rep.pub));
 	ASSERT_TRUE (node.online_reps.contains (nano::dev::genesis_key.pub));
 	ASSERT_FALSE (node.online_reps.contains (rep.pub));
+}
+
+/*
+ * A vote whose signature does not verify costs the peer that delivered it its connection, while the same vote on the node's own channel penalizes nobody
+ */
+TEST (vote_processor, invalid_signature_penalizes_peer)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// A peer the node holds a channel to
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+	auto const channel = node.network.find_node_id (peer.node_id ());
+	ASSERT_NE (nullptr, channel);
+
+	// A vote with one bit of its signature flipped
+	nano::keypair key;
+	auto const vote = std::make_shared<nano::vote> (key.pub, key.prv, nano::vote::timestamp_min, 0, nano::test::unrooted ({ nano::dev::genesis->hash () }));
+	vote->signature.bytes[0] ^= 1;
+
+	// On the node's own channel the vote is refused and nobody is penalized
+	ASSERT_TRUE (node.vote_processor.vote (vote, node.loopback_channel));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::vote, nano::stat::detail::invalid));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::peer_penalties, nano::stat::detail::ignored));
+	ASSERT_TRUE (channel->alive ());
+
+	// Delivered by the peer, the vote is held against it and its connection is closed
+	ASSERT_TRUE (node.vote_processor.vote (vote, channel));
+	ASSERT_TIMELY_EQ (5s, 2, node.stats.count (nano::stat::type::vote, nano::stat::detail::invalid));
+	ASSERT_EQ (2, node.stats.count (nano::stat::type::peer_penalties_offense, nano::stat::detail::vote_signature));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::peer_penalties, nano::stat::detail::warned));
+	ASSERT_TIMELY (5s, !peer.alive ());
 }

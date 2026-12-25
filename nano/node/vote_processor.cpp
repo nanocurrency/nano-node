@@ -5,6 +5,7 @@
 #include <nano/lib/timer.hpp>
 #include <nano/lib/tomlconfig.hpp>
 #include <nano/node/node_observers.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/rep_tiers.hpp>
 #include <nano/node/vote_cache.hpp>
 #include <nano/node/vote_classifier.hpp>
@@ -23,10 +24,11 @@ using namespace std::chrono_literals;
  * vote_processor
  */
 
-nano::vote_processor::vote_processor (vote_processor_config const & config_a, nano::vote_router & vote_router, nano::vote_classifier const & vote_classifier_a, nano::node_observers & observers_a, nano::stats & stats_a, nano::logger & logger_a) :
+nano::vote_processor::vote_processor (vote_processor_config const & config_a, nano::vote_router & vote_router, nano::vote_classifier const & vote_classifier_a, nano::peer_penalties & peer_penalties_a, nano::node_observers & observers_a, nano::stats & stats_a, nano::logger & logger_a) :
 	config{ config_a },
 	vote_router{ vote_router },
 	vote_classifier{ vote_classifier_a },
+	peer_penalties{ peer_penalties_a },
 	observers{ observers_a },
 	stats{ stats_a },
 	logger{ logger_a }
@@ -232,6 +234,11 @@ nano::vote_code nano::vote_processor::vote_blocking (nano::vote_context const & 
 		result = decide_result ();
 
 		observers.vote.notify (context, result);
+	}
+	else
+	{
+		// A peer forwards only votes it has verified itself, so a vote that does not verify is held against the peer that delivered it
+		peer_penalties.report (context.channel, nano::peer_offense::vote_signature);
 	}
 
 	stats.inc (nano::stat::type::vote, to_stat_detail (result));
