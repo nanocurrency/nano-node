@@ -70,7 +70,7 @@ TEST (fan, change)
 TEST (wallet_store, no_special_keys_accounts)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -88,7 +88,7 @@ TEST (wallet_store, no_special_keys_accounts)
 TEST (wallet_store, no_key)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -101,7 +101,7 @@ TEST (wallet_store, no_key)
 TEST (wallet_store, fetch_locked)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	ASSERT_TRUE (wallet.valid_password (transaction));
@@ -124,7 +124,7 @@ TEST (wallet_store, fetch_locked)
 TEST (wallet_store, retrieval)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -144,7 +144,7 @@ TEST (wallet_store, retrieval)
 TEST (wallet_store, unlock_locked)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	// Fresh wallet unlocks under the default password
@@ -161,7 +161,7 @@ TEST (wallet_store, unlock_locked)
 TEST (wallet_store, cipher_round_trip)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction);
@@ -190,7 +190,7 @@ TEST (wallet_store, cipher_round_trip)
 TEST (wallet_store, empty_iteration)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto i (wallet.begin (transaction));
@@ -201,7 +201,7 @@ TEST (wallet_store, empty_iteration)
 TEST (wallet_store, one_item_iteration)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -226,7 +226,7 @@ TEST (wallet_store, two_item_iteration)
 	std::unordered_set<nano::raw_key> prvs;
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	{
-		auto transaction (backend.tx_begin_write ());
+		nano::wallet::write_transaction transaction (backend);
 		nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 		wallet.insert_adhoc (transaction, wallet.unlock (transaction).value (), key1.prv);
 		wallet.insert_adhoc (transaction, wallet.unlock (transaction).value (), key2.prv);
@@ -250,7 +250,7 @@ TEST (wallet_store, two_item_iteration)
 TEST (wallet_store, find_none)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::account account (1000);
@@ -260,7 +260,7 @@ TEST (wallet_store, find_none)
 TEST (wallet_store, find_existing)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -276,7 +276,7 @@ TEST (wallet_store, find_existing)
 TEST (wallet_store, rekey)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::raw_key password;
@@ -288,21 +288,21 @@ TEST (wallet_store, rekey)
 	auto result1 = wallet.fetch (transaction, key1.pub);
 	ASSERT_TRUE (result1);
 	ASSERT_EQ (key1.prv, result1.value ());
-	ASSERT_TRUE (wallet.rekey (transaction, "1"));
-	wallet.password.value (password);
 	auto password1 = wallet.derive_key (transaction, "1");
+	ASSERT_TRUE (wallet.rekey (transaction, password1));
+	wallet.password.value (password);
 	ASSERT_EQ (password1, password);
 	auto result2 = wallet.fetch (transaction, key1.pub);
 	ASSERT_TRUE (result2);
 	ASSERT_EQ (key1.prv, result2.value ());
 	*wallet.password.values[0] = 2;
-	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet.rekey (transaction, "2").error ());
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet.rekey (transaction, wallet.derive_key (transaction, "2")).error ());
 }
 
 TEST (wallet_store, hash_password)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto hash1 = wallet.derive_key (transaction, "");
@@ -315,7 +315,7 @@ TEST (wallet_store, hash_password)
 TEST (wallet_store, reopen_default_password)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	{
 		nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
@@ -328,7 +328,7 @@ TEST (wallet_store, reopen_default_password)
 	{
 		// Rekey to a non-default password
 		nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
-		ASSERT_TRUE (wallet.rekey (transaction, "secret"));
+		ASSERT_TRUE (wallet.rekey (transaction, wallet.derive_key (transaction, "secret")));
 		ASSERT_TRUE (wallet.valid_password (transaction));
 	}
 	{
@@ -345,7 +345,7 @@ TEST (wallet_store, reopen_default_password)
 TEST (wallet_store, representative)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	ASSERT_FALSE (wallet.is_representative (transaction));
@@ -363,7 +363,7 @@ TEST (wallet_store, representative)
 TEST (wallet_store, serialize_json_empty)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	std::string serialized;
@@ -387,7 +387,7 @@ TEST (wallet_store, serialize_json_empty)
 TEST (wallet_store, serialize_json_one)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key;
@@ -415,11 +415,11 @@ TEST (wallet_store, serialize_json_one)
 TEST (wallet_store, serialize_json_password)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key;
-	ASSERT_TRUE (wallet1.rekey (transaction, "password"));
+	ASSERT_TRUE (wallet1.rekey (transaction, wallet1.derive_key (transaction, "password")));
 	wallet1.insert_adhoc (transaction, wallet1.unlock (transaction).value (), key.prv);
 	std::string serialized;
 	wallet1.serialize_json (transaction, serialized);
@@ -447,7 +447,7 @@ TEST (wallet_store, serialize_json_password)
 TEST (wallet_store, move)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -467,7 +467,7 @@ TEST (wallet_store, move)
 TEST (wallet_store, move_locked)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::keypair key1;
@@ -517,7 +517,7 @@ TEST (wallet_store, import_json)
 TEST (wallet_store, import_locked)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet1 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::wallet::wallet_store wallet2 (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "1");
@@ -570,7 +570,7 @@ TEST (wallet_store, fail_import_corrupt)
 TEST (wallet_store, deterministic_keys)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto key1 = wallet.deterministic_key (transaction, wallet.unlock (transaction).value (), 0);
@@ -611,7 +611,7 @@ TEST (wallet_store, deterministic_keys)
 TEST (wallet_store, reseed)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::raw_key seed1;
@@ -1746,7 +1746,7 @@ TEST (wallet, move_preserves_destination_seed_account)
 TEST (wallet_store, deterministic_restore_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -1814,7 +1814,7 @@ TEST (wallet_store, deterministic_restore_existing_entries)
 TEST (wallet_store, insert_deterministic_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -1865,7 +1865,7 @@ TEST (wallet_store, insert_deterministic_existing_entries)
 TEST (wallet_store, import_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store destination (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::wallet::wallet_store source (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "1");
@@ -1924,7 +1924,7 @@ TEST (wallet_store, import_existing_entries)
 TEST (wallet_store, move_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store destination (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	nano::wallet::wallet_store source (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "1");
@@ -2019,7 +2019,7 @@ TEST (wallet, insert_watch_accounts)
 TEST (wallet_store, insert_deterministic_index_existing_entries)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2259,7 +2259,7 @@ TEST (wallet, remove_account_missing)
 TEST (wallet_store, work_put)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2310,8 +2310,9 @@ TEST (wallet, work_cache_blocking_watch_only)
 
 	// Nothing was stored for it
 	ASSERT_EQ (nano::wallet::key_type::watch, wallet->key_type (nano::dev::genesis_key.pub));
-	auto transaction = node.wallets_backend.tx_begin_read ();
-	ASSERT_EQ (0, wallet->store.entry_get_raw (transaction, nano::dev::genesis_key.pub).work);
+	auto const transaction = wallet->store.tx_begin_read ();
+	ASSERT_TRUE (transaction);
+	ASSERT_EQ (0, wallet->store.entry_get_raw (transaction.value (), nano::dev::genesis_key.pub).work);
 }
 
 /*
@@ -2321,7 +2322,7 @@ TEST (wallet, work_cache_blocking_watch_only)
 TEST (wallet_store, erase)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2357,7 +2358,7 @@ TEST (wallet_store, erase)
 TEST (wallet_store, insert_watch)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2386,7 +2387,7 @@ TEST (wallet_store, insert_watch)
 TEST (wallet_store, work_get)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2430,7 +2431,7 @@ TEST (wallet_store, work_get)
 TEST (wallet_store, fetch_unavailable)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2531,10 +2532,11 @@ TEST (wallet, entries)
 	EXPECT_EQ (wallet->accounts (), listed);
 
 	// Every entry holds what the store keeps for its account
-	auto transaction = node.wallets_backend.tx_begin_read ();
+	auto const transaction = wallet->store.tx_begin_read ();
+	ASSERT_TRUE (transaction);
 	for (auto const & [account, stored] : entries.value ())
 	{
-		auto const kept = wallet->store.entry_get_raw (transaction, account);
+		auto const kept = wallet->store.entry_get_raw (transaction.value (), account);
 		EXPECT_EQ (kept.key, stored.key);
 		EXPECT_EQ (kept.work, stored.work);
 	}
@@ -2547,7 +2549,7 @@ TEST (wallet, entries)
 TEST (wallet_store, account_count)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto cipher = wallet.unlock (transaction).value ();
@@ -2569,8 +2571,9 @@ TEST (wallet_store, account_count)
 	ASSERT_EQ (2, wallet.account_count (transaction));
 
 	// Without its seed and seed index slots the wallet still counts the same accounts
-	ASSERT_TRUE (backend.entry_del (transaction, wallet.handle, nano::wallet::wallet_store::seed_special));
-	ASSERT_TRUE (backend.entry_del (transaction, wallet.handle, nano::wallet::wallet_store::deterministic_index_special));
+	auto const handle = backend.wallet_open_or_create (transaction, "0");
+	ASSERT_TRUE (backend.entry_del (transaction, handle, nano::wallet::wallet_store::seed_special));
+	ASSERT_TRUE (backend.entry_del (transaction, handle, nano::wallet::wallet_store::deterministic_index_special));
 	ASSERT_EQ (2, wallet.account_count (transaction));
 }
 
@@ -2952,7 +2955,7 @@ TEST (wallet, remove_account_locked)
 TEST (wallet_store, unreadable_json)
 {
 	nano::wallet::lmdb::wallets_backend_lmdb backend (nano::unique_path () / "wallet.ldb");
-	auto transaction (backend.tx_begin_write ());
+	nano::wallet::write_transaction transaction (backend);
 	nano::kdf kdf{ nano::dev::network_params.kdf_work };
 	nano::wallet::wallet_store wallet (kdf, transaction, backend, nano::dev::genesis_key.pub, 1, "0");
 	auto const entries = wallet.entries (transaction);
@@ -3063,4 +3066,34 @@ TEST (wallet, import_failed)
 	backend.before_open = nullptr;
 	ASSERT_TRUE (wallet->import (json, ""));
 	ASSERT_TRUE (wallet->exists (key.pub));
+}
+
+/*
+ * A password is tried without waiting for a wallet writer, since that writes nothing: a wrong one locks the wallet and the right one unlocks it while a writer is busy
+ * A locked wallet refuses a new password and a new seed without waiting for it either
+ */
+TEST (wallet, enter_password_during_write)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	auto wallet = system.wallet (0);
+
+	// A writer holds the wallet write transaction for as long as the attempts run
+	auto write_txn = node.wallets_backend.tx_begin_write ();
+	auto attempts = std::async (std::launch::async, [wallet] () {
+		// The wrong password locks the wallet, which then refuses both changes
+		EXPECT_EQ (nano::error_wallet::invalid_password, wallet->enter_password ("wrong").error ());
+		EXPECT_TRUE (wallet->is_locked ());
+		EXPECT_EQ (nano::error_wallet::wallet_locked, wallet->rekey ("password").error ());
+		EXPECT_EQ (nano::error_wallet::wallet_locked, wallet->change_seed (nano::raw_key{ 1 }).error ());
+
+		// The empty one it was created with unlocks it
+		EXPECT_TRUE (wallet->enter_password (""));
+		EXPECT_FALSE (wallet->is_locked ());
+	});
+
+	// All of it is done while the writer is still there
+	EXPECT_EQ (std::future_status::ready, attempts.wait_for (5s));
+	write_txn.commit ();
+	attempts.get ();
 }
