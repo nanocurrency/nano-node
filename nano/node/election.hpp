@@ -183,6 +183,9 @@ public: // Interface
 private: // Dependencies
 	nano::node & node;
 
+	// Reads representative weights from the ledger, handed to every tally
+	nano::election_ballot::weight_fn const weight_query;
+
 private:
 	// Paces outbound votes, winner block broadcasts and confirmation requests
 	nano::election_pacing pacing;

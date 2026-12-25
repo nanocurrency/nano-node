@@ -27,8 +27,9 @@ using namespace std::chrono;
 nano::election::election (nano::node & node_a, std::shared_ptr<nano::block> const & block_a, nano::election_behavior election_behavior_a, nano::bucket_index bucket_a, std::function<void (nano::qualified_root const &)> update_action_a) :
 	update_action (std::move (update_action_a)),
 	node (node_a),
+	weight_query{ [this] (std::span<nano::account const> reps, std::span<nano::uint128_t> weights) { node.ledger.weights (reps, weights); } },
 	pacing{ node_a.config.network_params.election },
-	ballot (block_a, [this] (std::span<nano::account const> reps, std::span<nano::uint128_t> weights) { node.ledger.weights (reps, weights); }),
+	ballot{ block_a },
 	behavior_m (election_behavior_a),
 	last_round{ .winner = block_a },
 	height (block_a->sideband ().height),
@@ -468,7 +469,7 @@ std::chrono::milliseconds nano::election::time_to_live () const
 nano::tally_map nano::election::tally () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
-	return ballot.tally ();
+	return ballot.tally (weight_query);
 }
 
 nano::election_ballot::round nano::election::evaluate_locked (nano::election_effects & effects)
@@ -489,7 +490,7 @@ nano::election_ballot::round nano::election::evaluate_locked (nano::election_eff
 
 	auto const previous = ballot.winner ()->hash ();
 
-	last_round = ballot.evaluate (node.online_reps.delta ());
+	last_round = ballot.evaluate (weight_query, node.online_reps.delta ());
 
 	if (last_round.winner->hash () != previous)
 	{
@@ -664,7 +665,7 @@ bool nano::election::publish_locked (std::shared_ptr<nano::block> const & block,
 		return false;
 	}
 
-	auto const result = ballot.insert (block, cached_tally);
+	auto const result = ballot.insert (block, weight_query, cached_tally);
 
 	switch (result.outcome)
 	{
@@ -728,7 +729,7 @@ nano::election_extended_status nano::election::extended_status_locked () const
 	debug_assert (!mutex.try_lock ());
 
 	// Vote and block weights come from one weight query, so a voter breakdown always adds up to its block's weight
-	auto votes = ballot.votes_with_weight ();
+	auto votes = ballot.votes_with_weight (weight_query);
 	auto weights = ballot.weights (votes);
 
 	return {
@@ -857,7 +858,7 @@ std::unordered_map<nano::account, nano::vote_info> nano::election::votes () cons
 std::vector<nano::vote_with_weight_info> nano::election::votes_with_weight () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
-	return ballot.votes_with_weight ();
+	return ballot.votes_with_weight (weight_query);
 }
 
 nano::election_behavior nano::election::behavior () const
