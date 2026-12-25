@@ -50,7 +50,6 @@ void nano::election::confirm_once (nano::election_effects & effects, std::chrono
 	}
 
 	election_end = std::chrono::system_clock::now (); // Timestamp as system time
-	election_duration = duration (now);
 
 	effects.confirmed = status_locked ();
 }
@@ -190,16 +189,7 @@ bool nano::election::can_transition (nano::election_state desired) const
 			}
 			break;
 		case nano::election_state::confirmed:
-			switch (desired)
-			{
-				case nano::election_state::expired_confirmed:
-					return true; // Valid
-				default:
-					break;
-			}
-			break;
 		case nano::election_state::expired_unconfirmed:
-		case nano::election_state::expired_confirmed:
 		case nano::election_state::cancelled:
 			// No transitions are valid from these states
 			break;
@@ -295,7 +285,7 @@ nano::election::transition_result nano::election::cancel ()
 bool nano::election::confirmed_locked () const
 {
 	debug_assert (!mutex.try_lock ());
-	return state_m == nano::election_state::confirmed || state_m == nano::election_state::expired_confirmed;
+	return state_m == nano::election_state::confirmed;
 }
 
 bool nano::election::confirmed () const
@@ -356,6 +346,10 @@ void nano::election::broadcast_sent (nano::block_hash const & winner)
 nano::election_status nano::election::status_locked () const
 {
 	debug_assert (!mutex.try_lock ());
+
+	// A confirmed election never leaves that state, so its state start is the time it confirmed
+	auto const election_duration = confirmed_locked () ? duration (state_start) : std::chrono::milliseconds{};
+
 	return {
 		.winner = ballot.winner (),
 		.tally = last_round.winner_weight,
@@ -393,11 +387,7 @@ nano::election_actions nano::election::tick_locked (nano::election_effects & eff
 	nano::election_actions actions;
 
 	// An election past its time to live expires, unless it confirmed while the mutex was being acquired
-	if (expire_if_overdue_locked (effects, now))
-	{
-		actions.cleanup = true; // Election expired and should be cleaned up
-		return actions;
-	}
+	expire_if_overdue_locked (effects, now);
 
 	switch (state_m)
 	{
@@ -419,33 +409,23 @@ nano::election_actions nano::election::tick_locked (nano::election_effects & eff
 		break;
 		case nano::election_state::confirmed:
 		{
-			actions.cleanup = true; // Election is done and should be cleaned up
 			// Ensure the election winner is broadcast
 			actions.flood_block = pacing.due_flood (ballot.winner ()->hash (), now);
 			actions.broadcast_block = pacing.due_broadcast (ballot.winner ()->hash (), now);
-			transition (nano::election_state::expired_confirmed, effects, now);
 		}
 		break;
 		case nano::election_state::expired_unconfirmed:
-		{
-			actions.cleanup = true; // A vote or a block found the election overdue before this tick did
-			return actions;
-		}
-		case nano::election_state::expired_confirmed:
-		{
-			debug_assert (false);
-		}
-		break;
 		case nano::election_state::cancelled:
-		{
-			actions.cleanup = true; // Clean up cancelled elections immediately
-			return actions;
-		}
+			break; // Nothing is left to do but the cleanup
 	}
+
 	if (actions.flood_block || actions.broadcast_block || actions.request_votes)
 	{
 		actions.snapshot = snapshot_locked ();
 	}
+
+	// A sealed election is finished and should be cleaned up
+	actions.cleanup = sealed_locked ();
 
 	return actions;
 }

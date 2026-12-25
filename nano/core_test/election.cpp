@@ -112,7 +112,7 @@ TEST (election, sealed_after_expiry)
 	ASSERT_EQ (0, election->voter_count ());
 }
 
-// A sealed election only ever moves from confirmed to expired confirmed: cancellation, activation and confirmation leave every sealed state as it is
+// A sealed election never moves again: cancellation, activation, confirmation and ticks leave every sealed state as it is
 TEST (election, sealed_state_transitions)
 {
 	nano::test::system system (1);
@@ -121,7 +121,7 @@ TEST (election, sealed_state_transitions)
 		return std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 42);
 	};
 
-	// Confirmed only expires on its next tick
+	// Confirmed stays confirmed, a tick only asks for its cleanup
 	auto confirmed = make_election ();
 	confirmed->force_confirm ();
 	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
@@ -129,14 +129,8 @@ TEST (election, sealed_state_transitions)
 	ASSERT_EQ (nano::election_state::confirmed, transition.previous);
 	ASSERT_EQ (nano::election_state::confirmed, transition.current);
 	ASSERT_FALSE (confirmed->transition_active ());
-	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
 	ASSERT_TRUE (confirmed->tick (std::chrono::steady_clock::now ()).cleanup);
-	ASSERT_EQ (nano::election_state::expired_confirmed, confirmed->state ());
-	transition = confirmed->cancel ();
-	ASSERT_EQ (nano::election_state::expired_confirmed, transition.previous);
-	ASSERT_EQ (nano::election_state::expired_confirmed, transition.current);
-	ASSERT_FALSE (confirmed->transition_active ());
-	ASSERT_EQ (nano::election_state::expired_confirmed, confirmed->state ());
+	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
 	ASSERT_TRUE (confirmed->confirmed ());
 
 	// Expired unconfirmed stays expired

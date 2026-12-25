@@ -938,7 +938,6 @@ nano::stat::type nano::to_stat_type (nano::election_state state)
 			return nano::stat::type::active_elections_dropped;
 			break;
 		case election_state::confirmed:
-		case election_state::expired_confirmed:
 			return nano::stat::type::active_elections_confirmed;
 			break;
 		case election_state::expired_unconfirmed:

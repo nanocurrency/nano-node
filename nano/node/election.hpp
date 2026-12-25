@@ -83,7 +83,6 @@ enum class election_state
 	passive, // only listening for incoming votes
 	active, // actively request confirmations
 	confirmed, // decided; the record is sealed, the winner block may still be re-broadcast
-	expired_confirmed,
 	expired_unconfirmed,
 	cancelled,
 };
@@ -220,7 +219,7 @@ private:
 	void confirm_if_quorum (nano::election_effects &, std::chrono::steady_clock::time_point now);
 	// Snapshot for vote solicitation and winner broadcasts
 	nano::election_snapshot snapshot_locked () const;
-	// Whether the election reached confirmation, including the expired-confirmed end state
+	// Whether the election reached confirmation
 	bool confirmed_locked () const;
 	// Whether the election reached a terminal state: the record is sealed and the ballot no longer changes
 	bool sealed_locked () const;
@@ -263,9 +262,6 @@ private:
 
 	// Wall-clock time the election reached confirmation, unset while unconfirmed
 	std::chrono::system_clock::time_point election_end{};
-
-	// Time from election start to confirmation, unset while unconfirmed
-	std::chrono::milliseconds election_duration{};
 
 	mutable nano::mutex mutex;
 
