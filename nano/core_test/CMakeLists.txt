@@ -94,6 +94,7 @@ add_executable(
   peer_blocklist.cpp
   peer_exclusion.cpp
   peer_history.cpp
+  peer_penalties.cpp
   peer_penalties_index.cpp
   priority_pool.cpp
   rep_tiers.cpp

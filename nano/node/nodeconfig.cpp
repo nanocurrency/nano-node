@@ -25,6 +25,7 @@
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/peer_blocklist.hpp>
 #include <nano/node/peer_history.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/repcrawler.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/optimistic.hpp>
@@ -300,6 +301,10 @@ nano::error nano::node_config::serialize_toml (nano::tomlconfig & toml) const
 	peer_history->serialize (peer_history_l);
 	toml.put_child ("peer_history", peer_history_l);
 
+	nano::tomlconfig peer_penalties_l;
+	peer_penalties->serialize (peer_penalties_l);
+	toml.put_child ("peer_penalties", peer_penalties_l);
+
 	nano::tomlconfig tcp_l;
 	tcp->serialize (tcp_l);
 	toml.put_child ("tcp", tcp_l);
@@ -471,6 +476,12 @@ nano::error nano::node_config::deserialize_toml (nano::tomlconfig & toml)
 		{
 			auto config_l = toml.get_required_child ("peer_history");
 			peer_history->deserialize (config_l);
+		}
+
+		if (toml.has_key ("peer_penalties"))
+		{
+			auto config_l = toml.get_required_child ("peer_penalties");
+			peer_penalties->deserialize (config_l);
 		}
 
 		if (toml.has_key ("tcp"))

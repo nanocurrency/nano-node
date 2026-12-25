@@ -59,6 +59,8 @@ class peer_blocklist;
 class peer_blocklist_config;
 class peer_history;
 class peer_history_config;
+class peer_penalties;
+class peer_penalties_config;
 class port_mapping;
 class pruning;
 class recently_cemented_cache;

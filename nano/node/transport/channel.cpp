@@ -186,6 +186,11 @@ std::optional<nano::messages::keepalive> nano::transport::channel::pop_last_keep
 	return result;
 }
 
+bool nano::transport::channel::mark_penalized ()
+{
+	return !penalized.exchange (true);
+}
+
 std::shared_ptr<nano::node> nano::transport::channel::owner () const
 {
 	return node.shared ();

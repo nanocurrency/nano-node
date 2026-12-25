@@ -24,6 +24,7 @@
 #include <nano/node/monitor.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/peer_history.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/repcrawler.hpp>
 #include <nano/node/scheduler/hinted.hpp>
 #include <nano/node/scheduler/optimistic.hpp>
@@ -294,6 +295,8 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.vote_replier->threads, defaults.node.vote_replier->threads);
 	ASSERT_EQ (conf.node.vote_replier->batch_size, defaults.node.vote_replier->batch_size);
 
+	ASSERT_EQ (conf.node.peer_penalties->enable, defaults.node.peer_penalties->enable);
+
 	ASSERT_EQ (conf.node.message_processor->threads, defaults.node.message_processor->threads);
 	ASSERT_EQ (conf.node.message_processor->max_queue, defaults.node.message_processor->max_queue);
 
@@ -558,6 +561,9 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	threads = 999
 	batch_size = 999
 
+	[node.peer_penalties]
+	enable = false
+
 	[node.message_processor]
 	threads = 999
 	max_queue = 999
@@ -790,6 +796,8 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.vote_replier->channel_limit, defaults.node.vote_replier->channel_limit);
 	ASSERT_NE (conf.node.vote_replier->threads, defaults.node.vote_replier->threads);
 	ASSERT_NE (conf.node.vote_replier->batch_size, defaults.node.vote_replier->batch_size);
+
+	ASSERT_NE (conf.node.peer_penalties->enable, defaults.node.peer_penalties->enable);
 
 	ASSERT_NE (conf.node.message_processor->threads, defaults.node.message_processor->threads);
 	ASSERT_NE (conf.node.message_processor->max_queue, defaults.node.message_processor->max_queue);

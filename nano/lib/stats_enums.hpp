@@ -143,6 +143,8 @@ enum class type
 	block_rebroadcaster,
 	rep_tiers,
 	peer_history,
+	peer_penalties,
+	peer_penalties_offense,
 	port_mapping,
 	message_processor,
 	message_processor_overfill,
@@ -809,6 +811,14 @@ enum class detail
 
 	// fork_cache
 	overfill_entry,
+
+	// peer_penalties
+	disabled,
+	repeated,
+	warned,
+	banned,
+	vote_signature,
+	block_signature,
 
 	_last // Must be the last enum
 };
