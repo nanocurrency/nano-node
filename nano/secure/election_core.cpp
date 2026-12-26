@@ -184,7 +184,7 @@ nano::election_actions nano::election_core::tick (nano::election_effects & effec
 			actions.broadcast_block = pacing.due_broadcast (ballot.winner ()->hash (), now);
 		}
 		break;
-		case nano::election_state::expired_unconfirmed:
+		case nano::election_state::expired:
 		case nano::election_state::cancelled:
 			break; // Nothing is left to do but the cleanup
 	}
@@ -285,7 +285,7 @@ bool nano::election_core::confirmed () const
 
 bool nano::election_core::failed () const
 {
-	return state == nano::election_state::expired_unconfirmed;
+	return state == nano::election_state::expired;
 }
 
 bool nano::election_core::sealed () const
@@ -368,7 +368,7 @@ bool nano::election_core::can_transition (nano::election_state desired) const
 			{
 				case nano::election_state::active:
 				case nano::election_state::confirmed:
-				case nano::election_state::expired_unconfirmed:
+				case nano::election_state::expired:
 				case nano::election_state::cancelled:
 					return true; // Valid
 				default:
@@ -379,7 +379,7 @@ bool nano::election_core::can_transition (nano::election_state desired) const
 			switch (desired)
 			{
 				case nano::election_state::confirmed:
-				case nano::election_state::expired_unconfirmed:
+				case nano::election_state::expired:
 				case nano::election_state::cancelled:
 					return true; // Valid
 				default:
@@ -387,7 +387,7 @@ bool nano::election_core::can_transition (nano::election_state desired) const
 			}
 			break;
 		case nano::election_state::confirmed:
-		case nano::election_state::expired_unconfirmed:
+		case nano::election_state::expired:
 		case nano::election_state::cancelled:
 			// No transitions are valid from these states
 			break;
@@ -417,7 +417,7 @@ void nano::election_core::expire_if_overdue (nano::election_effects & effects, s
 	}
 
 	// A cancelled or already expired election stays as it is
-	if (transition (nano::election_state::expired_unconfirmed, effects, now))
+	if (transition (nano::election_state::expired, effects, now))
 	{
 		effects.expired = true;
 	}

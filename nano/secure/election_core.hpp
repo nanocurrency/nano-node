@@ -90,7 +90,7 @@ enum class election_state
 	passive, // only listening for incoming votes
 	active, // actively request confirmations
 	confirmed, // decided; the record is sealed, the winner block may still be re-broadcast
-	expired_unconfirmed, // outlived its time to live without a decision; the record is sealed
+	expired, // outlived its time to live without a decision; the record is sealed
 	cancelled, // stopped by its owner without a decision; the record is sealed
 };
 

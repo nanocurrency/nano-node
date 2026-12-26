@@ -386,7 +386,7 @@ TEST (election_core, expires_after_time_to_live)
 	// Past the hinted time to live only the hinted election expires
 	auto const hinted_end = epoch + fixture.constants.time_to_live_hinted + 1ms;
 	auto const hinted_result = fixture.tick (hinted, hinted_end);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, hinted.get_state ());
+	ASSERT_EQ (nano::election_state::expired, hinted.get_state ());
 	ASSERT_TRUE (hinted.failed ());
 	ASSERT_TRUE (hinted.sealed ());
 	ASSERT_FALSE (hinted.confirmed ());
@@ -402,7 +402,7 @@ TEST (election_core, expires_after_time_to_live)
 
 	// Past its own time to live the priority election expires too
 	auto const expired = fixture.tick (priority, epoch + fixture.constants.time_to_live + 1ms);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, priority.get_state ());
+	ASSERT_EQ (nano::election_state::expired, priority.get_state ());
 	ASSERT_TRUE (expired.actions.cleanup);
 	ASSERT_TRUE (expired.effects.changed);
 
@@ -414,7 +414,7 @@ TEST (election_core, expires_after_time_to_live)
 	ASSERT_TRUE (again.actions.cleanup);
 	ASSERT_FALSE (again.actions.snapshot.has_value ());
 	ASSERT_TRUE (again.effects.empty ());
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, priority.get_state ());
+	ASSERT_EQ (nano::election_state::expired, priority.get_state ());
 }
 
 /*
@@ -1418,7 +1418,7 @@ TEST (election_core, random_walks)
 			ASSERT_EQ (cast_before + (effects.vote ? 1u : 0u), election.status ().vote_broadcast_count);
 
 			// An expiry is reported exactly when the election expired, which no election does before its time or without being handed the time
-			bool const expired_now = state_before != nano::election_state::expired_unconfirmed && election.get_state () == nano::election_state::expired_unconfirmed;
+			bool const expired_now = state_before != nano::election_state::expired && election.get_state () == nano::election_state::expired;
 			ASSERT_EQ (expired_now, effects.expired);
 			if (effects.expired)
 			{
@@ -1512,7 +1512,7 @@ TEST (election_core, overdue_expires_before_tally)
 	ASSERT_TRUE (vote.effects.changed);
 	ASSERT_FALSE (vote.effects.confirmed.has_value ());
 	ASSERT_FALSE (vote.effects.vote.has_value ());
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, by_vote.get_state ());
+	ASSERT_EQ (nano::election_state::expired, by_vote.get_state ());
 	ASSERT_EQ (overdue, by_vote.get_state_start ());
 	ASSERT_EQ (0, by_vote.get_ballot ().voter_count ());
 
@@ -1529,7 +1529,7 @@ TEST (election_core, overdue_expires_before_tally)
 	ASSERT_TRUE (published.effects.changed);
 	ASSERT_FALSE (published.effects.connect.has_value ());
 	ASSERT_EQ (nullptr, published.effects.unfilter);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, by_block.get_state ());
+	ASSERT_EQ (nano::election_state::expired, by_block.get_state ());
 	ASSERT_FALSE (by_block.get_ballot ().contains_block (fork->hash ()));
 
 	// A tally finds the election overdue: it expires without weighing the final vote that was recorded in time and would confirm
@@ -1541,7 +1541,7 @@ TEST (election_core, overdue_expires_before_tally)
 	ASSERT_TRUE (tallied.changed);
 	ASSERT_FALSE (tallied.confirmed.has_value ());
 	ASSERT_FALSE (tallied.vote.has_value ());
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, by_tally.get_state ());
+	ASSERT_EQ (nano::election_state::expired, by_tally.get_state ());
 	ASSERT_EQ (nano::uint128_t{ 0 }, by_tally.status ().final_tally.number ());
 
 	// The paced vote finds the election overdue: it expires without handing out a vote
@@ -1550,7 +1550,7 @@ TEST (election_core, overdue_expires_before_tally)
 	nano::election_effects broadcast;
 	ASSERT_FALSE (by_broadcast.broadcast_vote (fixture.weight_query (), fixture.quorum_delta, broadcast, overdue).has_value ());
 	ASSERT_TRUE (broadcast.expired);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, by_broadcast.get_state ());
+	ASSERT_EQ (nano::election_state::expired, by_broadcast.get_state ());
 
 	// The owner can have the election expired on its own: once it is overdue, once only, and no vote is due from then on
 	auto by_owner = fixture.election ();
@@ -1560,7 +1560,7 @@ TEST (election_core, overdue_expires_before_tally)
 	ASSERT_TRUE (by_owner.due_vote (epoch + fixture.constants.time_to_live));
 	by_owner.expire_if_overdue (asked, overdue);
 	ASSERT_TRUE (asked.expired);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, by_owner.get_state ());
+	ASSERT_EQ (nano::election_state::expired, by_owner.get_state ());
 	ASSERT_FALSE (by_owner.due_vote (overdue));
 	nano::election_effects repeated;
 	by_owner.expire_if_overdue (repeated, overdue + 1ms);
@@ -1577,7 +1577,7 @@ TEST (election_core, overdue_expires_before_tally)
 	ASSERT_FALSE (actions.request_votes);
 	ASSERT_FALSE (actions.snapshot.has_value ());
 	ASSERT_TRUE (actions.cleanup);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, by_tick.get_state ());
+	ASSERT_EQ (nano::election_state::expired, by_tick.get_state ());
 
 	// At its time to live exactly an election still counts the vote and confirms
 	auto current = fixture.election ();

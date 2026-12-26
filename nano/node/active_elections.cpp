@@ -940,7 +940,7 @@ nano::stat::type nano::to_stat_type (nano::election_state state)
 		case election_state::confirmed:
 			return nano::stat::type::active_elections_confirmed;
 			break;
-		case election_state::expired_unconfirmed:
+		case election_state::expired:
 			return nano::stat::type::active_elections_timeout;
 			break;
 		case election_state::cancelled:

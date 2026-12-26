@@ -133,16 +133,16 @@ TEST (election, sealed_state_transitions)
 	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
 	ASSERT_TRUE (confirmed->confirmed ());
 
-	// Expired unconfirmed stays expired
+	// Expired stays expired
 	auto expired = make_election ();
 	ASSERT_TRUE (expired->tick (std::chrono::steady_clock::now () + 10min).cleanup);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, expired->state ());
+	ASSERT_EQ (nano::election_state::expired, expired->state ());
 	transition = expired->cancel ();
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, transition.previous);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, transition.current);
+	ASSERT_EQ (nano::election_state::expired, transition.previous);
+	ASSERT_EQ (nano::election_state::expired, transition.current);
 	ASSERT_FALSE (expired->transition_active ());
 	expired->force_confirm ();
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, expired->state ());
+	ASSERT_EQ (nano::election_state::expired, expired->state ());
 
 	// Cancelled stays cancelled
 	auto cancelled = make_election ();
