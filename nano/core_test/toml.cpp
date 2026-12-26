@@ -111,6 +111,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	[node.statistics.log]
 	[node.statistics.sampling]
 	[node.vote_processor]
+	[node.wallets.receivable_scan]
 	[node.websocket]
 	[node.lmdb]
 	[node.rocksdb]
@@ -321,6 +322,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 
 	ASSERT_EQ (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
 	ASSERT_EQ (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
+	ASSERT_EQ (conf.node.wallets->receivable_scan.enable, defaults.node.wallets->receivable_scan.enable);
 }
 
 /** Deserialize a node config with non-default values */
@@ -591,6 +593,9 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	work_precache = false
 	work_precache_delay = 999
 
+	[node.wallets.receivable_scan]
+	enable = false
+
 	[node.vote_generator]
 	delay = 999
 
@@ -818,6 +823,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 
 	ASSERT_NE (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
 	ASSERT_NE (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
+	ASSERT_NE (conf.node.wallets->receivable_scan.enable, defaults.node.wallets->receivable_scan.enable);
 }
 
 /** There should be no required values **/

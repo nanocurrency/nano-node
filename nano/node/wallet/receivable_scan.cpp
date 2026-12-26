@@ -4,6 +4,7 @@
 #include <nano/lib/stats.hpp>
 #include <nano/lib/thread_roles.hpp>
 #include <nano/lib/threading.hpp>
+#include <nano/lib/tomlconfig.hpp>
 #include <nano/node/cementing_set.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
@@ -17,7 +18,8 @@
 
 namespace nano::wallet
 {
-receivable_scan::receivable_scan (nano::wallet::wallets & wallets_a, nano::node & node_a, nano::ledger & ledger_a, nano::network_params const & network_params_a, nano::stats & stats_a, nano::logger & logger_a) :
+receivable_scan::receivable_scan (receivable_scan_config const & config_a, nano::wallet::wallets & wallets_a, nano::node & node_a, nano::ledger & ledger_a, nano::network_params const & network_params_a, nano::stats & stats_a, nano::logger & logger_a) :
+	config{ config_a },
 	wallets{ wallets_a },
 	node{ node_a },
 	ledger{ ledger_a },
@@ -95,8 +97,7 @@ void receivable_scan::run ()
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		bool const periodic = !node.flags.disable_search_pending;
-		if (periodic && index.pass_due (receivable_scan_index::clock::now ()))
+		if (config.enable && index.pass_due (receivable_scan_index::clock::now ()))
 		{
 			stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_receivable);
 			index.begin_pass (wallets.wallet_ids ());
@@ -112,7 +113,7 @@ void receivable_scan::run ()
 		{
 			// Sleep until a search is requested or the next pass is due
 			auto const requested = [this] () { return stopped || !index.empty (); };
-			if (periodic)
+			if (config.enable)
 			{
 				condition.wait_until (lock, index.next_pass (), requested);
 			}
@@ -185,5 +186,23 @@ nano::container_info receivable_scan::container_info () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
 	return index.container_info ();
+}
+
+/*
+ * receivable_scan_config
+ */
+
+nano::error receivable_scan_config::serialize (nano::tomlconfig & toml) const
+{
+	toml.put ("enable", enable, "Search all wallets periodically for sends they have not received yet. When this is off, a wallet is still searched when it is unlocked and when an RPC or the Qt wallet requests it. The --disable_search_pending flag turns this off for a run.\ntype:bool");
+
+	return toml.get_error ();
+}
+
+nano::error receivable_scan_config::deserialize (nano::tomlconfig & toml)
+{
+	toml.get ("enable", enable);
+
+	return toml.get_error ();
 }
 }

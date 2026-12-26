@@ -11,6 +11,16 @@
 
 namespace nano::wallet
 {
+class receivable_scan_config final
+{
+public:
+	nano::error deserialize (nano::tomlconfig &);
+	nano::error serialize (nano::tomlconfig &) const;
+
+public:
+	bool enable{ true }; // Search all wallets periodically, a search that is requested runs either way
+};
+
 /**
  * Searches the ledger for sends that the accounts of the wallets have not received yet
  * A confirmed send is queued to be received, an unconfirmed one gets an election, so that it can be received once that confirms it
@@ -23,7 +33,7 @@ private:
 	static std::size_t constexpr batch_size{ 1000 };
 
 public:
-	receivable_scan (nano::wallet::wallets &, nano::node &, nano::ledger &, nano::network_params const &, nano::stats &, nano::logger &);
+	receivable_scan (receivable_scan_config const &, nano::wallet::wallets &, nano::node &, nano::ledger &, nano::network_params const &, nano::stats &, nano::logger &);
 	~receivable_scan ();
 
 	void start ();
@@ -37,6 +47,7 @@ public:
 	nano::container_info container_info () const;
 
 private: // Dependencies
+	receivable_scan_config const & config;
 	nano::wallet::wallets & wallets;
 	nano::node & node;
 	nano::ledger & ledger;

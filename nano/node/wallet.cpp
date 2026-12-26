@@ -2149,6 +2149,10 @@ nano::error wallets_config::serialize (nano::tomlconfig & toml) const
 	toml.put ("work_precache", work_precache, "Generate work ahead of a wallet account's next block, after the account is added and after each of its blocks. The --disable_work_precache flag turns this off for a run.\ntype:bool");
 	toml.put ("work_precache_delay", work_precache_delay.count (), "How long a block must stay its account's frontier before work for the next block is generated, a newer block restarts the wait.\ntype:seconds");
 
+	nano::tomlconfig receivable_scan_l;
+	receivable_scan.serialize (receivable_scan_l);
+	toml.put_child ("receivable_scan", receivable_scan_l);
+
 	return toml.get_error ();
 }
 
@@ -2156,6 +2160,12 @@ nano::error wallets_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("work_precache", work_precache);
 	toml.get_duration ("work_precache_delay", work_precache_delay);
+
+	if (toml.has_key ("receivable_scan"))
+	{
+		auto config_l = toml.get_required_child ("receivable_scan");
+		receivable_scan.deserialize (config_l);
+	}
 
 	return toml.get_error ();
 }
@@ -2185,7 +2195,7 @@ nano::logger & logger_a) :
 	observer{ [] (bool) {} },
 	kdf{ network_params.kdf_work },
 	workers{ config.wallet_threads, nano::thread_role::name::wallet_worker },
-	receivable_scan{ *this, node, ledger, network_params, stats, logger },
+	receivable_scan{ config.wallets->receivable_scan, *this, node, ledger, network_params, stats, logger },
 	receive_minimum{ config.receive_minimum }
 {
 	logger.info (nano::log::type::wallet, "Loading wallets from: {}", backend.database_path ().string ());

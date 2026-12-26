@@ -557,6 +557,8 @@ public:
 public:
 	bool work_precache{ true }; // Generate work ahead of a wallet account's next block
 	std::chrono::seconds work_precache_delay{ 10 }; // How long a block must stay its account's frontier before work for the next block is generated
+
+	receivable_scan_config receivable_scan;
 };
 
 /**

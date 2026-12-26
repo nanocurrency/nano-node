@@ -445,3 +445,30 @@ TEST (receivable_scan, receive_minimum)
 	wallets.set_receive_minimum (amount);
 	ASSERT_TIMELY (5s, !none_queued ());
 }
+
+/*
+ * The config turns the periodic pass off, and the flag does so for a run whatever the config says
+ * A search that is requested runs all the same
+ */
+TEST (receivable_scan, pass_disabled)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.backlog_scan->enable = false; // Leaves only the scan to start an election below
+	config.wallets->receivable_scan.enable = false;
+	auto & by_config = *system.add_node (config);
+	auto & by_flag = *system.add_node (no_periodic_pass ());
+
+	// A node started after both has begun its second pass, and neither of them its first
+	auto & passing = *system.add_node ();
+	ASSERT_TIMELY (10s, passing.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_receivable) >= 2);
+	ASSERT_EQ (0, by_config.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_receivable));
+	ASSERT_EQ (0, by_flag.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_receivable));
+
+	// The requested search finds the send and gets it confirmed
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+	auto const send = process_send_to_self (system, by_config);
+	ASSERT_TRUE (by_config.wallets.receivable_scan.trigger (*wallet));
+	ASSERT_TIMELY (5s, by_config.block_confirmed (send->hash ()));
+}
