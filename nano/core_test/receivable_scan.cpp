@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 using namespace std::chrono_literals;
 
 namespace
@@ -30,8 +32,8 @@ nano::node_flags no_periodic_pass ()
 	return flags;
 }
 
-// Puts a send of the receive minimum from the genesis account to itself into the ledger, without confirming it
-std::shared_ptr<nano::block> process_send_to_self (nano::test::system & system, nano::node & node)
+// Puts a send of the receive minimum from the genesis account into the ledger, without confirming it
+std::shared_ptr<nano::block> process_send (nano::test::system & system, nano::node & node, nano::account const & destination)
 {
 	nano::block_builder builder;
 	auto send = builder
@@ -40,7 +42,7 @@ std::shared_ptr<nano::block> process_send_to_self (nano::test::system & system, 
 				.previous (nano::dev::genesis->hash ())
 				.representative (nano::dev::genesis_key.pub)
 				.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-				.link (nano::dev::genesis_key.pub)
+				.link (destination)
 				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
 				.work (*system.work.generate (nano::dev::genesis->hash ()))
 				.build ();
@@ -71,7 +73,7 @@ TEST (receivable_scan, periodic_pass)
 	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
 
 	// Nothing but the scan starts an election for the send
-	auto const send = process_send_to_self (system, node);
+	auto const send = process_send (system, node, nano::dev::genesis_key.pub);
 	ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()));
 
 	// Passes go on after that
@@ -111,7 +113,7 @@ TEST (receivable_scan, trigger)
 			}
 		};
 		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-		auto const send = process_send_to_self (system, node);
+		auto const send = process_send (system, node, nano::dev::genesis_key.pub);
 
 		// The send is not confirmed, so the search starts an election
 		ASSERT_TRUE (node.active.empty ());
@@ -468,7 +470,7 @@ TEST (receivable_scan, pass_disabled)
 	// The requested search finds the send and gets it confirmed
 	auto wallet = system.wallet (0);
 	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-	auto const send = process_send_to_self (system, by_config);
+	auto const send = process_send (system, by_config, nano::dev::genesis_key.pub);
 	ASSERT_TRUE (by_config.wallets.receivable_scan.trigger (*wallet));
 	ASSERT_TIMELY (5s, by_config.block_confirmed (send->hash ()));
 }
@@ -508,4 +510,53 @@ TEST (receivable_scan, smallest_batches)
 		ASSERT_TIMELY_EQ (10s, node.balance (key.pub), 2 * node.config.receive_minimum.number ());
 	}
 	ASSERT_EQ (0, node.balance (watched.pub));
+}
+
+/*
+ * A long search does not hold up the others, as the requested ones and those of the pass take turns batch by batch
+ * Here the pass gets through its wallet while the requested search, which began before it, is still under way
+ */
+TEST (receivable_scan, taking_turns)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 1; // Every account is a batch of its own
+	auto & node = *system.add_node (config);
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// One wallet that is requested and has many accounts, and one with a few that only the pass searches
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto passed = wallets.open (wallets.wallet_ids ().front ());
+	auto requested = wallets.create (nano::random_wallet_id ()).value ();
+	for (auto i = 0; i < 10; ++i)
+	{
+		ASSERT_TRUE (passed->insert_deterministic (nano::wallet::next_work::on_demand));
+	}
+	for (auto i = 0; i < 100; ++i)
+	{
+		ASSERT_TRUE (requested->insert_deterministic (nano::wallet::next_work::on_demand));
+	}
+
+	// The last account the pass comes to has a send to receive, which is only queued as the action worker never starts
+	auto const send = process_send (system, node, passed->accounts ().back ());
+	nano::test::confirm (node.ledger, send);
+
+	// The scan is held in its 60th read, by when a wallet with 10 accounts is through and one with 100 is not
+	nano::test::shared_counter reads;
+	nano::test::shared_gate gate;
+	backend.after_begin_read = [reads, gate] () {
+		if (nano::thread_role::get () == nano::thread_role::name::wallet_receivable)
+		{
+			reads.inc ();
+			EXPECT_TRUE (reads.value () != 60 || gate.wait ());
+		}
+	};
+	ASSERT_TRUE (wallets.receivable_scan.trigger (*requested));
+	wallets.receivable_scan.start ();
+	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
+
+	// The pass has found the send by then
+	ASSERT_EQ (1, wallets.actions.size ());
+	gate.open ();
 }

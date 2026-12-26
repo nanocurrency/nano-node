@@ -95,22 +95,23 @@ void receivable_scan::trigger_all ()
 
 void receivable_scan::run ()
 {
+	using clock = receivable_scan_index::clock;
+	using reason = receivable_scan_index::reason;
+
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		if (config.enable && index.pass_due (receivable_scan_index::clock::now ()))
+		if (config.enable && index.pass_due (clock::now ()))
 		{
 			stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_receivable);
-			index.begin_pass (wallets.wallet_ids ());
+			index.begin_pass (wallets.wallet_ids (), clock::now ());
 		}
 
-		if (auto const id = index.pop (receivable_scan_index::clock::now ()))
-		{
-			lock.unlock ();
-			search (id.value ());
-			lock.lock ();
-		}
-		else
+		// One batch of each kind in turn, so that neither requests that keep coming nor a long pass holds up the other
+		run_batch (reason::requested, lock);
+		run_batch (reason::pass, lock);
+
+		if (index.empty ())
 		{
 			// Sleep until a search is requested or the next pass is due
 			auto const requested = [this] () { return stopped || !index.empty (); };
@@ -126,12 +127,14 @@ void receivable_scan::run ()
 	}
 }
 
-void receivable_scan::search (nano::wallet_id const & id)
+void receivable_scan::run_batch (receivable_scan_index::reason reason, nano::unique_lock<nano::mutex> & lock)
 {
-	std::optional<nano::pending_key> next = nano::pending_key{};
-	while (next)
+	if (auto const search = index.next (reason))
 	{
-		next = search_batch (id, next.value ());
+		lock.unlock ();
+		auto const next = search_batch (search->wallet, search->next);
+		lock.lock ();
+		index.advance (search.value (), next, receivable_scan_index::clock::now ());
 	}
 }
 

@@ -27,7 +27,7 @@ public:
 /**
  * Searches the ledger for sends that the accounts of the wallets have not received yet
  * A confirmed send is queued to be received, an unconfirmed one gets an election, so that it can be received once that confirms it
- * All searches run on one thread: those of a periodic pass over all wallets, and ahead of them the ones requested for a wallet
+ * All searches run on one thread in batches, where those that were requested and those of the periodic pass over all wallets take turns
  */
 class receivable_scan final
 {
@@ -55,9 +55,10 @@ private: // Dependencies
 
 private:
 	void run ();
-	// Searches the accounts the wallet can sign for, unless it is locked or destroyed by now
-	void search (nano::wallet_id const &);
-	// Reads one batch of the wallet's search from start on and has what it finds received or confirmed, returns where the next batch starts
+	// Runs one batch of the searches with the reason if there are any, letting go of the lock meanwhile
+	void run_batch (receivable_scan_index::reason, nano::unique_lock<nano::mutex> &);
+	// Reads one batch of the wallet's search from start on and has what it finds received or confirmed
+	// Returns where the next batch starts, none when the search is over, which it also is for a wallet that is locked or destroyed by now
 	std::optional<nano::pending_key> search_batch (nano::wallet_id const &, nano::pending_key const & start);
 
 private:
