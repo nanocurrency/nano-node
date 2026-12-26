@@ -91,6 +91,7 @@ add_executable(
   recently_cache.cpp
   rep_crawler.cpp
   receivable.cpp
+  receivable_batch.cpp
   peer_blocklist.cpp
   peer_exclusion.cpp
   peer_history.cpp

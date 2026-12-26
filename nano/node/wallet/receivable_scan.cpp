@@ -7,12 +7,12 @@
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/wallet.hpp>
+#include <nano/node/wallet/receivable_batch.hpp>
 #include <nano/node/wallet/receivable_scan.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
-#include <nano/secure/ledger_set_cemented.hpp>
-#include <nano/store/ledger/pending.hpp>
 
+#include <optional>
 #include <tuple>
 
 namespace nano::wallet
@@ -88,44 +88,35 @@ auto receivable_scan::search (nano::wallet::wallet & wallet) -> wallet_result<vo
 
 	logger.debug (nano::log::type::wallet, "Beginning receivable block search");
 
-	auto ledger_txn = ledger.tx_begin_read ();
-	for (auto const & account : accounts)
+	std::optional<nano::pending_key> next = nano::pending_key{};
+	while (next)
 	{
-		// Replaces a transaction that has grown old, between accounts no iterator into it is open
-		ledger_txn.refresh_if_needed ();
-
-		for (auto j (ledger.store.pending.begin (ledger_txn, nano::pending_key (account, 0))), k (ledger.store.pending.end (ledger_txn)); j != k && nano::pending_key (j->first).account == account; ++j)
+		auto const ledger_txn = ledger.tx_begin_read ();
+		auto const batch = find_receivables (ledger, ledger_txn, accounts, next.value (), wallets.get_receive_minimum ().number (), batch_size);
+		for (auto const & receivable : batch.found)
 		{
-			nano::pending_key key (j->first);
-			auto hash (key.hash);
-			nano::pending_info pending (j->second);
-			auto amount (pending.amount.number ());
-			if (wallets.get_receive_minimum ().number () <= amount)
+			logger.info (nano::log::type::wallet, "Found a receivable block: {} ({}) for account: {} from: {}",
+			receivable.send_hash,
+			receivable.confirmed ? "confirmed" : "unconfirmed",
+			receivable.account,
+			receivable.source);
+
+			if (receivable.confirmed)
 			{
-				bool const confirmed = ledger.cemented.block_exists_or_pruned (ledger_txn, hash);
-
-				logger.info (nano::log::type::wallet, "Found a receivable block: {} ({}) for account: {} from: {}",
-				hash,
-				confirmed ? "confirmed" : "unconfirmed",
-				key.account,
-				pending.source);
-
-				if (confirmed)
+				// Receive confirmed block
+				wallet.receive_async ({ .account = receivable.account, .send_hash = receivable.send_hash, .amount = receivable.amount, .representative = representative }, [] (auto const &) {});
+			}
+			else if (!node.cementing_set.contains (receivable.send_hash))
+			{
+				auto block = ledger.any.block_get (ledger_txn, receivable.send_hash);
+				if (block)
 				{
-					// Receive confirmed block
-					wallet.receive_async ({ .account = account, .send_hash = hash, .amount = amount, .representative = representative }, [] (auto const &) {});
-				}
-				else if (!node.cementing_set.contains (hash))
-				{
-					auto block = ledger.any.block_get (ledger_txn, hash);
-					if (block)
-					{
-						// Request confirmation for block which is not being processed yet
-						node.start_election (block);
-					}
+					// Request confirmation for block which is not being processed yet
+					node.start_election (block);
 				}
 			}
 		}
+		next = batch.next;
 	}
 
 	logger.debug (nano::log::type::wallet, "Receivable block search phase complete");

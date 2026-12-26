@@ -4,6 +4,7 @@
 #include <nano/node/fwd.hpp>
 #include <nano/wallet/wallet_result.hpp>
 
+#include <cstddef>
 #include <thread>
 
 namespace nano::wallet
@@ -14,6 +15,10 @@ namespace nano::wallet
  */
 class receivable_scan final
 {
+private:
+	// Accounts and receivables read in one ledger transaction, which is renewed after that many also within an account
+	static std::size_t constexpr batch_size{ 1000 };
+
 public:
 	receivable_scan (nano::wallet::wallets &, nano::node &, nano::ledger &, nano::network_params const &, nano::stats &, nano::logger &);
 	~receivable_scan ();
@@ -37,6 +42,7 @@ private: // Dependencies
 private:
 	void run ();
 
+private:
 	bool stopped{ false };
 	nano::condition_variable condition;
 	mutable nano::mutex mutex;

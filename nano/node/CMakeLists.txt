@@ -247,6 +247,8 @@ add_library(
   vote_router.cpp
   wallet.hpp
   wallet.cpp
+  wallet/receivable_batch.hpp
+  wallet/receivable_batch.cpp
   wallet/receivable_scan.hpp
   wallet/receivable_scan.cpp
   websocket.hpp
