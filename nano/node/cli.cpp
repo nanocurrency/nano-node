@@ -149,6 +149,7 @@ void nano::add_node_flag_options (boost::program_options::options_description & 
 		("disable_bootstrap_bulk_push_client", "Deprecated, has no effect")
 		("disable_tcp_realtime", "Disables TCP realtime connections")
 		("disable_search_pending", "Disables the periodic search for pending transactions")
+		("disable_wallet_reload", "Disables the periodic reload of the wallets, which picks up those that another process added or removed")
 		("disable_work_precache", "Disables generating work ahead of a wallet account's next block, work is then generated when the block is created")
 		("disable_topo_index", "Initialize a fresh ledger without the topology index. Required for pruning. Has no effect on an existing ledger; use --drop_topo_index to disable on an existing ledger.")
 		("enable_pruning", "Enable experimental ledger pruning. Permanently marks the ledger as pruned on first use; subsequent launches keep pruning even without this flag")
@@ -182,6 +183,7 @@ void nano::update_flags (nano::node_flags & flags_a, boost::program_options::var
 	flags_a.disable_request_loop = (vm.count ("disable_request_loop") > 0);
 	flags_a.disable_tcp_realtime = (vm.count ("disable_tcp_realtime") > 0);
 	flags_a.disable_search_pending = (vm.count ("disable_search_pending") > 0);
+	flags_a.disable_wallet_reload = (vm.count ("disable_wallet_reload") > 0);
 	flags_a.disable_work_precache = (vm.count ("disable_work_precache") > 0);
 	flags_a.disable_bounded_backlog = (vm.count ("disable_bounded_backlog") > 0);
 	if (!flags_a.inactive_node)

@@ -707,6 +707,8 @@ private:
 	// Begins one read transaction on every wallet that is open, for a lookup or a scan that sees them all as of the same moment
 	auto tx_begin_read_all () const -> open_wallets;
 
+	// Reloads the wallets each time the reload interval has passed
+	void schedule_reload ();
 	// Rescans the local representatives periodically, logging the ones the first scan finds
 	void run_reps_scan ();
 	// Logs the local representatives found so far

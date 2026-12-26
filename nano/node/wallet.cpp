@@ -2265,6 +2265,11 @@ void wallets::start ()
 {
 	workers.start ();
 
+	if (!node.flags.disable_wallet_reload)
+	{
+		schedule_reload ();
+	}
+
 	thread = std::thread{ [this] () {
 		nano::thread_role::set (nano::thread_role::name::wallet_actions);
 		do_wallet_actions ();
@@ -2475,6 +2480,19 @@ void wallets::reload ()
 		// Its table is gone, whoever still holds the wallet must not use it
 		wallet->store.close ();
 		return true;
+	});
+}
+
+void wallets::schedule_reload ()
+{
+	workers.post_delayed (network_params.node.wallet_reload_interval, [this] () {
+		if (stopped)
+		{
+			return;
+		}
+		stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_reload);
+		reload ();
+		schedule_reload ();
 	});
 }
 

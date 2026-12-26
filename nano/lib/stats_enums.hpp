@@ -172,6 +172,7 @@ enum class detail
 	loop_checkup,
 	loop_reps,
 	loop_receivable,
+	loop_reload,
 	process,
 	processed,
 	ignored,

@@ -3338,3 +3338,38 @@ TEST (wallets, stop_during_search)
 	search.open ();
 	EXPECT_EQ (std::future_status::ready, stopped.wait_for (5s));
 }
+
+/*
+ * A wallet that another process adds to the store is opened within the reload interval, without anyone asking for it
+ * That does not depend on the receivable scan, which this node does not run
+ */
+TEST (wallets, reload_periodically)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_search_pending = true;
+	auto & node = *system.add_node (system.default_config (), flags);
+
+	// A second instance on the same store stands in for the other process
+	auto wallets = make_wallets (node);
+	auto const id = nano::random_wallet_id ();
+	ASSERT_TRUE (wallets.create (id));
+
+	// The node opens the wallet by itself
+	ASSERT_TIMELY (5s, node.wallets.open (id) != nullptr);
+}
+
+/*
+ * A node started with the flag for it does not reload its wallets, while one without it that started later has already done so twice
+ */
+TEST (wallets, reload_disabled)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_wallet_reload = true;
+	auto & node = *system.add_node (flags);
+	auto & reloading = *system.add_node ();
+
+	ASSERT_TIMELY (10s, reloading.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_reload) >= 2);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_reload));
+}

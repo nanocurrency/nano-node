@@ -40,6 +40,8 @@ public:
 
 	std::chrono::minutes backup_interval;
 	std::chrono::seconds search_pending_interval;
+	// Time between checks of the store for wallets that another process added or removed
+	std::chrono::seconds wallet_reload_interval;
 	std::chrono::minutes unchecked_cleaning_interval;
 
 	// Time between collecting online representative samples

@@ -62,10 +62,6 @@ void receivable_scan::run ()
 
 		stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_receivable);
 
-		// Reload wallets from disk
-		wallets.reload ();
-
-		// Search pending
 		search_all ();
 
 		lock.lock ();
