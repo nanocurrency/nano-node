@@ -26,6 +26,7 @@
 #include <atomic>
 #include <chrono>
 #include <list>
+#include <mutex>
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -416,6 +417,14 @@ public:
 		socket.close (ec_ignored);
 	}
 
+	// Close the socket on the strand, where reads and writes use it; can be called from any thread
+	void close_async ()
+	{
+		boost::asio::post (strand, [this_l = this->shared_from_this ()] () {
+			this_l->close ();
+		});
+	}
+
 private:
 	/** Holds the buffer and callback for queued writes */
 	class queue_item
@@ -490,7 +499,11 @@ public:
 		boost::asio::socket_base::keep_alive option_keepalive (true);
 		acceptor = std::make_unique<ACCEPTOR_TYPE> (context (), endpoint_a, reuse_address);
 		acceptor->set_option (option_keepalive);
-		accept ();
+
+		{
+			std::lock_guard<std::mutex> lock{ mutex };
+			accept ();
+		}
 
 		runner = std::make_unique<nano::thread_runner> (io_ctx, server.logger, static_cast<unsigned> (std::max (1, concurrency_a)), nano::thread_role::name::io_ipc);
 	}
@@ -501,17 +514,13 @@ public:
 		return *io_ctx;
 	}
 
+	// Start accepting the next connection; the caller holds mutex
 	void accept ()
 	{
+		debug_assert (!mutex.try_lock ());
+
 		// Prepare the next session
 		auto new_session (std::make_shared<session<SOCKET_TYPE>> (server, io_ctx, config_transport));
-
-		// Track session immediately so it can be closed on shutdown
-		{
-			auto sessions_locked = sessions.lock ();
-			sessions_locked->remove_if ([] (auto const & ws) { return ws.expired (); });
-			sessions_locked->push_back (new_session);
-		}
 
 		std::weak_ptr<nano::node> nano_weak = server.node.shared ();
 		acceptor->async_accept (new_session->get_socket (), [this, new_session, nano_weak] (boost::system::error_code const & ec) {
@@ -521,8 +530,21 @@ public:
 				return;
 			}
 
+			// The mutex keeps stop from closing the acceptor or the new session while they are used here
+			std::lock_guard<std::mutex> lock{ mutex };
+			if (stopped)
+			{
+				// A connection accepted in the meantime closes with its session
+				node->logger.info (nano::log::type::ipc, "Shutting down");
+				return;
+			}
+
 			if (!ec)
 			{
+				// Track the session so it can be closed on shutdown
+				sessions.remove_if ([] (auto const & ws) { return ws.expired (); });
+				sessions.push_back (new_session);
+
 				new_session->read_next_request ();
 			}
 			else
@@ -530,14 +552,7 @@ public:
 				node->logger.error (nano::log::type::ipc, "Acceptor error: {}", ec.message ());
 			}
 
-			if (ec != boost::asio::error::operation_aborted && acceptor->is_open ())
-			{
-				accept ();
-			}
-			else
-			{
-				node->logger.info (nano::log::type::ipc, "Shutting down");
-			}
+			accept ();
 		});
 	}
 
@@ -546,19 +561,20 @@ public:
 		release_assert (io_ctx);
 		release_assert (runner);
 
-		acceptor->close ();
-
-		// Close all active sessions to cancel pending async operations
 		{
-			auto sessions_locked = sessions.lock ();
-			for (auto & session_weak : sessions_locked.get ())
+			std::lock_guard<std::mutex> lock{ mutex };
+			stopped = true;
+			acceptor->close ();
+
+			// Close all active sessions to cancel pending async operations
+			for (auto const & session_weak : sessions)
 			{
 				if (auto session = session_weak.lock ())
 				{
-					session->close ();
+					session->close_async ();
 				}
 			}
-			sessions_locked->clear ();
+			sessions.clear ();
 		}
 
 		// Let io_context drain naturally - don't call io_ctx->stop()
@@ -574,7 +590,9 @@ private:
 	std::unique_ptr<nano::thread_runner> runner;
 	std::shared_ptr<boost::asio::io_context> io_ctx;
 	std::unique_ptr<ACCEPTOR_TYPE> acceptor;
-	nano::locked<std::list<std::weak_ptr<session<SOCKET_TYPE>>>> sessions;
+	std::list<std::weak_ptr<session<SOCKET_TYPE>>> sessions; // Accepted connections, some of which may have ended
+	bool stopped{ false };
+	mutable std::mutex mutex; // Guards the acceptor, sessions and stopped
 };
 
 using tcp_socket_transport = socket_transport<boost::asio::ip::tcp::acceptor, boost::asio::ip::tcp::socket, boost::asio::ip::tcp::endpoint>;
@@ -588,6 +606,7 @@ std::optional<std::uint16_t> socket_transport<ACCEPTOR_TYPE, SOCKET_TYPE, ENDPOI
 	using self = socket_transport<ACCEPTOR_TYPE, SOCKET_TYPE, ENDPOINT_TYPE>;
 	if constexpr (std::is_same_v<self, tcp_socket_transport>)
 	{
+		std::lock_guard<std::mutex> lock{ mutex };
 		return acceptor->local_endpoint ().port ();
 	}
 
