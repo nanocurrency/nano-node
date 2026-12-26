@@ -3156,6 +3156,7 @@ TEST (wallet, signing_accounts)
 		SCOPED_TRACE (max_count);
 		std::deque<nano::account> accounts;
 		std::size_t portions = 0;
+		std::size_t scanned = 0;
 		std::optional<nano::account> next = nano::account{ 0 };
 		while (next)
 		{
@@ -3163,11 +3164,15 @@ TEST (wallet, signing_accounts)
 			ASSERT_LE (portion.accounts.size (), max_count);
 			ASSERT_EQ (wallet->get_representative (), portion.representative);
 			std::ranges::copy (portion.accounts, std::back_inserter (accounts));
+			scanned += portion.scanned;
 			++portions;
 			next = portion.next;
 		}
 		ASSERT_EQ (expected, accounts);
 		ASSERT_EQ ((entries + max_count - 1) / max_count, portions);
+
+		// The entries read include the watch-only ones
+		ASSERT_EQ (entries, scanned);
 	}
 
 	// Reading can start at any account, whether or not the wallet holds it

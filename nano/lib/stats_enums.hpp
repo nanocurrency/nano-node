@@ -152,6 +152,7 @@ enum class type
 	pruning,
 	fork_cache,
 	wallet,
+	receivable_scan,
 	websocket,
 
 	_last // Must be the last enum

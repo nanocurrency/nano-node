@@ -1,5 +1,6 @@
 #pragma once
 
+#include <nano/lib/background_pacer.hpp>
 #include <nano/lib/locks.hpp>
 #include <nano/lib/numbers.hpp>
 #include <nano/node/fwd.hpp>
@@ -22,12 +23,15 @@ public:
 public:
 	bool enable{ true }; // Search all wallets periodically, a search that is requested runs either way
 	std::size_t batch_size{ 1000 }; // Accounts and receivables a search reads at a time, each batch in transactions of its own
+	std::size_t rate_limit{ 10000 }; // Accounts and receivables the periodic pass may read per second, 0 for no limit
+	std::size_t duty_limit{ 10 }; // Share of wall time in percent that the periodic pass may take, 0 for no limit
 };
 
 /**
  * Searches the ledger for sends that the accounts of the wallets have not received yet
  * A confirmed send is queued to be received, an unconfirmed one gets an election, so that it can be received once that confirms it
  * All searches run on one thread in batches, where those that were requested and those of the periodic pass over all wallets take turns
+ * The pass is held to a rate and a share of wall time, a requested search neither waits for these limits nor counts against them
  */
 class receivable_scan final
 {
@@ -54,15 +58,29 @@ private: // Dependencies
 	nano::logger & logger;
 
 private:
+	// What a batch of a search did
+	struct batch_result
+	{
+		std::optional<nano::pending_key> next; // Where the next batch starts, none when the search is over, as it is for a wallet that is locked or destroyed by now
+		std::size_t scanned{ 0 }; // Accounts and receivables read
+	};
+
+private:
 	void run ();
-	// Runs one batch of the searches with the reason if there are any, letting go of the lock meanwhile
-	void run_batch (receivable_scan_index::reason, nano::unique_lock<nano::mutex> &);
+	// Runs one batch of the pass once its limits allow, unless a search is requested before that
+	void run_pass (nano::unique_lock<nano::mutex> &);
+	// Runs one batch of the searches with the reason if there are any, letting go of the lock meanwhile, and returns how much it read
+	std::size_t run_batch (receivable_scan_index::reason, nano::unique_lock<nano::mutex> &);
 	// Reads one batch of the wallet's search from start on and has what it finds received or confirmed
-	// Returns where the next batch starts, none when the search is over, which it also is for a wallet that is locked or destroyed by now
-	std::optional<nano::pending_key> search_batch (nano::wallet_id const &, nano::pending_key const & start);
+	batch_result search_batch (nano::wallet_id const &, nano::pending_key const & start);
+	// The configured size, but at least one, so that every batch gets further
+	std::size_t batch_size () const;
 
 private:
 	nano::wallet::receivable_scan_index index;
+
+	// Holds the periodic pass to its limits
+	nano::background_pacer pacer;
 
 	bool stopped{ false };
 	nano::condition_variable condition;

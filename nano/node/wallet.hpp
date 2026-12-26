@@ -334,6 +334,7 @@ public:
 		std::deque<nano::account> accounts; // Accounts the wallet can sign for, in ascending order
 		nano::account representative; // Representative the wallet opens new accounts with
 		std::optional<nano::account> next; // Where to read on, none when there are no more entries
+		std::size_t scanned{ 0 }; // Entries read, the watch-only ones included
 	};
 
 	// Called with the block a queued action made, or the reason it made none

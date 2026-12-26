@@ -26,7 +26,8 @@ receivable_scan::receivable_scan (receivable_scan_config const & config_a, nano:
 	ledger{ ledger_a },
 	stats{ stats_a },
 	logger{ logger_a },
-	index{ network_params_a.node.search_pending_interval }
+	index{ network_params_a.node.search_pending_interval },
+	pacer{ { .rate_limit = config.rate_limit, .duty_limit = config.duty_limit } }
 {
 }
 
@@ -109,7 +110,7 @@ void receivable_scan::run ()
 
 		// One batch of each kind in turn, so that neither requests that keep coming nor a long pass holds up the other
 		run_batch (reason::requested, lock);
-		run_batch (reason::pass, lock);
+		run_pass (lock);
 
 		if (index.empty ())
 		{
@@ -127,38 +128,74 @@ void receivable_scan::run ()
 	}
 }
 
-void receivable_scan::run_batch (receivable_scan_index::reason reason, nano::unique_lock<nano::mutex> & lock)
+void receivable_scan::run_pass (nano::unique_lock<nano::mutex> & lock)
 {
-	if (auto const search = index.next (reason))
+	using reason = receivable_scan_index::reason;
+
+	if (stopped || !index.any (reason::pass))
 	{
-		lock.unlock ();
-		auto const next = search_batch (search->wallet, search->next);
-		lock.lock ();
-		index.advance (search.value (), next, receivable_scan_index::clock::now ());
+		return;
 	}
+
+	auto const demand = [this] () { return batch_size (); };
+	auto const interrupted = [this] () { return stopped || index.any (reason::requested); };
+
+	// While a search is requested, the pass only gets a turn that it need not wait for
+	auto ticket = index.any (reason::requested) ? pacer.try_enter (demand ()) : pacer.enter (demand, lock, condition, interrupted);
+	if (!ticket)
+	{
+		return;
+	}
+
+	// Count the limits that held this batch back
+	if (ticket.rate_limited)
+	{
+		stats.inc (nano::stat::type::receivable_scan, nano::stat::detail::rate_limited);
+	}
+	if (ticket.duty_limited)
+	{
+		stats.inc (nano::stat::type::receivable_scan, nano::stat::detail::duty_limited);
+	}
+
+	auto const scanned = run_batch (reason::pass, lock);
+	ticket.leave (scanned);
 }
 
-std::optional<nano::pending_key> receivable_scan::search_batch (nano::wallet_id const & id, nano::pending_key const & start)
+std::size_t receivable_scan::run_batch (receivable_scan_index::reason reason, nano::unique_lock<nano::mutex> & lock)
 {
-	// At least one, so that every batch gets further
-	auto const batch_size = std::max<std::size_t> (config.batch_size, 1);
+	auto const search = index.next (reason);
+	if (!search)
+	{
+		return 0;
+	}
 
+	lock.unlock ();
+	auto const result = search_batch (search->wallet, search->next);
+	stats.add (nano::stat::type::receivable_scan, nano::stat::detail::scanned, result.scanned);
+	lock.lock ();
+
+	index.advance (search.value (), result.next, receivable_scan_index::clock::now ());
+	return result.scanned;
+}
+
+auto receivable_scan::search_batch (nano::wallet_id const & id, nano::pending_key const & start) -> batch_result
+{
 	// Destroyed since its search was requested or the pass began
 	auto const wallet = wallets.open (id);
 	if (wallet == nullptr)
 	{
-		return std::nullopt;
+		return {};
 	}
 
 	// Read ahead of the ledger, so that the wallet transaction is over by then
-	auto const signing = wallet->signing_accounts (start.account, batch_size);
+	auto const signing = wallet->signing_accounts (start.account, batch_size ());
 	if (!signing)
 	{
 		if (signing.error () == nano::error_wallet::wallet_locked)
 		{
 			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet {} is locked. Blocks won't be auto-received until the wallet is unlocked", id);
 		}
-		return std::nullopt;
+		return {};
 	}
 
 	if (start == nano::pending_key{})
@@ -167,7 +204,7 @@ std::optional<nano::pending_key> receivable_scan::search_batch (nano::wallet_id 
 	}
 
 	auto const ledger_txn = ledger.tx_begin_read ();
-	auto const batch = find_receivables (ledger, ledger_txn, signing.value ().accounts, start, wallets.get_receive_minimum ().number (), batch_size);
+	auto const batch = find_receivables (ledger, ledger_txn, signing.value ().accounts, start, wallets.get_receive_minimum ().number (), batch_size ());
 	for (auto const & receivable : batch.found)
 	{
 		logger.info (nano::log::type::wallet, "Found a receivable block: {} ({}) for account: {} from: {}",
@@ -202,13 +239,22 @@ std::optional<nano::pending_key> receivable_scan::search_batch (nano::wallet_id 
 	{
 		logger.debug (nano::log::type::wallet, "Receivable block search phase complete in wallet: {}", id);
 	}
-	return next;
+	return { .next = next, .scanned = signing.value ().scanned + batch.receivables };
+}
+
+std::size_t receivable_scan::batch_size () const
+{
+	return std::max<std::size_t> (config.batch_size, 1);
 }
 
 nano::container_info receivable_scan::container_info () const
 {
 	nano::lock_guard<nano::mutex> guard{ mutex };
-	return index.container_info ();
+
+	nano::container_info info;
+	info.add ("index", index.container_info ());
+	info.add ("pacer", pacer.container_info ());
+	return info;
 }
 
 /*
@@ -219,6 +265,8 @@ nano::error receivable_scan_config::serialize (nano::tomlconfig & toml) const
 {
 	toml.put ("enable", enable, "Search all wallets periodically for sends they have not received yet. When this is off, a wallet is still searched when it is unlocked and when an RPC or the Qt wallet requests it. The --disable_search_pending flag turns this off for a run.\ntype:bool");
 	toml.put ("batch_size", batch_size, "Number of accounts and receivables a search reads at a time, each batch in transactions of its own.\ntype:uint64");
+	toml.put ("rate_limit", rate_limit, "Number of accounts and receivables per second that the periodic pass over all wallets may read. A search that is requested neither waits for this limit nor counts against it. Use 0 for no limit.\ntype:uint64");
+	toml.put ("duty_limit", duty_limit, "Share of wall time in percent that the periodic pass over all wallets may take. A batch that takes longer is followed by a rest in proportion. A search that is requested neither waits for this limit nor counts against it. Use 0 for no limit.\ntype:uint64");
 
 	return toml.get_error ();
 }
@@ -227,6 +275,8 @@ nano::error receivable_scan_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("enable", enable);
 	toml.get ("batch_size", batch_size);
+	toml.get ("rate_limit", rate_limit);
+	toml.get ("duty_limit", duty_limit);
 
 	return toml.get_error ();
 }

@@ -18,6 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <future>
+#include <thread>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -30,6 +33,12 @@ nano::node_flags no_periodic_pass ()
 	nano::node_flags flags;
 	flags.disable_search_pending = true;
 	return flags;
+}
+
+// Wallets on the store of the node, whose own ones have to be stopped
+nano::wallet::wallets make_wallets (nano::node & node)
+{
+	return nano::wallet::wallets (node, node.wallets_backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger);
 }
 
 // Puts a send of the receive minimum from the genesis account into the ledger, without confirming it
@@ -68,6 +77,8 @@ TEST (receivable_scan, periodic_pass)
 	nano::test::system system;
 	auto config = system.default_config ();
 	config.backlog_scan->enable = false;
+	config.wallets->receivable_scan.rate_limit = 0; // Without limits a slow batch does not put the next pass off
+	config.wallets->receivable_scan.duty_limit = 0;
 	auto & node = *system.add_node (config);
 	auto wallet = system.wallet (0);
 	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
@@ -420,7 +431,7 @@ TEST (receivable_scan, receive_minimum)
 	nano::test::system system (1);
 	auto & node = *system.nodes[0];
 	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
-	nano::wallet::wallets wallets{ node, node.wallets_backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallets = make_wallets (node);
 	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
 	auto const & source = nano::dev::genesis_key;
 	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
@@ -521,6 +532,8 @@ TEST (receivable_scan, taking_turns)
 	nano::test::system system;
 	auto config = system.default_config ();
 	config.wallets->receivable_scan.batch_size = 1; // Every account is a batch of its own
+	config.wallets->receivable_scan.rate_limit = 0; // Without limits only the turns decide who goes on
+	config.wallets->receivable_scan.duty_limit = 0;
 	auto & node = *system.add_node (config);
 	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
 
@@ -559,4 +572,221 @@ TEST (receivable_scan, taking_turns)
 	// The pass has found the send by then
 	ASSERT_EQ (1, wallets.actions.size ());
 	gate.open ();
+}
+
+/*
+ * The rate limit holds back the pass, but not a search that is requested
+ * At one account per second the pass needs half a minute for the wallet, whose last account the requested search gets to at once
+ */
+TEST (receivable_scan, rate_limit)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 1;
+	config.wallets->receivable_scan.rate_limit = 1;
+	config.wallets->receivable_scan.duty_limit = 0;
+	auto & node = *system.add_node (config);
+	auto wallet = system.wallet (0);
+	for (auto i = 0; i < 30; ++i)
+	{
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
+	}
+
+	// The last account has a send to receive, which nothing but a search finds as it was confirmed in the ledger alone
+	auto const last = wallet->accounts ().back ();
+	auto const send = process_send (system, node, last);
+	nano::test::confirm (node.ledger, send);
+
+	// The pass has been held back between its first accounts
+	ASSERT_TIMELY (10s, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::rate_limited) >= 1);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::duty_limited));
+	ASSERT_EQ (0, node.balance (last));
+
+	// The requested search is not
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+	ASSERT_TIMELY_EQ (5s, node.balance (last), node.config.receive_minimum.number ());
+}
+
+/*
+ * The duty limit makes the pass rest after a batch in proportion to the time that took
+ */
+TEST (receivable_scan, duty_limit)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 1;
+	config.wallets->receivable_scan.rate_limit = 0;
+	config.wallets->receivable_scan.duty_limit = 10;
+	auto & node = *system.add_node (config);
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// A wallet of several batches on a backend that notes when each of them begins to read, and makes it take 150 ms
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	for (auto i = 0; i < 5; ++i)
+	{
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
+	}
+	node.stats.clear ();
+	nano::test::shared_locked<std::vector<std::chrono::steady_clock::time_point>> batches;
+	backend.after_begin_read = [batches] () {
+		if (nano::thread_role::get () == nano::thread_role::name::wallet_receivable)
+		{
+			batches->push_back (std::chrono::steady_clock::now ());
+			std::this_thread::sleep_for (150ms);
+		}
+	};
+	wallets.receivable_scan.start ();
+	ASSERT_TIMELY (10s, batches->size () >= 2);
+
+	// The first batch took 50 ms or more over the tenth of a second it is allowed, which take ten times as long to earn back
+	auto const first = batches->at (0);
+	auto const second = batches->at (1);
+	ASSERT_GE (second - first, 500ms);
+	ASSERT_GE (node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::duty_limited), 1);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::rate_limited));
+	wallets.receivable_scan.stop ();
+}
+
+/*
+ * The scan stops at once while the pass rests, however long that rest still is
+ */
+TEST (receivable_scan, stop_during_rest)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 100;
+	config.wallets->receivable_scan.rate_limit = 1;
+	auto & node = *system.add_node (config);
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Two batches for the pass, the first of which uses up what the rate limit allows in 100 seconds
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	for (auto i = 0; i < 150; ++i)
+	{
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
+	}
+	node.stats.clear ();
+	wallets.receivable_scan.start ();
+	ASSERT_TIMELY_EQ (5s, 100, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::scanned));
+
+	// The second one has not begun, and the stop does not wait for it
+	auto stopped = std::async (std::launch::async, [&wallets] () { wallets.receivable_scan.stop (); });
+	ASSERT_EQ (std::future_status::ready, stopped.wait_for (5s));
+	ASSERT_EQ (100, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::scanned));
+}
+
+/*
+ * A stop waits for the batch that is running, after which no other one begins
+ */
+TEST (receivable_scan, stop_during_batch)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 1; // Every account is a batch of its own
+	config.wallets->receivable_scan.rate_limit = 0;
+	config.wallets->receivable_scan.duty_limit = 0;
+	auto & node = *system.add_node (config);
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// One wallet for a requested search and one for the pass, both with more than one batch to search
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto passed = wallets.open (wallets.wallet_ids ().front ());
+	auto requested = wallets.create (nano::random_wallet_id ()).value ();
+	for (auto const & wallet : { passed, requested })
+	{
+		for (auto i = 0; i < 5; ++i)
+		{
+			ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
+		}
+	}
+
+	// The scan is held in its first batch, which is one of the requested search
+	nano::test::shared_counter reads;
+	nano::test::shared_gate gate;
+	backend.after_begin_read = [reads, gate] () {
+		if (nano::thread_role::get () == nano::thread_role::name::wallet_receivable)
+		{
+			reads.inc ();
+			EXPECT_TRUE (gate.wait ());
+		}
+	};
+	ASSERT_TRUE (wallets.receivable_scan.trigger (*requested));
+	wallets.receivable_scan.start ();
+	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
+
+	// The scan is told to stop, from when on it refuses requests
+	auto stopped = std::async (std::launch::async, [&wallets] () { wallets.receivable_scan.stop (); });
+	ASSERT_TIMELY (5s, !wallets.receivable_scan.trigger (*requested));
+
+	// The batch it was in is the only one it has run
+	gate.open ();
+	ASSERT_EQ (std::future_status::ready, stopped.wait_for (5s));
+	ASSERT_EQ (1, reads.value ());
+}
+
+/*
+ * Accounts that are only watched have nothing to search for, but reading them counts against the limits of the pass all the same
+ */
+TEST (receivable_scan, watch_only_accounts)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 100;
+	config.wallets->receivable_scan.rate_limit = 1;
+	config.wallets->receivable_scan.duty_limit = 0;
+	auto & node = *system.add_node (config);
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Two batches for the pass, the first of which uses up what the rate limit allows in 100 seconds
+	auto wallets = make_wallets (node);
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	for (auto i = 0; i < 150; ++i)
+	{
+		ASSERT_TRUE (wallet->insert_watch (nano::keypair ().pub));
+	}
+	node.stats.clear ();
+	wallets.receivable_scan.start ();
+	ASSERT_TIMELY_EQ (5s, 100, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::scanned));
+
+	// The second one has not run by the time the scan has stopped
+	wallets.receivable_scan.stop ();
+	ASSERT_EQ (100, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::scanned));
+}
+
+/*
+ * Everything that a search reads is counted, also the accounts that a batch reads from the wallet but does not get to in the ledger
+ */
+TEST (receivable_scan, scanned)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 3;
+	config.enable_voting = false; // Leaves the sends unconfirmed, so that the wallet does not receive them on its own
+	auto & node = *system.add_node (config, no_periodic_pass ());
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Three accounts, the first of which has four sends to receive
+	auto wallets = make_wallets (node);
+	auto sender = wallets.create (nano::random_wallet_id ()).value ();
+	ASSERT_TRUE (sender->insert_adhoc (nano::dev::genesis_key.prv, nano::wallet::next_work::on_demand));
+	auto wallet = wallets.create (nano::random_wallet_id ()).value ();
+	for (auto i = 0; i < 3; ++i)
+	{
+		ASSERT_TRUE (wallet->insert_deterministic (nano::wallet::next_work::on_demand));
+	}
+	for (auto i = 0; i < 4; ++i)
+	{
+		auto const amount = node.config.receive_minimum.number ();
+		ASSERT_TRUE (sender->send_action ({ .source = nano::dev::genesis_key.pub, .destination = wallet->accounts ().front (), .amount = amount }, nano::wallet::next_work::on_demand));
+	}
+
+	// Two batches read all three accounts and two of the sends each, and a third one the two accounts that are left
+	node.stats.clear ();
+	ASSERT_TRUE (wallets.receivable_scan.trigger (*wallet));
+	wallets.receivable_scan.start ();
+	ASSERT_TIMELY_EQ (5s, 12, node.stats.count (nano::stat::type::receivable_scan, nano::stat::detail::scanned));
 }
