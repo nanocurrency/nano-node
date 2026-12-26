@@ -12,6 +12,7 @@
 #include <nano/node/vote_processor.hpp>
 #include <nano/node/vote_replier.hpp>
 #include <nano/node/wallet.hpp>
+#include <nano/secure/network_params.hpp>
 #include <nano/secure/vote.hpp>
 
 namespace
@@ -74,8 +75,12 @@ void dispatch_visitor::publish (nano::messages::publish const & message)
 	auto const source = message.is_originator () ? nano::block_source::live_originator : nano::block_source::live;
 	if (!node.block_processor.add (message.block, source, channel))
 	{
-		// Refused, so the block leaves the duplicate filter for a resend to get another chance
-		node.network.filter.erase (message.digest);
+		// A block refused for lack of room leaves the duplicate filter for a resend to get another chance, while one without enough work stays, since the same bytes would be refused again
+		bool const insufficient_work = node.network_params.work.validate_entry (*message.block);
+		if (!insufficient_work)
+		{
+			node.network.filter.erase (message.digest);
+		}
 		node.stats.inc (nano::stat::type::message_drop, nano::stat::detail::publish, nano::stat::dir::in);
 	}
 }

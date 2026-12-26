@@ -15,7 +15,7 @@ public:
 	explicit bulk_push (nano::network_constants const & constants);
 	explicit bulk_push (message_header const &);
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &);
 	void visit (message_visitor &) const override;
 
 public: // Logging

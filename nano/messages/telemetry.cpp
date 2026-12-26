@@ -28,10 +28,9 @@ telemetry_req::telemetry_req (message_header const & header_a) :
 {
 }
 
-bool telemetry_req::deserialize (nano::stream_reader & stream)
+void telemetry_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::telemetry_req);
-	return false;
 }
 
 void telemetry_req::serialize (nano::stream_writer & stream) const
@@ -58,13 +57,10 @@ telemetry_ack::telemetry_ack (nano::network_constants const & constants) :
 {
 }
 
-telemetry_ack::telemetry_ack (bool & error_a, nano::stream_reader & stream_a, message_header const & message_header) :
+telemetry_ack::telemetry_ack (nano::stream_reader & stream_a, message_header const & message_header) :
 	message (message_header)
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a);
-	}
+	deserialize (stream_a);
 }
 
 telemetry_ack::telemetry_ack (nano::network_constants const & constants, telemetry_data const & telemetry_data_a) :
@@ -85,23 +81,13 @@ void telemetry_ack::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool telemetry_ack::deserialize (nano::stream_reader & stream)
+void telemetry_ack::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
 	debug_assert (header.type == message_type::telemetry_ack);
-	try
+	if (!is_empty_payload ())
 	{
-		if (!is_empty_payload ())
-		{
-			data.deserialize (stream, size ());
-		}
+		data.deserialize (stream, size ());
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-
-	return error;
 }
 
 void telemetry_ack::visit (message_visitor & visitor_a) const
@@ -164,7 +150,7 @@ void telemetry_data::deserialize (nano::stream_reader & stream, uint16_t payload
 	// Converting a count the clock cannot hold would overflow its representation
 	if (timestamp_l > max_timestamp_ms)
 	{
-		throw std::runtime_error ("Telemetry timestamp out of range");
+		throw nano::deserialization_error{};
 	}
 	timestamp = std::chrono::system_clock::time_point (std::chrono::milliseconds (timestamp_l));
 	stream.read (active_difficulty, std::endian::big);

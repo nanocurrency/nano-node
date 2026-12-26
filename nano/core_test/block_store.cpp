@@ -91,7 +91,7 @@ TEST (block_store, block_details_serialization)
 	}
 	nano::stream_reader stream2{ vector };
 	nano::block_details details2;
-	ASSERT_FALSE (details2.deserialize (stream2));
+	details2.deserialize (stream2);
 	ASSERT_EQ (details1, details2);
 }
 
@@ -110,8 +110,7 @@ TEST (block_store, sideband_serialization)
 		vector = stream1.release ();
 	}
 	nano::stream_reader stream2{ vector };
-	nano::block_sideband sideband2;
-	ASSERT_FALSE (sideband2.deserialize (stream2, nano::block_type::receive));
+	nano::block_sideband const sideband2{ stream2, nano::block_type::receive };
 	ASSERT_EQ (sideband1.account, sideband2.account);
 	ASSERT_EQ (sideband1.balance, sideband2.balance);
 	ASSERT_EQ (sideband1.height, sideband2.height);
@@ -1713,9 +1712,8 @@ TEST (block_store, account_info_known_answer)
 
 	// The same bytes read back as the same account, through the store's reader and through db_val
 	auto const bytes = nano::test::from_hex (expected);
-	nano::account_info read;
 	nano::stream_reader stream{ bytes };
-	ASSERT_FALSE (read.deserialize (stream));
+	nano::account_info const read{ stream };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (info, read);
 	ASSERT_EQ (info, static_cast<nano::account_info> (nano::store::db_val{ std::span<uint8_t const>{ bytes } }));
@@ -1771,9 +1769,8 @@ TEST (block_store, pending_known_answer)
 	auto const info_bytes = nano::test::from_hex (info_hex);
 	ASSERT_EQ (key, static_cast<nano::pending_key> (nano::store::db_val{ std::span<uint8_t const>{ key_bytes } }));
 	ASSERT_EQ (info, static_cast<nano::pending_info> (nano::store::db_val{ std::span<uint8_t const>{ info_bytes } }));
-	nano::pending_info read;
 	nano::stream_reader stream{ info_bytes };
-	ASSERT_FALSE (read.deserialize (stream));
+	nano::pending_info const read{ stream };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (info, read);
 }
@@ -1846,9 +1843,8 @@ TEST (block_store, sideband_known_answer)
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 		ASSERT_EQ (nano::block_sideband::size (type), bytes.size ());
 
-		nano::block_sideband read;
 		nano::stream_reader stream{ bytes };
-		ASSERT_FALSE (read.deserialize (stream, type));
+		nano::block_sideband const read{ stream, type };
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
 		ASSERT_EQ (nano::block_sideband::includes_height (type) ? sideband.height : 1, read.height);
@@ -1900,9 +1896,8 @@ TEST (block_store, sideband_v25_known_answer)
 		ASSERT_EQ (expected, nano::test::to_hex (bytes));
 		ASSERT_EQ (nano::block_sideband_v25::size (type), bytes.size ());
 
-		nano::block_sideband_v25 read;
 		nano::stream_reader stream{ bytes };
-		ASSERT_FALSE (read.deserialize (stream, type));
+		nano::block_sideband_v25 const read{ stream, type };
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_EQ (sideband.successor, read.successor);
 		ASSERT_EQ (nano::block_sideband::includes_account (type) ? sideband.account : nano::account{}, read.account);
@@ -1938,7 +1933,7 @@ TEST (block_store, block_details_known_answer)
 
 		nano::block_details read;
 		nano::stream_reader stream{ bytes };
-		ASSERT_FALSE (read.deserialize (stream));
+		read.deserialize (stream);
 		ASSERT_EQ (details, read);
 	};
 
@@ -1997,4 +1992,72 @@ TEST (block_store, peers_empty_value)
 	// It counts as last seen before any real time
 	ASSERT_EQ (0, store->peer.get (transaction, peer));
 	ASSERT_EQ (1, store->peer.find_outside (transaction, /* from */ 1, /* to */ 2).size ());
+}
+
+/*
+ * A sideband cut short anywhere does not read, in the current layout and in the one of database version 25, for every block type
+ */
+TEST (block_store, sideband_truncated)
+{
+	// Writes a sideband for the block type, reads it whole, then at every length short of the whole
+	auto check = [] (auto const & sideband, nano::block_type type) {
+		using sideband_type = std::decay_t<decltype (sideband)>;
+		SCOPED_TRACE (nano::to_string (type));
+		std::vector<uint8_t> bytes;
+		{
+			nano::stream_writer stream;
+			sideband.serialize (stream, type);
+			bytes = stream.release ();
+		}
+		nano::stream_reader whole{ bytes };
+		ASSERT_TRUE (nano::try_deserialize<sideband_type> (whole, type).has_value ());
+
+		for (std::size_t length = 0; length < bytes.size (); ++length)
+		{
+			nano::stream_reader cut{ std::span{ bytes }.first (length) };
+			ASSERT_FALSE (nano::try_deserialize<sideband_type> (cut, type).has_value ()) << length;
+		}
+	};
+
+	for (auto const type : { nano::block_type::send, nano::block_type::receive, nano::block_type::open, nano::block_type::change, nano::block_type::state })
+	{
+		check (nano::block_sideband{}, type);
+		check (nano::block_sideband_v25{}, type);
+	}
+}
+
+/*
+ * A stored value or key cut short anywhere does not read, while the bytes the store writes for it do
+ */
+TEST (block_store, stored_values_truncated)
+{
+	// Takes the bytes the store writes for the value, reads them whole, then at every length short of the whole
+	auto check = [] (auto const & value) {
+		using value_type = std::decay_t<decltype (value)>;
+		nano::store::db_val const stored{ value };
+		auto const bytes = stored.span_view;
+		nano::stream_reader whole{ bytes };
+		auto const read = nano::try_deserialize<value_type> (whole);
+		ASSERT_TRUE (read.has_value ());
+		ASSERT_TRUE (value == read.value ());
+		ASSERT_TRUE (whole.at_end ());
+
+		for (std::size_t length = 0; length < bytes.size (); ++length)
+		{
+			nano::stream_reader cut{ bytes.first (length) };
+			ASSERT_FALSE (nano::try_deserialize<value_type> (cut).has_value ()) << length;
+		}
+	};
+
+	// The accounts, pending and confirmation height tables, and the keys of the topological index
+	check (nano::account_info{ nano::block_hash{ 1 }, nano::account{ 2 }, nano::block_hash{ 3 }, nano::amount{ 4 }, /* modified */ 5, /* block_count */ 6, nano::epoch::epoch_1 });
+	check (nano::pending_info{ nano::account{ 1 }, nano::amount{ 2 }, nano::epoch::epoch_1 });
+	check (nano::confirmation_height_info{ /* height */ 1, nano::block_hash{ 2 } });
+	check (nano::topo_key{ /* topo_height */ 1, nano::block_hash{ 2 } });
+
+	// The extended indexes
+	check (nano::account_block_by_height_key{ nano::account{ 1 }, /* height */ 2 });
+	check (nano::account_delegator_by_weight_key{ nano::account{ 1 }, nano::amount{ 2 }, nano::account{ 3 } });
+	check (nano::account_receivable_by_amount_key{ nano::account{ 1 }, nano::amount{ 2 }, nano::block_hash{ 3 } });
+	check (nano::account_receivable_by_amount_info{ nano::account{ 1 }, nano::epoch::epoch_1 });
 }

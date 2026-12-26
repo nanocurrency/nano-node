@@ -29,10 +29,10 @@ public:
 	using extensions_bitset_t = std::bitset<16>;
 
 	message_header (nano::network_constants const &, message_type);
-	message_header (bool &, nano::stream_reader &);
+	explicit message_header (nano::stream_reader &); // @throws nano::deserialization_error
 
 	void serialize (nano::stream_writer &) const;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 
 public: // Payload
 	nano::network_type network;

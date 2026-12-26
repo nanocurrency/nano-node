@@ -437,9 +437,7 @@ TEST (qt_wallet, create_send)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (json);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	auto send = std::make_shared<nano::state_block> (error, tree1);
-	ASSERT_FALSE (error);
+	auto send = std::make_shared<nano::state_block> (tree1);
 	ASSERT_EQ (nano::block_status::progress, system.nodes[0]->process (send));
 	ASSERT_EQ (nano::block_status::old, system.nodes[0]->process (send));
 }
@@ -471,9 +469,7 @@ TEST (qt_wallet, create_open_receive)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream1 (json1);
 	boost::property_tree::read_json (istream1, tree1);
-	bool error (false);
-	auto open = std::make_shared<nano::state_block> (error, tree1);
-	ASSERT_FALSE (error);
+	auto open = std::make_shared<nano::state_block> (tree1);
 	ASSERT_EQ (nano::block_status::progress, system.nodes[0]->process (open));
 	ASSERT_EQ (nano::block_status::old, system.nodes[0]->process (open));
 	wallet->block_creation.block->clear ();
@@ -486,9 +482,7 @@ TEST (qt_wallet, create_open_receive)
 	boost::property_tree::ptree tree2;
 	std::stringstream istream2 (json2);
 	boost::property_tree::read_json (istream2, tree2);
-	bool error2 (false);
-	auto receive = std::make_shared<nano::state_block> (error2, tree2);
-	ASSERT_FALSE (error2);
+	auto receive = std::make_shared<nano::state_block> (tree2);
 	ASSERT_EQ (nano::block_status::progress, system.nodes[0]->process (receive));
 	ASSERT_EQ (nano::block_status::old, system.nodes[0]->process (receive));
 }
@@ -514,9 +508,7 @@ TEST (qt_wallet, create_change)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (json);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	auto change = std::make_shared<nano::state_block> (error, tree1);
-	ASSERT_FALSE (error);
+	auto change = std::make_shared<nano::state_block> (tree1);
 	ASSERT_EQ (nano::block_status::progress, system.nodes[0]->process (change));
 	ASSERT_EQ (nano::block_status::old, system.nodes[0]->process (change));
 }
@@ -1047,9 +1039,7 @@ TEST (qt_wallet, epoch_2_validation)
 		boost::property_tree::ptree tree1;
 		std::stringstream istream (json);
 		boost::property_tree::read_json (istream, tree1);
-		bool error (false);
-		auto block = std::make_shared<nano::state_block> (error, tree1);
-		EXPECT_FALSE (error);
+		auto block = std::make_shared<nano::state_block> (tree1);
 		EXPECT_EQ (nano::block_status::progress, node->process (block));
 		return block->hash ();
 	};

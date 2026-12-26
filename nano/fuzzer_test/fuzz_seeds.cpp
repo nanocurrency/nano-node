@@ -150,9 +150,8 @@ std::vector<uint8_t> with_byte (std::vector<uint8_t> bytes, std::size_t offset, 
 template <typename Change>
 std::vector<uint8_t> with_header (std::vector<uint8_t> bytes, Change const & change)
 {
-	bool error = false;
 	nano::stream_reader in{ std::span{ bytes }.first (header_size) };
-	nano::messages::message_header header{ error, in };
+	nano::messages::message_header header{ in };
 	change (header);
 
 	std::vector<uint8_t> written;

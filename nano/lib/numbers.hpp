@@ -188,8 +188,9 @@ public:
 
 	// Writes the 32 bytes of the hash
 	void serialize (nano::stream_writer &) const;
-	// Reads the 32 bytes of the hash, returns true on error, which includes a stream that ends early
-	bool deserialize (nano::stream_reader &);
+	// Reads the 32 bytes of the hash
+	// @throws nano::deserialization_error
+	void deserialize (nano::stream_reader &);
 
 	auto operator<=> (nano::block_hash const & other) const
 	{
@@ -468,8 +469,9 @@ struct compact_root final
 
 	// Writes the wire form
 	void serialize (nano::stream_writer &) const;
-	// Reads the wire form, returns true on error, which includes a flag other than 0 and 1 and a zero root with flag 0, so every form that reads writes back the same bytes
-	bool deserialize (nano::stream_reader &);
+	// Reads the wire form, refusing a flag other than 0 and 1 and a zero root with flag 0, so every form that reads writes back the same bytes
+	// @throws nano::deserialization_error
+	void deserialize (nano::stream_reader &);
 };
 
 class qualified_root : public uint512_union

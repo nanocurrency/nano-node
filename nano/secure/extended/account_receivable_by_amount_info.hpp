@@ -12,8 +12,9 @@ public:
 	account_receivable_by_amount_info () = default;
 	account_receivable_by_amount_info (nano::account const &, nano::epoch);
 
+	explicit account_receivable_by_amount_info (nano::stream_reader &); // @throws nano::deserialization_error
 	void serialize (nano::stream_writer &) const;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	size_t db_size () const;
 
 	bool operator== (nano::account_receivable_by_amount_info const &) const = default;

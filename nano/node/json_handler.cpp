@@ -302,7 +302,7 @@ std::shared_ptr<nano::block> nano::json_handler::block_impl (bool signature_work
 				block_l.put ("signature", "0");
 				block_l.put ("work", "0");
 			}
-			result = nano::deserialize_block_json (block_l);
+			result = nano::try_deserialize_block_json (block_l);
 			if (result == nullptr)
 			{
 				ec = nano::error_blocks::invalid_block;

@@ -61,10 +61,8 @@ TEST (vote, empty_hashes)
 	ASSERT_EQ (sizeof (uint8_t) + sizeof (nano::vote_version) + nano::vote::body_size (0, nano::vote_version::v1), bytes.size ());
 
 	// It reads back equal, with no hashes
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read{ stream };
 	ASSERT_TRUE (read.hashes.empty ());
 	ASSERT_EQ (vote, read);
 }
@@ -203,16 +201,13 @@ TEST (vote, batch_hashes_serialization)
 		}
 
 		// The header declares the batch's hash count, through the v2 count once it passes 15
-		bool error = false;
 		nano::stream_reader stream{ bytes };
-		nano::messages::message_header header (error, stream);
-		ASSERT_FALSE (error);
+		nano::messages::message_header header (stream);
 		ASSERT_EQ (batch.size () > 15, header.confirm_is_v2 ());
 		ASSERT_EQ (batch.size (), header.confirm_is_v2 () ? header.count_v2_get () : header.count_get ());
 
 		// The vote reads back to the last byte with a valid signature, carrying the next hashes of the input
-		nano::messages::confirm_ack ack2 (error, stream, header);
-		ASSERT_FALSE (error);
+		nano::messages::confirm_ack ack2 (stream, header);
 		ASSERT_TRUE (stream.at_end ());
 		ASSERT_FALSE (ack2.vote->validate ()); // validate returns false for a valid signature
 		for (auto const & qual_hash : ack2.vote->hashes)
@@ -244,10 +239,8 @@ TEST (vote, serialization_round_trip)
 	ASSERT_EQ (vote.serialized_size (), bytes.size ());
 
 	// Reading consumes every byte and gives back the same vote, signature included
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read{ stream };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (vote, read);
 	ASSERT_EQ (hashes, nano::test::hashes_of (read));
@@ -274,17 +267,13 @@ TEST (vote, deserialize_truncated)
 	// Every length short of the whole frame fails to read
 	for (std::size_t length = 0; length < bytes.size (); ++length)
 	{
-		bool error = false;
 		nano::stream_reader stream{ std::span{ bytes }.first (length) };
-		nano::vote const read{ error, stream };
-		ASSERT_TRUE (error) << length;
+		ASSERT_THROW (nano::vote{ stream }, nano::deserialization_error) << length;
 	}
 
 	// The whole frame reads
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read{ stream };
 	ASSERT_EQ (vote, read);
 }
 
@@ -597,16 +586,13 @@ TEST (vote, deserialize_back_to_back)
 	}
 
 	// The constructor reads the first frame and stops where the second vote begins
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read_first{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read_first{ stream };
 	ASSERT_EQ (first, read_first);
 	ASSERT_EQ (second.serialized_size (), stream.remaining ());
 
 	// The next read takes the second vote and consumes every byte, signature intact
-	nano::vote const read_second{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read_second{ stream };
 	ASSERT_EQ (second, read_second);
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_FALSE (read_second.validate ()); // validate returns false for a valid signature
@@ -627,23 +613,21 @@ TEST (vote, deserialize_body_truncated)
 		bytes = stream.release ();
 	}
 
-	// Reads the first length bytes as a body of two hashes, returning true on error
-	auto fails = [&] (std::size_t length) {
-		bool error = false;
+	// Reads the first length bytes as a body of two hashes
+	auto read = [&] (std::size_t length) {
 		nano::stream_reader stream{ std::span{ bytes }.first (length) };
-		nano::vote const read{ error, stream, /* count */ 2, nano::vote_version::v1 };
-		return error;
+		return nano::vote{ stream, /* count */ 2, nano::vote_version::v1 };
 	};
 
 	// Cut inside the fixed part or inside the second hash, nothing reads
-	ASSERT_TRUE (fails (nano::vote::body_size (0, nano::vote_version::v1) - 1));
-	ASSERT_TRUE (fails (nano::vote::body_size (2, nano::vote_version::v1) - 1));
+	ASSERT_THROW (read (nano::vote::body_size (0, nano::vote_version::v1) - 1), nano::deserialization_error);
+	ASSERT_THROW (read (nano::vote::body_size (2, nano::vote_version::v1) - 1), nano::deserialization_error);
 
 	// Cut right after the first hash, the count of two makes it an error
-	ASSERT_TRUE (fails (nano::vote::body_size (1, nano::vote_version::v1)));
+	ASSERT_THROW (read (nano::vote::body_size (1, nano::vote_version::v1)), nano::deserialization_error);
 
 	// The whole body reads
-	ASSERT_FALSE (fails (nano::vote::body_size (2, nano::vote_version::v1)));
+	ASSERT_EQ (vote, read (nano::vote::body_size (2, nano::vote_version::v1)));
 }
 
 /*
@@ -674,10 +658,8 @@ TEST (vote, frame_layout)
 	ASSERT_TRUE (std::equal (body.begin (), body.end (), framed.begin () + 2));
 
 	// The bare body reads back once its count and version are supplied
-	bool error = false;
 	nano::stream_reader stream{ body };
-	nano::vote const read{ error, stream, /* count */ 3, nano::vote_version::v1 };
-	ASSERT_FALSE (error);
+	nano::vote const read{ stream, /* count */ 3, nano::vote_version::v1 };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (vote, read);
 }
@@ -697,29 +679,25 @@ TEST (vote, unknown_version)
 		bytes = stream.release ();
 	}
 
-	// Reads the frame with its version byte replaced, returning true on error
-	auto fails = [&] (uint8_t version) {
+	// Reads the frame with its version byte replaced
+	auto read = [&] (uint8_t version) {
 		auto copy = bytes;
 		copy[1] = version;
-		bool error = false;
 		nano::stream_reader stream{ copy };
-		nano::vote const read{ error, stream };
-		return error;
+		return nano::vote{ stream };
 	};
 
 	// Version 1 reads, a zero byte and every version past the highest this node reads do not
-	ASSERT_FALSE (fails (1));
-	ASSERT_TRUE (fails (0));
+	ASSERT_EQ (vote, read (1));
+	ASSERT_THROW (read (0), nano::deserialization_error);
 	for (unsigned version = static_cast<unsigned> (nano::vote::version_max) + 1; version <= 0xff; ++version)
 	{
-		ASSERT_TRUE (fails (static_cast<uint8_t> (version))) << version;
+		ASSERT_THROW (read (static_cast<uint8_t> (version)), nano::deserialization_error) << version;
 	}
 
 	// A body read refuses an unknown version as well
-	bool error = false;
 	nano::stream_reader stream{ std::span{ bytes }.subspan (2) };
-	nano::vote const read{ error, stream, /* count */ 1, static_cast<nano::vote_version> (3) };
-	ASSERT_TRUE (error);
+	ASSERT_THROW (nano::vote (stream, /* count */ 1, static_cast<nano::vote_version> (3)), nano::deserialization_error);
 }
 
 /*
@@ -817,10 +795,8 @@ TEST (vote, version_1_drops_roots)
 		vote.serialize (stream);
 		bytes = stream.release ();
 	}
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read{ stream };
 	ASSERT_EQ (vote, read);
 }
 
@@ -862,10 +838,8 @@ TEST (vote, version_2_round_trip)
 	ASSERT_EQ (vote.serialized_size (), bytes.size ());
 
 	// It reads back equal, signature intact
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const read{ stream };
 	ASSERT_TRUE (stream.at_end ());
 	ASSERT_EQ (vote, read);
 	ASSERT_EQ (nano::vote_version::v2, read.version);
@@ -957,19 +931,15 @@ TEST (vote, version_2_zero_root)
 
 	// As written, it reads back equal
 	{
-		bool error = false;
 		nano::stream_reader stream{ bytes };
-		nano::vote const read{ error, stream };
-		ASSERT_FALSE (error);
+		nano::vote const read{ stream };
 		ASSERT_EQ (vote, read);
 	}
 
 	// With flag 0 on the zero root it does not read
 	bytes.back () = 0;
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const read{ error, stream };
-	ASSERT_TRUE (error);
+	ASSERT_THROW (nano::vote{ stream }, nano::deserialization_error);
 }
 
 /*
@@ -998,9 +968,7 @@ TEST (vote, serialize_known_answer)
 
 	// The same bytes read back as the same vote
 	nano::stream_reader stream{ bytes };
-	auto error = false;
-	nano::vote const parsed{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const parsed{ stream };
 	ASSERT_EQ (vote, parsed);
 	ASSERT_EQ (0x0102'0304'0506'0700, parsed.timestamp ());
 	ASSERT_EQ (8, parsed.duration_bits ());
@@ -1036,9 +1004,7 @@ TEST (vote, serialize_known_answer_version_2)
 
 	// The same bytes read back as the same vote, roots included
 	nano::stream_reader stream{ bytes };
-	auto error = false;
-	nano::vote const parsed{ error, stream };
-	ASSERT_FALSE (error);
+	nano::vote const parsed{ stream };
 	ASSERT_EQ (vote, parsed);
 	ASSERT_EQ (nano::vote_version::v2, parsed.version);
 	ASSERT_EQ (hashes, parsed.hashes);
@@ -1069,30 +1035,22 @@ TEST (vote, deserialize_truncated_version_2)
 	// Every length short of the whole frame fails to read
 	for (std::size_t length = 0; length < framed.size (); ++length)
 	{
-		bool error = false;
 		nano::stream_reader stream{ std::span{ framed }.first (length) };
-		nano::vote const read{ error, stream };
-		ASSERT_TRUE (error) << length;
+		ASSERT_THROW (nano::vote{ stream }, nano::deserialization_error) << length;
 	}
 
 	// So does every length short of the whole body
 	for (std::size_t length = 0; length < body.size (); ++length)
 	{
-		bool error = false;
 		nano::stream_reader stream{ std::span{ body }.first (length) };
-		nano::vote const read{ error, stream, /* count */ 2, nano::vote_version::v2 };
-		ASSERT_TRUE (error) << length;
+		ASSERT_THROW (nano::vote (stream, /* count */ 2, nano::vote_version::v2), nano::deserialization_error) << length;
 	}
 
 	// The whole frame and the whole body read as the same vote
-	bool framed_error = false;
 	nano::stream_reader framed_stream{ framed };
-	nano::vote const framed_read{ framed_error, framed_stream };
-	ASSERT_FALSE (framed_error);
+	nano::vote const framed_read{ framed_stream };
 	ASSERT_EQ (vote, framed_read);
-	bool body_error = false;
 	nano::stream_reader body_stream{ body };
-	nano::vote const body_read{ body_error, body_stream, /* count */ 2, nano::vote_version::v2 };
-	ASSERT_FALSE (body_error);
+	nano::vote const body_read{ body_stream, /* count */ 2, nano::vote_version::v2 };
 	ASSERT_EQ (vote, body_read);
 }

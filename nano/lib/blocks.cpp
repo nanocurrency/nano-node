@@ -33,19 +33,6 @@ bool blocks_equal (T const & first, nano::block const & second)
 	static_assert (std::is_base_of<nano::block, T>::value, "Input parameter is not a block type");
 	return (first.type () == second.type ()) && (static_cast<T const &> (second)) == first;
 }
-
-template <typename block>
-std::shared_ptr<block> deserialize_block (nano::stream_reader & stream)
-{
-	auto error (false);
-	auto result = nano::make_shared<block> (error, stream);
-	if (error)
-	{
-		result = nullptr;
-	}
-
-	return result;
-}
 }
 
 void nano::block_memory_pool_purge ()
@@ -396,43 +383,6 @@ nano::send_hashables::send_hashables (nano::block_hash const & previous_a, nano:
 {
 }
 
-nano::send_hashables::send_hashables (bool & error_a, nano::stream_reader & stream_a)
-{
-	try
-	{
-		stream_a.read (previous.bytes);
-		stream_a.read (destination.bytes);
-		stream_a.read (balance.bytes);
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
-nano::send_hashables::send_hashables (bool & error_a, boost::property_tree::ptree const & tree_a)
-{
-	try
-	{
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto destination_l (tree_a.get<std::string> ("destination"));
-		auto balance_l (tree_a.get<std::string> ("balance"));
-		error_a = previous.decode_hex (previous_l);
-		if (!error_a)
-		{
-			error_a = destination.decode_account (destination_l);
-			if (!error_a)
-			{
-				error_a = balance.decode_hex (balance_l);
-			}
-		}
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
 void nano::send_hashables::hash (nano::blake2b<32> & hasher) const
 {
 	hasher.update (previous.bytes);
@@ -449,23 +399,13 @@ void nano::send_block::serialize (nano::stream_writer & stream) const
 	stream.write (work, std::endian::little);
 }
 
-bool nano::send_block::deserialize (nano::stream_reader & stream)
+void nano::send_block::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (hashables.previous.bytes);
-		stream.read (hashables.destination.bytes);
-		stream.read (hashables.balance.bytes);
-		stream.read (signature.bytes);
-		stream.read (work, std::endian::little);
-	}
-	catch (std::exception const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (hashables.previous.bytes);
+	stream.read (hashables.destination.bytes);
+	stream.read (hashables.balance.bytes);
+	stream.read (signature.bytes);
+	stream.read (work, std::endian::little);
 }
 
 void nano::send_block::serialize_json (std::string & string_a, bool single_line) const
@@ -487,40 +427,26 @@ void nano::send_block::serialize_json (boost::property_tree::ptree & tree) const
 	tree.put ("signature", signature.to_string ());
 }
 
-bool nano::send_block::deserialize_json (boost::property_tree::ptree const & tree_a)
+void nano::send_block::deserialize_json (boost::property_tree::ptree const & tree)
 {
-	auto error (false);
-	try
+	auto const type_text = tree.get<std::string> ("type");
+	auto const previous_text = tree.get<std::string> ("previous");
+	auto const destination_text = tree.get<std::string> ("destination");
+	auto const balance_text = tree.get<std::string> ("balance");
+	auto const work_text = tree.get<std::string> ("work");
+	auto const signature_text = tree.get<std::string> ("signature");
+
+	// The decoders return true on error
+	bool const error = type_text != "send"
+	|| hashables.previous.decode_hex (previous_text)
+	|| hashables.destination.decode_account (destination_text)
+	|| hashables.balance.decode_hex (balance_text)
+	|| nano::from_string_hex (work_text, work)
+	|| signature.decode_hex (signature_text);
+	if (error)
 	{
-		debug_assert (tree_a.get<std::string> ("type") == "send");
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto destination_l (tree_a.get<std::string> ("destination"));
-		auto balance_l (tree_a.get<std::string> ("balance"));
-		auto work_l (tree_a.get<std::string> ("work"));
-		auto signature_l (tree_a.get<std::string> ("signature"));
-		error = hashables.previous.decode_hex (previous_l);
-		if (!error)
-		{
-			error = hashables.destination.decode_account (destination_l);
-			if (!error)
-			{
-				error = hashables.balance.decode_hex (balance_l);
-				if (!error)
-				{
-					error = nano::from_string_hex (work_l, work);
-					if (!error)
-					{
-						error = signature.decode_hex (signature_l);
-					}
-				}
-			}
-		}
+		throw boost::property_tree::ptree_error{ "Invalid send block" };
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
 }
 
 nano::send_block::send_block (nano::block_hash const & previous_a, nano::account const & destination_a, nano::amount const & balance_a, nano::raw_key const & prv_a, nano::public_key const & pub_a, uint64_t work_a) :
@@ -530,43 +456,14 @@ nano::send_block::send_block (nano::block_hash const & previous_a, nano::account
 {
 }
 
-nano::send_block::send_block (bool & error_a, nano::stream_reader & stream_a) :
-	hashables (error_a, stream_a)
+nano::send_block::send_block (nano::stream_reader & stream_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			stream_a.read (signature.bytes);
-			stream_a.read (work, std::endian::little);
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize (stream_a);
 }
 
-nano::send_block::send_block (bool & error_a, boost::property_tree::ptree const & tree_a) :
-	hashables (error_a, tree_a)
+nano::send_block::send_block (boost::property_tree::ptree const & tree_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			auto signature_l (tree_a.get<std::string> ("signature"));
-			auto work_l (tree_a.get<std::string> ("work"));
-			error_a = signature.decode_hex (signature_l);
-			if (!error_a)
-			{
-				error_a = nano::from_string_hex (work_l, work);
-			}
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize_json (tree_a);
 }
 
 std::shared_ptr<nano::block> nano::send_block::clone () const
@@ -660,43 +557,6 @@ nano::open_hashables::open_hashables (nano::block_hash const & source_a, nano::a
 {
 }
 
-nano::open_hashables::open_hashables (bool & error_a, nano::stream_reader & stream_a)
-{
-	try
-	{
-		stream_a.read (source.bytes);
-		stream_a.read (representative.bytes);
-		stream_a.read (account.bytes);
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
-nano::open_hashables::open_hashables (bool & error_a, boost::property_tree::ptree const & tree_a)
-{
-	try
-	{
-		auto source_l (tree_a.get<std::string> ("source"));
-		auto representative_l (tree_a.get<std::string> ("representative"));
-		auto account_l (tree_a.get<std::string> ("account"));
-		error_a = source.decode_hex (source_l);
-		if (!error_a)
-		{
-			error_a = representative.decode_account (representative_l);
-			if (!error_a)
-			{
-				error_a = account.decode_account (account_l);
-			}
-		}
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
 void nano::open_hashables::hash (nano::blake2b<32> & hasher) const
 {
 	hasher.update (source.bytes);
@@ -718,43 +578,14 @@ nano::open_block::open_block (nano::block_hash const & source_a, nano::account c
 	signature.clear ();
 }
 
-nano::open_block::open_block (bool & error_a, nano::stream_reader & stream_a) :
-	hashables (error_a, stream_a)
+nano::open_block::open_block (nano::stream_reader & stream_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			stream_a.read (signature);
-			stream_a.read (work, std::endian::little);
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize (stream_a);
 }
 
-nano::open_block::open_block (bool & error_a, boost::property_tree::ptree const & tree_a) :
-	hashables (error_a, tree_a)
+nano::open_block::open_block (boost::property_tree::ptree const & tree_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			auto work_l (tree_a.get<std::string> ("work"));
-			auto signature_l (tree_a.get<std::string> ("signature"));
-			error_a = nano::from_string_hex (work_l, work);
-			if (!error_a)
-			{
-				error_a = signature.decode_hex (signature_l);
-			}
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize_json (tree_a);
 }
 
 std::shared_ptr<nano::block> nano::open_block::clone () const
@@ -796,23 +627,13 @@ void nano::open_block::serialize (nano::stream_writer & stream) const
 	stream.write (work, std::endian::little);
 }
 
-bool nano::open_block::deserialize (nano::stream_reader & stream)
+void nano::open_block::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (hashables.source);
-		stream.read (hashables.representative);
-		stream.read (hashables.account);
-		stream.read (signature);
-		stream.read (work, std::endian::little);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (hashables.source);
+	stream.read (hashables.representative);
+	stream.read (hashables.account);
+	stream.read (signature);
+	stream.read (work, std::endian::little);
 }
 
 void nano::open_block::serialize_json (std::string & string_a, bool single_line) const
@@ -834,40 +655,26 @@ void nano::open_block::serialize_json (boost::property_tree::ptree & tree) const
 	tree.put ("signature", signature.to_string ());
 }
 
-bool nano::open_block::deserialize_json (boost::property_tree::ptree const & tree_a)
+void nano::open_block::deserialize_json (boost::property_tree::ptree const & tree)
 {
-	auto error (false);
-	try
+	auto const type_text = tree.get<std::string> ("type");
+	auto const source_text = tree.get<std::string> ("source");
+	auto const representative_text = tree.get<std::string> ("representative");
+	auto const account_text = tree.get<std::string> ("account");
+	auto const work_text = tree.get<std::string> ("work");
+	auto const signature_text = tree.get<std::string> ("signature");
+
+	// The decoders return true on error
+	bool const error = type_text != "open"
+	|| hashables.source.decode_hex (source_text)
+	|| hashables.representative.decode_account (representative_text)
+	|| hashables.account.decode_account (account_text)
+	|| nano::from_string_hex (work_text, work)
+	|| signature.decode_hex (signature_text);
+	if (error)
 	{
-		debug_assert (tree_a.get<std::string> ("type") == "open");
-		auto source_l (tree_a.get<std::string> ("source"));
-		auto representative_l (tree_a.get<std::string> ("representative"));
-		auto account_l (tree_a.get<std::string> ("account"));
-		auto work_l (tree_a.get<std::string> ("work"));
-		auto signature_l (tree_a.get<std::string> ("signature"));
-		error = hashables.source.decode_hex (source_l);
-		if (!error)
-		{
-			error = hashables.representative.decode_account (representative_l);
-			if (!error)
-			{
-				error = hashables.account.decode_account (account_l);
-				if (!error)
-				{
-					error = nano::from_string_hex (work_l, work);
-					if (!error)
-					{
-						error = signature.decode_hex (signature_l);
-					}
-				}
-			}
-		}
+		throw boost::property_tree::ptree_error{ "Invalid open block" };
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
 }
 
 void nano::open_block::visit (nano::block_visitor & visitor_a) const
@@ -946,37 +753,6 @@ nano::change_hashables::change_hashables (nano::block_hash const & previous_a, n
 {
 }
 
-nano::change_hashables::change_hashables (bool & error_a, nano::stream_reader & stream_a)
-{
-	try
-	{
-		stream_a.read (previous);
-		stream_a.read (representative);
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
-nano::change_hashables::change_hashables (bool & error_a, boost::property_tree::ptree const & tree_a)
-{
-	try
-	{
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto representative_l (tree_a.get<std::string> ("representative"));
-		error_a = previous.decode_hex (previous_l);
-		if (!error_a)
-		{
-			error_a = representative.decode_account (representative_l);
-		}
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
 void nano::change_hashables::hash (nano::blake2b<32> & hasher) const
 {
 	hasher.update (previous.bytes);
@@ -990,43 +766,14 @@ nano::change_block::change_block (nano::block_hash const & previous_a, nano::acc
 {
 }
 
-nano::change_block::change_block (bool & error_a, nano::stream_reader & stream_a) :
-	hashables (error_a, stream_a)
+nano::change_block::change_block (nano::stream_reader & stream_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			stream_a.read (signature);
-			stream_a.read (work, std::endian::little);
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize (stream_a);
 }
 
-nano::change_block::change_block (bool & error_a, boost::property_tree::ptree const & tree_a) :
-	hashables (error_a, tree_a)
+nano::change_block::change_block (boost::property_tree::ptree const & tree_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			auto work_l (tree_a.get<std::string> ("work"));
-			auto signature_l (tree_a.get<std::string> ("signature"));
-			error_a = nano::from_string_hex (work_l, work);
-			if (!error_a)
-			{
-				error_a = signature.decode_hex (signature_l);
-			}
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize_json (tree_a);
 }
 
 std::shared_ptr<nano::block> nano::change_block::clone () const
@@ -1062,22 +809,12 @@ void nano::change_block::serialize (nano::stream_writer & stream) const
 	stream.write (work, std::endian::little);
 }
 
-bool nano::change_block::deserialize (nano::stream_reader & stream)
+void nano::change_block::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (hashables.previous);
-		stream.read (hashables.representative);
-		stream.read (signature);
-		stream.read (work, std::endian::little);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (hashables.previous);
+	stream.read (hashables.representative);
+	stream.read (signature);
+	stream.read (work, std::endian::little);
 }
 
 void nano::change_block::serialize_json (std::string & string_a, bool single_line) const
@@ -1098,35 +835,24 @@ void nano::change_block::serialize_json (boost::property_tree::ptree & tree) con
 	tree.put ("signature", signature.to_string ());
 }
 
-bool nano::change_block::deserialize_json (boost::property_tree::ptree const & tree_a)
+void nano::change_block::deserialize_json (boost::property_tree::ptree const & tree)
 {
-	auto error (false);
-	try
+	auto const type_text = tree.get<std::string> ("type");
+	auto const previous_text = tree.get<std::string> ("previous");
+	auto const representative_text = tree.get<std::string> ("representative");
+	auto const work_text = tree.get<std::string> ("work");
+	auto const signature_text = tree.get<std::string> ("signature");
+
+	// The decoders return true on error
+	bool const error = type_text != "change"
+	|| hashables.previous.decode_hex (previous_text)
+	|| hashables.representative.decode_account (representative_text)
+	|| nano::from_string_hex (work_text, work)
+	|| signature.decode_hex (signature_text);
+	if (error)
 	{
-		debug_assert (tree_a.get<std::string> ("type") == "change");
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto representative_l (tree_a.get<std::string> ("representative"));
-		auto work_l (tree_a.get<std::string> ("work"));
-		auto signature_l (tree_a.get<std::string> ("signature"));
-		error = hashables.previous.decode_hex (previous_l);
-		if (!error)
-		{
-			error = hashables.representative.decode_account (representative_l);
-			if (!error)
-			{
-				error = nano::from_string_hex (work_l, work);
-				if (!error)
-				{
-					error = signature.decode_hex (signature_l);
-				}
-			}
-		}
+		throw boost::property_tree::ptree_error{ "Invalid change block" };
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
 }
 
 void nano::change_block::visit (nano::block_visitor & visitor_a) const
@@ -1215,55 +941,6 @@ nano::state_hashables::state_hashables (nano::account const & account_a, nano::b
 {
 }
 
-nano::state_hashables::state_hashables (bool & error_a, nano::stream_reader & stream_a)
-{
-	try
-	{
-		stream_a.read (account);
-		stream_a.read (previous);
-		stream_a.read (representative);
-		stream_a.read (balance);
-		stream_a.read (link);
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
-nano::state_hashables::state_hashables (bool & error_a, boost::property_tree::ptree const & tree_a)
-{
-	try
-	{
-		auto account_l (tree_a.get<std::string> ("account"));
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto representative_l (tree_a.get<std::string> ("representative"));
-		auto balance_l (tree_a.get<std::string> ("balance"));
-		auto link_l (tree_a.get<std::string> ("link"));
-		error_a = account.decode_account (account_l);
-		if (!error_a)
-		{
-			error_a = previous.decode_hex (previous_l);
-			if (!error_a)
-			{
-				error_a = representative.decode_account (representative_l);
-				if (!error_a)
-				{
-					error_a = balance.decode_dec (balance_l);
-					if (!error_a)
-					{
-						error_a = link.decode_account (link_l) && link.decode_hex (link_l);
-					}
-				}
-			}
-		}
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
 void nano::state_hashables::hash (nano::blake2b<32> & hasher) const
 {
 	hasher.update (account.bytes);
@@ -1280,48 +957,14 @@ nano::state_block::state_block (nano::account const & account_a, nano::block_has
 {
 }
 
-nano::state_block::state_block (bool & error_a, nano::stream_reader & stream_a) :
-	hashables (error_a, stream_a)
+nano::state_block::state_block (nano::stream_reader & stream_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			stream_a.read (signature);
-			stream_a.read (work, std::endian::big);
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize (stream_a);
 }
 
-nano::state_block::state_block (bool & error_a, boost::property_tree::ptree const & tree_a) :
-	hashables (error_a, tree_a)
+nano::state_block::state_block (boost::property_tree::ptree const & tree_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			auto type_l (tree_a.get<std::string> ("type"));
-			auto signature_l (tree_a.get<std::string> ("signature"));
-			auto work_l (tree_a.get<std::string> ("work"));
-			error_a = type_l != "state";
-			if (!error_a)
-			{
-				error_a = nano::from_string_hex (work_l, work);
-				if (!error_a)
-				{
-					error_a = signature.decode_hex (signature_l);
-				}
-			}
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize_json (tree_a);
 }
 
 std::shared_ptr<nano::block> nano::state_block::clone () const
@@ -1367,25 +1010,15 @@ void nano::state_block::serialize (nano::stream_writer & stream) const
 	stream.write (work, std::endian::big);
 }
 
-bool nano::state_block::deserialize (nano::stream_reader & stream)
+void nano::state_block::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (hashables.account);
-		stream.read (hashables.previous);
-		stream.read (hashables.representative);
-		stream.read (hashables.balance);
-		stream.read (hashables.link);
-		stream.read (signature);
-		stream.read (work, std::endian::big);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (hashables.account);
+	stream.read (hashables.previous);
+	stream.read (hashables.representative);
+	stream.read (hashables.balance);
+	stream.read (hashables.link);
+	stream.read (signature);
+	stream.read (work, std::endian::big);
 }
 
 void nano::state_block::serialize_json (std::string & string_a, bool single_line) const
@@ -1410,50 +1043,30 @@ void nano::state_block::serialize_json (boost::property_tree::ptree & tree) cons
 	tree.put ("work", nano::to_string_hex (work));
 }
 
-bool nano::state_block::deserialize_json (boost::property_tree::ptree const & tree_a)
+void nano::state_block::deserialize_json (boost::property_tree::ptree const & tree)
 {
-	auto error (false);
-	try
+	auto const type_text = tree.get<std::string> ("type");
+	auto const account_text = tree.get<std::string> ("account");
+	auto const previous_text = tree.get<std::string> ("previous");
+	auto const representative_text = tree.get<std::string> ("representative");
+	auto const balance_text = tree.get<std::string> ("balance");
+	auto const link_text = tree.get<std::string> ("link");
+	auto const work_text = tree.get<std::string> ("work");
+	auto const signature_text = tree.get<std::string> ("signature");
+
+	// The decoders return true on error, and the link is either an account or a hash
+	bool const error = type_text != "state"
+	|| hashables.account.decode_account (account_text)
+	|| hashables.previous.decode_hex (previous_text)
+	|| hashables.representative.decode_account (representative_text)
+	|| hashables.balance.decode_dec (balance_text)
+	|| (hashables.link.decode_account (link_text) && hashables.link.decode_hex (link_text))
+	|| nano::from_string_hex (work_text, work)
+	|| signature.decode_hex (signature_text);
+	if (error)
 	{
-		debug_assert (tree_a.get<std::string> ("type") == "state");
-		auto account_l (tree_a.get<std::string> ("account"));
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto representative_l (tree_a.get<std::string> ("representative"));
-		auto balance_l (tree_a.get<std::string> ("balance"));
-		auto link_l (tree_a.get<std::string> ("link"));
-		auto work_l (tree_a.get<std::string> ("work"));
-		auto signature_l (tree_a.get<std::string> ("signature"));
-		error = hashables.account.decode_account (account_l);
-		if (!error)
-		{
-			error = hashables.previous.decode_hex (previous_l);
-			if (!error)
-			{
-				error = hashables.representative.decode_account (representative_l);
-				if (!error)
-				{
-					error = hashables.balance.decode_dec (balance_l);
-					if (!error)
-					{
-						error = hashables.link.decode_account (link_l) && hashables.link.decode_hex (link_l);
-						if (!error)
-						{
-							error = nano::from_string_hex (work_l, work);
-							if (!error)
-							{
-								error = signature.decode_hex (signature_l);
-							}
-						}
-					}
-				}
-			}
-		}
+		throw boost::property_tree::ptree_error{ "Invalid state block" };
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
 }
 
 void nano::state_block::visit (nano::block_visitor & visitor_a) const
@@ -1540,48 +1153,52 @@ void nano::state_block::operator() (nano::object_stream & obs) const
  *
  */
 
-std::shared_ptr<nano::block> nano::deserialize_block_json (boost::property_tree::ptree const & tree_a, nano::block_uniquer * uniquer_a)
+std::shared_ptr<nano::block> nano::deserialize_block_json (boost::property_tree::ptree const & tree, nano::block_uniquer * uniquer)
 {
 	std::shared_ptr<nano::block> result;
-	try
+	auto const type = tree.get<std::string> ("type");
+	if (type == "receive")
 	{
-		auto type (tree_a.get<std::string> ("type"));
-		bool error (false);
-		std::unique_ptr<nano::block> obj;
-		if (type == "receive")
-		{
-			obj = std::make_unique<nano::receive_block> (error, tree_a);
-		}
-		else if (type == "send")
-		{
-			obj = std::make_unique<nano::send_block> (error, tree_a);
-		}
-		else if (type == "open")
-		{
-			obj = std::make_unique<nano::open_block> (error, tree_a);
-		}
-		else if (type == "change")
-		{
-			obj = std::make_unique<nano::change_block> (error, tree_a);
-		}
-		else if (type == "state")
-		{
-			obj = std::make_unique<nano::state_block> (error, tree_a);
-		}
-
-		if (!error)
-		{
-			result = std::move (obj);
-		}
+		result = std::make_shared<nano::receive_block> (tree);
 	}
-	catch (std::runtime_error const &)
+	else if (type == "send")
 	{
+		result = std::make_shared<nano::send_block> (tree);
 	}
-	if (uniquer_a != nullptr)
+	else if (type == "open")
 	{
-		result = uniquer_a->unique (result);
+		result = std::make_shared<nano::open_block> (tree);
+	}
+	else if (type == "change")
+	{
+		result = std::make_shared<nano::change_block> (tree);
+	}
+	else if (type == "state")
+	{
+		result = std::make_shared<nano::state_block> (tree);
+	}
+	else
+	{
+		throw boost::property_tree::ptree_error{ "Unknown block type" };
+	}
+	if (uniquer != nullptr)
+	{
+		result = uniquer->unique (result);
 	}
 	return result;
+}
+
+std::shared_ptr<nano::block> nano::try_deserialize_block_json (boost::property_tree::ptree const & tree)
+{
+	try
+	{
+		return nano::deserialize_block_json (tree);
+	}
+	catch (boost::property_tree::ptree_error const &)
+	{
+		// A field is missing or does not decode, or the type names no block
+	}
+	return nullptr;
 }
 
 void nano::serialize_block (nano::stream_writer & stream, nano::block const & block)
@@ -1592,13 +1209,9 @@ void nano::serialize_block (nano::stream_writer & stream, nano::block const & bl
 
 std::shared_ptr<nano::block> nano::deserialize_block (nano::stream_reader & stream)
 {
-	auto const type = stream.try_read<nano::block_type> ();
-	std::shared_ptr<nano::block> result;
-	if (type)
-	{
-		result = nano::deserialize_block (stream, type.value ());
-	}
-	return result;
+	auto type = nano::block_type::invalid;
+	stream.read (type);
+	return nano::deserialize_block (stream, type);
 }
 
 std::shared_ptr<nano::block> nano::deserialize_block (nano::stream_reader & stream, nano::block_type type, nano::block_uniquer * uniquer)
@@ -1608,39 +1221,53 @@ std::shared_ptr<nano::block> nano::deserialize_block (nano::stream_reader & stre
 	{
 		case nano::block_type::receive:
 		{
-			result = ::deserialize_block<nano::receive_block> (stream);
+			result = nano::make_shared<nano::receive_block> (stream);
 			break;
 		}
 		case nano::block_type::send:
 		{
-			result = ::deserialize_block<nano::send_block> (stream);
+			result = nano::make_shared<nano::send_block> (stream);
 			break;
 		}
 		case nano::block_type::open:
 		{
-			result = ::deserialize_block<nano::open_block> (stream);
+			result = nano::make_shared<nano::open_block> (stream);
 			break;
 		}
 		case nano::block_type::change:
 		{
-			result = ::deserialize_block<nano::change_block> (stream);
+			result = nano::make_shared<nano::change_block> (stream);
 			break;
 		}
 		case nano::block_type::state:
 		{
-			result = ::deserialize_block<nano::state_block> (stream);
+			result = nano::make_shared<nano::state_block> (stream);
 			break;
 		}
 		default:
 		{
-			return {};
+			// The type names no block
+			throw nano::deserialization_error{};
 		}
 	}
-	if (result && uniquer != nullptr)
+	if (uniquer != nullptr)
 	{
 		result = uniquer->unique (result);
 	}
 	return result;
+}
+
+std::shared_ptr<nano::block> nano::try_deserialize_block (nano::stream_reader & stream)
+{
+	try
+	{
+		return nano::deserialize_block (stream);
+	}
+	catch (nano::deserialization_error const &)
+	{
+		// The bytes were cut short or name no block type
+	}
+	return nullptr;
 }
 
 /*
@@ -1671,22 +1298,12 @@ void nano::receive_block::serialize (nano::stream_writer & stream) const
 	stream.write (work, std::endian::little);
 }
 
-bool nano::receive_block::deserialize (nano::stream_reader & stream)
+void nano::receive_block::deserialize (nano::stream_reader & stream)
 {
-	auto error (false);
-	try
-	{
-		stream.read (hashables.previous.bytes);
-		stream.read (hashables.source.bytes);
-		stream.read (signature.bytes);
-		stream.read (work, std::endian::little);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-
-	return error;
+	stream.read (hashables.previous.bytes);
+	stream.read (hashables.source.bytes);
+	stream.read (signature.bytes);
+	stream.read (work, std::endian::little);
 }
 
 void nano::receive_block::serialize_json (std::string & string_a, bool single_line) const
@@ -1707,35 +1324,24 @@ void nano::receive_block::serialize_json (boost::property_tree::ptree & tree) co
 	tree.put ("signature", signature.to_string ());
 }
 
-bool nano::receive_block::deserialize_json (boost::property_tree::ptree const & tree_a)
+void nano::receive_block::deserialize_json (boost::property_tree::ptree const & tree)
 {
-	auto error (false);
-	try
+	auto const type_text = tree.get<std::string> ("type");
+	auto const previous_text = tree.get<std::string> ("previous");
+	auto const source_text = tree.get<std::string> ("source");
+	auto const work_text = tree.get<std::string> ("work");
+	auto const signature_text = tree.get<std::string> ("signature");
+
+	// The decoders return true on error
+	bool const error = type_text != "receive"
+	|| hashables.previous.decode_hex (previous_text)
+	|| hashables.source.decode_hex (source_text)
+	|| nano::from_string_hex (work_text, work)
+	|| signature.decode_hex (signature_text);
+	if (error)
 	{
-		debug_assert (tree_a.get<std::string> ("type") == "receive");
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto source_l (tree_a.get<std::string> ("source"));
-		auto work_l (tree_a.get<std::string> ("work"));
-		auto signature_l (tree_a.get<std::string> ("signature"));
-		error = hashables.previous.decode_hex (previous_l);
-		if (!error)
-		{
-			error = hashables.source.decode_hex (source_l);
-			if (!error)
-			{
-				error = nano::from_string_hex (work_l, work);
-				if (!error)
-				{
-					error = signature.decode_hex (signature_l);
-				}
-			}
-		}
+		throw boost::property_tree::ptree_error{ "Invalid receive block" };
 	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
 }
 
 nano::receive_block::receive_block (nano::block_hash const & previous_a, nano::block_hash const & source_a, nano::raw_key const & prv_a, nano::public_key const & pub_a, uint64_t work_a) :
@@ -1745,43 +1351,14 @@ nano::receive_block::receive_block (nano::block_hash const & previous_a, nano::b
 {
 }
 
-nano::receive_block::receive_block (bool & error_a, nano::stream_reader & stream_a) :
-	hashables (error_a, stream_a)
+nano::receive_block::receive_block (nano::stream_reader & stream_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			stream_a.read (signature);
-			stream_a.read (work, std::endian::little);
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize (stream_a);
 }
 
-nano::receive_block::receive_block (bool & error_a, boost::property_tree::ptree const & tree_a) :
-	hashables (error_a, tree_a)
+nano::receive_block::receive_block (boost::property_tree::ptree const & tree_a)
 {
-	if (!error_a)
-	{
-		try
-		{
-			auto signature_l (tree_a.get<std::string> ("signature"));
-			auto work_l (tree_a.get<std::string> ("work"));
-			error_a = signature.decode_hex (signature_l);
-			if (!error_a)
-			{
-				error_a = nano::from_string_hex (work_l, work);
-			}
-		}
-		catch (std::runtime_error const &)
-		{
-			error_a = true;
-		}
-	}
+	deserialize_json (tree_a);
 }
 
 std::shared_ptr<nano::block> nano::receive_block::clone () const
@@ -1861,37 +1438,6 @@ nano::receive_hashables::receive_hashables (nano::block_hash const & previous_a,
 	previous (previous_a),
 	source (source_a)
 {
-}
-
-nano::receive_hashables::receive_hashables (bool & error_a, nano::stream_reader & stream_a)
-{
-	try
-	{
-		stream_a.read (previous.bytes);
-		stream_a.read (source.bytes);
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
-}
-
-nano::receive_hashables::receive_hashables (bool & error_a, boost::property_tree::ptree const & tree_a)
-{
-	try
-	{
-		auto previous_l (tree_a.get<std::string> ("previous"));
-		auto source_l (tree_a.get<std::string> ("source"));
-		error_a = previous.decode_hex (previous_l);
-		if (!error_a)
-		{
-			error_a = source.decode_hex (source_l);
-		}
-	}
-	catch (std::runtime_error const &)
-	{
-		error_a = true;
-	}
 }
 
 void nano::receive_hashables::hash (nano::blake2b<32> & hasher) const

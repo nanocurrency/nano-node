@@ -242,17 +242,14 @@ TEST (telemetry, deserialize_ignores_extension_bits_above_size_mask)
 	ASSERT_GT (bytes.size (), nano::messages::message_header::size);
 
 	// Set every extension bit above the size mask; the masked payload length must stay unchanged
-	bool error = false;
 	nano::stream_reader header_stream{ std::span{ bytes }.first (nano::messages::message_header::size) };
-	nano::messages::message_header header{ error, header_stream };
-	ASSERT_FALSE (error);
+	nano::messages::message_header header{ header_stream };
 	auto const masked_size = nano::messages::telemetry_ack::size (header);
 	header.extensions |= ~nano::messages::message_header::telemetry_size_mask;
 	ASSERT_EQ (nano::messages::telemetry_ack::size (header), masked_size);
 
 	nano::stream_reader payload_stream{ std::span{ bytes }.subspan (nano::messages::message_header::size) };
-	nano::messages::telemetry_ack received{ error, payload_stream, header };
-	ASSERT_FALSE (error);
+	nano::messages::telemetry_ack received{ payload_stream, header };
 	ASSERT_EQ (received.data, data);
 	ASSERT_TRUE (received.data.unknown_data.empty ());
 	ASSERT_FALSE (received.data.validate_signature ());
