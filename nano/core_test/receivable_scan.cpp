@@ -1,6 +1,16 @@
+#include <nano/lib/blockbuilders.hpp>
+#include <nano/lib/blocks.hpp>
 #include <nano/lib/thread_roles.hpp>
+#include <nano/node/active_elections.hpp>
+#include <nano/node/backlog_scan.hpp>
+#include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/scheduler/component.hpp>
+#include <nano/node/scheduler/manual.hpp>
 #include <nano/node/wallet.hpp>
+#include <nano/secure/ledger.hpp>
+#include <nano/secure/ledger_set_any.hpp>
+#include <nano/secure/ledger_set_cemented.hpp>
 #include <nano/test_common/hooked_wallets_backend.hpp>
 #include <nano/test_common/shared_values.hpp>
 #include <nano/test_common/system.hpp>
@@ -10,6 +20,182 @@
 
 using namespace std::chrono_literals;
 
+namespace
+{
+// Flags of a node that searches only the wallets it is asked to
+nano::node_flags no_periodic_pass ()
+{
+	nano::node_flags flags;
+	flags.disable_search_pending = true;
+	return flags;
+}
+
+// Puts a send of the receive minimum from the genesis account to itself into the ledger, without confirming it
+std::shared_ptr<nano::block> process_send_to_self (nano::test::system & system, nano::node & node)
+{
+	nano::block_builder builder;
+	auto send = builder
+				.state ()
+				.account (nano::dev::genesis_key.pub)
+				.previous (nano::dev::genesis->hash ())
+				.representative (nano::dev::genesis_key.pub)
+				.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
+				.link (nano::dev::genesis_key.pub)
+				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
+				.work (*system.work.generate (nano::dev::genesis->hash ()))
+				.build ();
+	EXPECT_EQ (nano::block_status::progress, node.process (send));
+	return send;
+}
+
+// Sends the receive minimum with the wallet's own key and returns the send
+std::shared_ptr<nano::block> send_minimum (nano::wallet::wallet & wallet, nano::account const & source, nano::account const & destination)
+{
+	auto const amount = wallet.wallets.config.receive_minimum.number ();
+	auto const sent = wallet.send ({ .source = source, .destination = destination, .amount = amount });
+	EXPECT_TRUE (sent);
+	return sent.value ();
+}
+}
+
+/*
+ * The periodic pass searches the wallets by itself, and what it finds is received
+ */
+TEST (receivable_scan, periodic_pass)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.backlog_scan->enable = false;
+	auto & node = *system.add_node (config);
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// Nothing but the scan starts an election for the send
+	auto const send = process_send_to_self (system, node);
+	ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()));
+
+	// Passes go on after that
+	node.stats.clear ();
+	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_receivable) > 1);
+
+	// The send was received in the block after it
+	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
+	auto const receive = node.block (node.latest (nano::dev::genesis_key.pub));
+	ASSERT_NE (nullptr, receive);
+	ASSERT_EQ (receive->sideband ().height, 3);
+	ASSERT_EQ (send->hash (), receive->source ());
+}
+
+/*
+ * A requested search, of one wallet or of all of them, starts an election for a send that is not confirmed yet and receives one that is
+ */
+TEST (receivable_scan, trigger)
+{
+	for (auto all : { false, true })
+	{
+		SCOPED_TRACE (all ? "all wallets" : "one wallet");
+		nano::test::system system;
+		auto config = system.default_config ();
+		config.enable_voting = false;
+		config.backlog_scan->enable = false;
+		auto & node = *system.add_node (config, no_periodic_pass ());
+		auto wallet = system.wallet (0);
+		auto const trigger = [&] () {
+			if (all)
+			{
+				node.wallets.receivable_scan.trigger_all ();
+			}
+			else
+			{
+				EXPECT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+			}
+		};
+		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+		auto const send = process_send_to_self (system, node);
+
+		// The send is not confirmed, so the search starts an election
+		ASSERT_TRUE (node.active.empty ());
+		trigger ();
+		std::shared_ptr<nano::election> election;
+		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
+
+		// Without the key in the wallet its confirmation does not bring a receive
+		ASSERT_TRUE (wallet->remove_account (nano::dev::genesis_key.pub));
+		election->force_confirm ();
+		ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()) && node.active.empty ());
+		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+		ASSERT_EQ (2, node.ledger.block_count ());
+
+		// Now that it is confirmed, the search receives it in the block after it
+		trigger ();
+		ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
+		auto const receive = node.block (node.latest (nano::dev::genesis_key.pub));
+		ASSERT_NE (nullptr, receive);
+		ASSERT_EQ (receive->sideband ().height, 3);
+		ASSERT_EQ (send->hash (), receive->source ());
+	}
+}
+
+/*
+ * A search is refused for a locked wallet and for one that was destroyed, each with its own reason
+ */
+TEST (receivable_scan, trigger_refused)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	auto & scan = node.wallets.receivable_scan;
+	auto const id = nano::random_wallet_id ();
+	auto wallet = node.wallets.create (id).value ();
+
+	// Unlocked, the wallet is searched
+	ASSERT_TRUE (scan.trigger (*wallet));
+
+	// Locked, it is not
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, scan.trigger (*wallet).error ());
+
+	// Nor is it once it was destroyed
+	ASSERT_TRUE (node.wallets.destroy (id));
+	ASSERT_EQ (nano::error_wallet::wallet_not_found, scan.trigger (*wallet).error ());
+}
+
+/*
+ * A search that is requested once the scan has stopped is refused, as nothing would run it
+ */
+TEST (receivable_scan, refused_after_stop)
+{
+	nano::test::system system (1);
+	auto & scan = system.nodes[0]->wallets.receivable_scan;
+	auto const wallet = system.wallet (0);
+	ASSERT_TRUE (scan.trigger (*wallet));
+
+	scan.stop ();
+	ASSERT_EQ (nano::error_wallet::action_cancelled, scan.trigger (*wallet).error ());
+}
+
+/*
+ * Unlocking a wallet brings a search of it, which receives what was sent to its accounts before
+ */
+TEST (receivable_scan, unlock)
+{
+	nano::test::system system;
+	auto & node = *system.add_node (system.default_config (), no_periodic_pass ());
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// The wallet gets the account only after the send to it is confirmed, so its confirmation does not bring a receive
+	nano::keypair key;
+	auto const send = send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	ASSERT_TIMELY (10s, node.block_confirmed (send->hash ()));
+	ASSERT_TIMELY (10s, node.active.empty ());
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv));
+
+	// The unlock receives it
+	wallet->lock ();
+	ASSERT_TRUE (wallet->enter_password (""));
+	ASSERT_TIMELY_EQ (10s, node.balance (key.pub), node.config.receive_minimum.number ());
+}
+
 /*
  * A search runs on the scan's own thread, which is there also when the periodic pass is turned off
  * However long it takes, it holds up neither the unlock that requests it nor the actions of the wallets
@@ -17,9 +203,7 @@ using namespace std::chrono_literals;
 TEST (receivable_scan, search_holds_up_no_action)
 {
 	nano::test::system system;
-	nano::node_flags flags;
-	flags.disable_search_pending = true;
-	auto & node = *system.add_node (system.default_config (), flags);
+	auto & node = *system.add_node (system.default_config (), no_periodic_pass ());
 	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
 
 	// Wallets on a backend that holds the scan once it has begun to read a wallet and lets every other thread pass
@@ -52,17 +236,178 @@ TEST (receivable_scan, search_holds_up_no_action)
 }
 
 /*
- * A search that is requested once the scan has stopped is refused, as nothing would run it
+ * A wallet that is destroyed while it waits for its search is passed over, and the wallets behind it are searched
  */
-TEST (receivable_scan, refused_after_stop)
+TEST (receivable_scan, destroyed_while_waiting)
 {
-	nano::test::system system (1);
-	auto & scan = system.nodes[0]->wallets.receivable_scan;
-	auto const wallet = system.wallet (0);
-	ASSERT_TRUE (scan.trigger (*wallet));
+	nano::test::system system;
+	auto & node = *system.add_node (system.default_config (), no_periodic_pass ());
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
 
-	scan.stop ();
-	ASSERT_EQ (nano::error_wallet::action_cancelled, scan.trigger (*wallet).error ());
+	// Wallets on a backend that counts the searches, each of which reads its wallet once, and holds the first of them
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	nano::test::shared_counter searches;
+	nano::test::shared_gate gate;
+	backend.after_begin_read = [searches, gate] () {
+		if (nano::thread_role::get () == nano::thread_role::name::wallet_receivable)
+		{
+			searches.inc ();
+			EXPECT_TRUE (gate.wait ());
+		}
+	};
+
+	// The search of the default wallet is the one that is held
+	ASSERT_TRUE (wallets.receivable_scan.trigger (*wallets.open (wallets.wallet_ids ().front ())));
+	wallets.start ();
+	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
+
+	// Two more wallets wait behind it, the first of which is destroyed
+	auto const id = nano::random_wallet_id ();
+	auto destroyed = wallets.create (id).value ();
+	auto kept = wallets.create (nano::random_wallet_id ()).value ();
+	ASSERT_TRUE (wallets.receivable_scan.trigger (*destroyed));
+	ASSERT_TRUE (wallets.receivable_scan.trigger (*kept));
+	ASSERT_TRUE (wallets.destroy (id));
+
+	// Only the other one is searched
+	gate.open ();
+	ASSERT_TIMELY_EQ (5s, 2, searches.value ());
+	wallets.stop ();
+	ASSERT_EQ (2, searches.value ());
+}
+
+/*
+ * A search receives a send to an account that the wallet got only after the send was made
+ */
+TEST (receivable_scan, receive)
+{
+	nano::test::system system;
+	auto & node = *system.add_node (system.default_config (), no_periodic_pass ());
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	nano::keypair key;
+	send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv));
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+	ASSERT_TIMELY_EQ (10s, node.balance (key.pub), node.config.receive_minimum.number ());
+}
+
+/*
+ * A search receives every send to an account, also when two of them come from the same one
+ */
+TEST (receivable_scan, receive_same_source)
+{
+	nano::test::system system;
+	auto & node = *system.add_node (system.default_config (), no_periodic_pass ());
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	nano::keypair key;
+	send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv));
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+	ASSERT_TIMELY_EQ (10s, node.balance (key.pub), 2 * node.config.receive_minimum.number ());
+}
+
+/*
+ * A search receives the sends to an account from two different ones
+ */
+TEST (receivable_scan, receive_several_sources)
+{
+	nano::test::system system;
+	auto & node = *system.add_node (system.default_config (), no_periodic_pass ());
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// The second source gets its balance from the first, which is received as soon as it is confirmed
+	nano::keypair source;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv));
+	send_minimum (*wallet, nano::dev::genesis_key.pub, source.pub);
+	ASSERT_TIMELY_EQ (10s, node.balance (source.pub), node.config.receive_minimum.number ());
+
+	nano::keypair key;
+	send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	send_minimum (*wallet, source.pub, key.pub);
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv));
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+	ASSERT_TIMELY_EQ (10s, node.balance (key.pub), 2 * node.config.receive_minimum.number ());
+}
+
+/*
+ * A search receives sends that were confirmed before the wallet had their account, without another election for them
+ */
+TEST (receivable_scan, receive_confirmed)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.enable_voting = false; // Leaves it to the test to confirm the sends
+	config.backlog_scan->enable = false;
+	auto & node = *system.add_node (config, no_periodic_pass ());
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// Two sends that are confirmed in the ledger alone, so that nothing but a search receives them
+	nano::keypair key;
+	auto const send1 = send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	auto const send2 = send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	nano::test::confirm (node.ledger, { send1, send2 });
+
+	// Stopped, the scheduler keeps every election that it is asked for in its queue
+	node.scheduler.manual.stop ();
+
+	// Both sends are received, which takes a search that has been over both of them, and no election was asked for
+	ASSERT_TRUE (wallet->insert_adhoc (key.prv));
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+	ASSERT_TIMELY_EQ (5s, node.balance (key.pub), 2 * node.config.receive_minimum.number ());
+	ASSERT_FALSE (node.scheduler.manual.contains (send1->hash ()));
+	ASSERT_FALSE (node.scheduler.manual.contains (send2->hash ()));
+}
+
+/*
+ * A search receives a send whose block has been pruned from the ledger since it was confirmed
+ */
+TEST (receivable_scan, receive_pruned)
+{
+	nano::test::system system;
+
+	// The first node makes and confirms the blocks, the second one prunes them and searches
+	auto config1 = system.default_config ();
+	config1.backlog_scan->enable = false;
+	auto & node1 = *system.add_node (config1);
+	auto config2 = system.default_config ();
+	config2.enable_voting = false; // Remove after allowing pruned voting
+	auto flags2 = no_periodic_pass ();
+	flags2.enable_pruning = true;
+	flags2.disable_topo_index = true; // Topo index is incompatible with pruning
+	auto & node2 = *system.add_node (config2, flags2);
+	auto wallet1 = system.wallet (0);
+	auto wallet2 = system.wallet (1);
+	ASSERT_TRUE (wallet1->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// Two sends that both nodes have cemented
+	nano::keypair key;
+	auto const send1 = send_minimum (*wallet1, nano::dev::genesis_key.pub, key.pub);
+	auto const send2 = send_minimum (*wallet1, nano::dev::genesis_key.pub, key.pub);
+	ASSERT_TIMELY (10s, node1.active.empty () && node2.active.empty ());
+	ASSERT_TIMELY (5s, node1.ledger.cemented.block_exists_or_pruned (node1.ledger.tx_begin_read (), send2->hash ()));
+	ASSERT_TIMELY_EQ (5s, node2.ledger.cemented_count (), 3);
+	ASSERT_TRUE (wallet1->remove_account (nano::dev::genesis_key.pub));
+
+	// The second node prunes the first of them
+	{
+		auto transaction = node2.ledger.tx_begin_write ();
+		ASSERT_EQ (1, node2.ledger.pruning_action (transaction, send1->hash (), 1));
+	}
+	ASSERT_EQ (1, node2.ledger.pruned_count ());
+	ASSERT_TRUE (node2.block_or_pruned_exists (send1->hash ()));
+
+	// Its wallet receives both
+	ASSERT_TRUE (wallet2->insert_adhoc (key.prv));
+	ASSERT_TRUE (node2.wallets.receivable_scan.trigger (*wallet2));
+	ASSERT_TIMELY_EQ (10s, node2.balance (key.pub), 2 * node2.config.receive_minimum.number ());
 }
 
 /*

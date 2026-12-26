@@ -1287,58 +1287,6 @@ TEST (wallet, epoch_2_receive_unopened)
 	ASSERT_LT (tries, max_tries);
 }
 
-TEST (wallet, search_receivable)
-{
-	nano::test::system system;
-	nano::node_config config = system.default_config ();
-	config.enable_voting = false;
-	config.backlog_scan->enable = false;
-	nano::node_flags flags;
-	flags.disable_search_pending = true;
-	auto & node (*system.add_node (config, flags));
-	auto & wallet (*system.wallet (0));
-
-	wallet.insert_adhoc (nano::dev::genesis_key.prv);
-	nano::block_builder builder;
-	auto send = builder.state ()
-				.account (nano::dev::genesis_key.pub)
-				.previous (nano::dev::genesis->hash ())
-				.representative (nano::dev::genesis_key.pub)
-				.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-				.link (nano::dev::genesis_key.pub)
-				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
-				.work (*system.work.generate (nano::dev::genesis->hash ()))
-				.build ();
-	ASSERT_EQ (nano::block_status::progress, node.process (send));
-
-	// Pending search should start an election
-	ASSERT_TRUE (node.active.empty ());
-	ASSERT_TRUE (node.wallets.receivable_scan.trigger (wallet));
-	std::shared_ptr<nano::election> election;
-	ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
-
-	// Erase the key so the confirmation does not trigger an automatic receive
-	ASSERT_TRUE (wallet.remove_account (nano::dev::genesis_key.pub));
-
-	// Now confirm the election
-	election->force_confirm ();
-
-	ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()) && node.active.empty ());
-
-	// Re-insert the key
-	wallet.insert_adhoc (nano::dev::genesis_key.prv);
-
-	// Pending search should create the receive block
-	ASSERT_EQ (2, node.ledger.block_count ());
-	ASSERT_TRUE (node.wallets.receivable_scan.trigger (wallet));
-	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
-	auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
-	auto receive = node.block (receive_hash);
-	ASSERT_NE (nullptr, receive);
-	ASSERT_EQ (receive->sideband ().height, 3);
-	ASSERT_EQ (send->hash (), receive->source ());
-}
-
 TEST (wallet, receive_pruned)
 {
 	nano::test::system system;
@@ -2456,23 +2404,6 @@ TEST (wallet_store, fetch_unavailable)
 	{
 		ASSERT_EQ (nano::error_wallet::account_not_found, wallet.fetch (transaction, nano::account{ special }).error ()) << special;
 	}
-}
-
-/*
- * A locked wallet refuses to search for receivables and names the lock as the reason
- */
-TEST (wallet, search_receivable_locked)
-{
-	nano::test::system system (1);
-	auto wallet = system.wallet (0);
-
-	// Unlocked, the wallet searches
-	auto & scan = system.nodes[0]->wallets.receivable_scan;
-	ASSERT_TRUE (scan.trigger (*wallet));
-
-	// Locked, it does not
-	wallet->lock ();
-	ASSERT_EQ (nano::error_wallet::wallet_locked, scan.trigger (*wallet).error ());
 }
 
 /*

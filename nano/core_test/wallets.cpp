@@ -6,9 +6,6 @@
 #include <nano/lib/result.hpp>
 #include <nano/lib/thread_roles.hpp>
 #include <nano/lib/walletconfig.hpp>
-#include <nano/node/active_elections.hpp>
-#include <nano/node/backlog_scan.hpp>
-#include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
@@ -309,78 +306,6 @@ TEST (wallets, exists)
 	ASSERT_TRUE (node.wallets.exists (key2.pub));
 }
 
-TEST (wallets, search_receivable)
-{
-	for (auto search_all : { false, true })
-	{
-		nano::test::system system;
-		nano::node_config config = system.default_config ();
-		config.enable_voting = false;
-		config.backlog_scan->enable = false;
-		nano::node_flags flags;
-		flags.disable_search_pending = true;
-		auto & node (*system.add_node (config, flags));
-
-		auto wallets = node.wallets.all_wallets ();
-		ASSERT_EQ (1, wallets.size ());
-		auto wallet = wallets.begin ()->second;
-
-		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-		nano::block_builder builder;
-		auto send = builder.state ()
-					.account (nano::dev::genesis_key.pub)
-					.previous (nano::dev::genesis->hash ())
-					.representative (nano::dev::genesis_key.pub)
-					.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-					.link (nano::dev::genesis_key.pub)
-					.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
-					.work (*system.work.generate (nano::dev::genesis->hash ()))
-					.build ();
-		ASSERT_EQ (nano::block_status::progress, node.process (send));
-
-		// Pending search should start an election
-		ASSERT_TRUE (node.active.empty ());
-		if (search_all)
-		{
-			node.wallets.receivable_scan.trigger_all ();
-		}
-		else
-		{
-			ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
-		}
-		std::shared_ptr<nano::election> election;
-		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
-
-		// Erase the key so the confirmation does not trigger an automatic receive
-		ASSERT_TRUE (wallet->remove_account (nano::dev::genesis_key.pub));
-
-		// Now confirm the election
-		election->force_confirm ();
-
-		ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()) && node.active.empty ());
-
-		// Re-insert the key
-		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-
-		// Pending search should create the receive block
-		ASSERT_EQ (2, node.ledger.block_count ());
-		if (search_all)
-		{
-			node.wallets.receivable_scan.trigger_all ();
-		}
-		else
-		{
-			ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
-		}
-		ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
-		auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
-		auto receive = node.block (receive_hash);
-		ASSERT_NE (nullptr, receive);
-		ASSERT_EQ (receive->sideband ().height, 3);
-		ASSERT_EQ (send->hash (), receive->source ());
-	}
-}
-
 // Test that the background reps scanning thread automatically detects new representatives
 TEST (wallets, rep_scan)
 {
@@ -436,52 +361,6 @@ TEST (wallets, rep_scan)
 	ASSERT_TRUE (reps.exists (key.pub));
 }
 
-// Test that the background receivable scanning thread automatically processes receivables
-TEST (wallets, receivable_scan)
-{
-	nano::test::system system;
-	nano::node_config config = system.default_config ();
-	config.backlog_scan->enable = false;
-	auto & node = *system.add_node (config);
-
-	auto wallet = system.wallet (0);
-	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-
-	// Create a send block to self (creates a receivable)
-	nano::block_builder builder;
-	auto send = builder
-				.state ()
-				.account (nano::dev::genesis_key.pub)
-				.previous (nano::dev::genesis->hash ())
-				.representative (nano::dev::genesis_key.pub)
-				.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-				.link (nano::dev::genesis_key.pub)
-				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
-				.work (*system.work.generate (nano::dev::genesis->hash ()))
-				.build ();
-	ASSERT_EQ (nano::block_status::progress, node.process (send));
-
-	// Confirm the send block (receivable scan only processes confirmed blocks)
-	ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()));
-
-	// Clear stats and wait for the receivable scan loop to run
-	node.stats.clear ();
-	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_receivable) > 1);
-
-	// Verify the background scan automatically created the receive block
-	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
-
-	// Verify the receive block exists
-	auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
-	auto receive = node.block (receive_hash);
-	ASSERT_NE (nullptr, receive);
-	ASSERT_EQ (receive->sideband ().height, 3);
-	ASSERT_EQ (send->hash (), receive->source ());
-}
-
-/*
- * Signer with no representatives should not invoke the callback
- */
 TEST (wallets, signer_none)
 {
 	nano::test::system system (1);
