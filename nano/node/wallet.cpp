@@ -919,17 +919,19 @@ auto wallet_store::entries (nano::wallet::transaction const & transaction) const
  * wallet
  */
 
-wallet::wallet (nano::wallet::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, std::string const & wallet_a) :
+wallet::wallet (nano::wallet::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, nano::wallet_id const & id_a) :
+	id (id_a),
 	lock_observer ([] (bool, bool) {}),
-	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.random_representative (), wallets_a.config.password_fanout, wallet_a),
+	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.random_representative (), wallets_a.config.password_fanout, id_a.to_string ()),
 	wallets (wallets_a),
 	logger (wallets_a.logger)
 {
 }
 
-wallet::wallet (nano::wallet::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, std::string const & wallet_a, std::string const & json) :
+wallet::wallet (nano::wallet::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, nano::wallet_id const & id_a, std::string const & json) :
+	id (id_a),
 	lock_observer ([] (bool, bool) {}),
-	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.password_fanout, wallet_a, json),
+	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.password_fanout, id_a.to_string (), json),
 	wallets (wallets_a),
 	logger (wallets_a.logger)
 {
@@ -2212,7 +2214,7 @@ nano::logger & logger_a) :
 			release_assert (!items.lock ()->contains (*id));
 			try
 			{
-				auto wallet_l = std::make_shared<wallet> (transaction, *this, text);
+				auto wallet_l = std::make_shared<wallet> (transaction, *this, *id);
 				items.lock ()->insert_or_assign (*id, wallet_l);
 			}
 			catch (std::exception const & ex)
@@ -2343,7 +2345,7 @@ std::shared_ptr<wallet> wallets::open (nano::wallet_id const & id)
 auto wallets::create (nano::wallet_id const & id) -> result<std::shared_ptr<wallet>>
 {
 	return create_impl (id, [this, &id] (nano::wallet::write_transaction & transaction) {
-		auto created = std::make_shared<wallet> (transaction, *this, id.to_string ());
+		auto created = std::make_shared<wallet> (transaction, *this, id);
 		debug_assert (created->store.valid_password (transaction));
 		return created;
 	});
@@ -2352,7 +2354,7 @@ auto wallets::create (nano::wallet_id const & id) -> result<std::shared_ptr<wall
 auto wallets::create_from_json (nano::wallet_id const & id, std::string const & json) -> result<std::shared_ptr<wallet>>
 {
 	return create_impl (id, [this, &id, &json] (nano::wallet::write_transaction & transaction) {
-		return std::make_shared<wallet> (transaction, *this, id.to_string (), json);
+		return std::make_shared<wallet> (transaction, *this, id, json);
 	});
 }
 
@@ -2458,7 +2460,7 @@ void wallets::reload ()
 		{
 			try
 			{
-				auto wallet_l = std::make_shared<wallet> (transaction, *this, text);
+				auto wallet_l = std::make_shared<wallet> (transaction, *this, *id);
 				items.lock ()->insert_or_assign (*id, wallet_l);
 			}
 			catch (std::exception const & ex)

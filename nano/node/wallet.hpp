@@ -341,8 +341,8 @@ public:
 	using send_callback = std::function<void (result<send_result> const &)>;
 
 public:
-	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path);
-	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
+	wallet (nano::wallet::write_transaction &, wallets &, nano::wallet_id const & id);
+	wallet (nano::wallet::write_transaction &, wallets &, nano::wallet_id const & id, std::string const & json);
 
 	// Password and lock management
 	// Unlocks a wallet that still has the empty password it was created with
@@ -446,6 +446,9 @@ public:
 	void write_backup (std::filesystem::path const & path);
 
 public:
+	// Id the wallet is listed under
+	nano::wallet_id const id;
+
 	// Told the outcome of every password attempt, in the order of the attempts: whether the wallet is locked, and whether the password was empty
 	// Runs within the attempt, so it must not enter a password or lock the wallet itself
 	std::function<void (bool, bool)> lock_observer;

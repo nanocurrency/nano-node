@@ -3373,3 +3373,36 @@ TEST (wallets, reload_disabled)
 	ASSERT_TIMELY (10s, reloading.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_reload) >= 2);
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_reload));
 }
+
+/*
+ * A wallet knows the id it is listed under, whichever way it came to be: created, made from an export, loaded with the store or found by a reload
+ */
+TEST (wallets, wallet_knows_id)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Two wallets made through the first instance, one of them from the export of the other
+	auto wallets1 = make_wallets (node);
+	auto const created = wallets1.create (nano::random_wallet_id ()).value ();
+	std::string json;
+	created->serialize_json (json);
+	ASSERT_TRUE (wallets1.create_from_json (nano::random_wallet_id (), json));
+
+	// The second instance loads these two, and the first one finds another that is made through the second
+	auto wallets2 = make_wallets (node);
+	ASSERT_TRUE (wallets2.create (nano::random_wallet_id ()));
+	wallets1.reload ();
+
+	// Both list the same four wallets, the default one included
+	for (auto const * wallets : { &wallets1, &wallets2 })
+	{
+		auto const listed = wallets->all_wallets ();
+		ASSERT_EQ (4, listed.size ());
+		for (auto const & [id, wallet] : listed)
+		{
+			ASSERT_EQ (id, wallet->id);
+		}
+	}
+}
