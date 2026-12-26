@@ -14,6 +14,7 @@
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 
+#include <algorithm>
 #include <optional>
 
 namespace nano::wallet
@@ -127,59 +128,78 @@ void receivable_scan::run ()
 
 void receivable_scan::search (nano::wallet_id const & id)
 {
+	std::optional<nano::pending_key> next = nano::pending_key{};
+	while (next)
+	{
+		next = search_batch (id, next.value ());
+	}
+}
+
+std::optional<nano::pending_key> receivable_scan::search_batch (nano::wallet_id const & id, nano::pending_key const & start)
+{
+	// At least one, so that every batch gets further
+	auto const batch_size = std::max<std::size_t> (config.batch_size, 1);
+
 	// Destroyed since its search was requested or the pass began
 	auto const wallet = wallets.open (id);
 	if (wallet == nullptr)
 	{
-		return;
+		return std::nullopt;
 	}
 
-	// Snapshot what to search, so that the ledger walk below holds no wallet transaction
-	auto const signing = wallet->signing_accounts ();
+	// Read ahead of the ledger, so that the wallet transaction is over by then
+	auto const signing = wallet->signing_accounts (start.account, batch_size);
 	if (!signing)
 	{
 		if (signing.error () == nano::error_wallet::wallet_locked)
 		{
 			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet {} is locked. Blocks won't be auto-received until the wallet is unlocked", id);
 		}
-		return;
+		return std::nullopt;
 	}
-	auto const & [accounts, representative] = signing.value ();
 
-	logger.debug (nano::log::type::wallet, "Beginning receivable block search in wallet: {}", id);
-
-	std::optional<nano::pending_key> next = nano::pending_key{};
-	while (next)
+	if (start == nano::pending_key{})
 	{
-		auto const ledger_txn = ledger.tx_begin_read ();
-		auto const batch = find_receivables (ledger, ledger_txn, accounts, next.value (), wallets.get_receive_minimum ().number (), batch_size);
-		for (auto const & receivable : batch.found)
-		{
-			logger.info (nano::log::type::wallet, "Found a receivable block: {} ({}) for account: {} from: {}",
-			receivable.send_hash,
-			receivable.confirmed ? "confirmed" : "unconfirmed",
-			receivable.account,
-			receivable.source);
+		logger.debug (nano::log::type::wallet, "Beginning receivable block search in wallet: {}", id);
+	}
 
-			if (receivable.confirmed)
+	auto const ledger_txn = ledger.tx_begin_read ();
+	auto const batch = find_receivables (ledger, ledger_txn, signing.value ().accounts, start, wallets.get_receive_minimum ().number (), batch_size);
+	for (auto const & receivable : batch.found)
+	{
+		logger.info (nano::log::type::wallet, "Found a receivable block: {} ({}) for account: {} from: {}",
+		receivable.send_hash,
+		receivable.confirmed ? "confirmed" : "unconfirmed",
+		receivable.account,
+		receivable.source);
+
+		if (receivable.confirmed)
+		{
+			// Receive confirmed block
+			wallet->receive_async ({ .account = receivable.account, .send_hash = receivable.send_hash, .amount = receivable.amount, .representative = signing.value ().representative }, [] (auto const &) {});
+		}
+		else if (!node.cementing_set.contains (receivable.send_hash))
+		{
+			auto block = ledger.any.block_get (ledger_txn, receivable.send_hash);
+			if (block)
 			{
-				// Receive confirmed block
-				wallet->receive_async ({ .account = receivable.account, .send_hash = receivable.send_hash, .amount = receivable.amount, .representative = representative }, [] (auto const &) {});
-			}
-			else if (!node.cementing_set.contains (receivable.send_hash))
-			{
-				auto block = ledger.any.block_get (ledger_txn, receivable.send_hash);
-				if (block)
-				{
-					// Request confirmation for block which is not being processed yet
-					node.start_election (block);
-				}
+				// Request confirmation for block which is not being processed yet
+				node.start_election (block);
 			}
 		}
-		next = batch.next;
 	}
 
-	logger.debug (nano::log::type::wallet, "Receivable block search phase complete in wallet: {}", id);
+	// Goes on within the accounts read here, or with the wallet's entries after them
+	auto next = batch.next;
+	if (!next && signing.value ().next)
+	{
+		next = nano::pending_key{ signing.value ().next.value (), 0 };
+	}
+	if (!next)
+	{
+		logger.debug (nano::log::type::wallet, "Receivable block search phase complete in wallet: {}", id);
+	}
+	return next;
 }
 
 nano::container_info receivable_scan::container_info () const
@@ -195,6 +215,7 @@ nano::container_info receivable_scan::container_info () const
 nano::error receivable_scan_config::serialize (nano::tomlconfig & toml) const
 {
 	toml.put ("enable", enable, "Search all wallets periodically for sends they have not received yet. When this is off, a wallet is still searched when it is unlocked and when an RPC or the Qt wallet requests it. The --disable_search_pending flag turns this off for a run.\ntype:bool");
+	toml.put ("batch_size", batch_size, "Number of accounts and receivables a search reads at a time, each batch in transactions of its own.\ntype:uint64");
 
 	return toml.get_error ();
 }
@@ -202,6 +223,7 @@ nano::error receivable_scan_config::serialize (nano::tomlconfig & toml) const
 nano::error receivable_scan_config::deserialize (nano::tomlconfig & toml)
 {
 	toml.get ("enable", enable);
+	toml.get ("batch_size", batch_size);
 
 	return toml.get_error ();
 }

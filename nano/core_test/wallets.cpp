@@ -1591,7 +1591,7 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->entries ().error ());
 
 	// The accounts to search for receivables are refused for the same reason, and so is the search
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->signing_accounts ().error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->signing_accounts (/* start */ 0, /* max_count */ 1000).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.receivable_scan.trigger (*wallet).error ());
 
 	// Exports produce nothing
@@ -1857,7 +1857,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.fetch_prv (key.pub); },
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.get_work (key.pub); },
 		[] (nano::wallet::wallet & wallet) { wallet.deterministic_check (/* index */ 0); },
-		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.signing_accounts (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.signing_accounts (/* start */ 0, /* max_count */ 1000); },
 		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.entries (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },

@@ -1958,8 +1958,10 @@ std::vector<nano::account> wallet::accounts () const
 	return store.accounts (wallet_txn.value ());
 }
 
-auto wallet::signing_accounts () const -> result<signing_accounts_result>
+auto wallet::signing_accounts (nano::account const & start, std::size_t max_count) const -> result<signing_accounts_result>
 {
+	debug_assert (max_count > 0);
+
 	auto const wallet_txn = tx_begin_read ();
 	if (!wallet_txn)
 	{
@@ -1973,8 +1975,17 @@ auto wallet::signing_accounts () const -> result<signing_accounts_result>
 
 	signing_accounts_result signing;
 	signing.representative = store.representative (wallet_txn.value ());
-	for (auto i = store.begin (wallet_txn.value ()), n = store.end (wallet_txn.value ()); i != n; ++i)
+
+	// The special entries come ahead of all accounts and are skipped
+	auto const first = std::max (start, nano::account{ static_cast<uint64_t> (wallet_store::special_count) });
+	std::size_t count = 0;
+	for (auto i = store.begin (wallet_txn.value (), first), n = store.end (wallet_txn.value ()); i != n; ++i)
 	{
+		if (count++ >= max_count)
+		{
+			signing.next = i->first;
+			break;
+		}
 		// A watch-only account has no key to sign with
 		if (store.key_type (i->second) != key_type::watch)
 		{

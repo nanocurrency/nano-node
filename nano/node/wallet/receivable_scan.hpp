@@ -4,9 +4,11 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/node/fwd.hpp>
 #include <nano/node/wallet/receivable_scan_index.hpp>
+#include <nano/secure/pending_info.hpp>
 #include <nano/wallet/wallet_result.hpp>
 
 #include <cstddef>
+#include <optional>
 #include <thread>
 
 namespace nano::wallet
@@ -19,6 +21,7 @@ public:
 
 public:
 	bool enable{ true }; // Search all wallets periodically, a search that is requested runs either way
+	std::size_t batch_size{ 1000 }; // Accounts and receivables a search reads at a time, each batch in transactions of its own
 };
 
 /**
@@ -28,10 +31,6 @@ public:
  */
 class receivable_scan final
 {
-private:
-	// Accounts and receivables read in one ledger transaction, which is renewed after that many also within an account
-	static std::size_t constexpr batch_size{ 1000 };
-
 public:
 	receivable_scan (receivable_scan_config const &, nano::wallet::wallets &, nano::node &, nano::ledger &, nano::network_params const &, nano::stats &, nano::logger &);
 	~receivable_scan ();
@@ -58,6 +57,8 @@ private:
 	void run ();
 	// Searches the accounts the wallet can sign for, unless it is locked or destroyed by now
 	void search (nano::wallet_id const &);
+	// Reads one batch of the wallet's search from start on and has what it finds received or confirmed, returns where the next batch starts
+	std::optional<nano::pending_key> search_batch (nano::wallet_id const &, nano::pending_key const & start);
 
 private:
 	nano::wallet::receivable_scan_index index;

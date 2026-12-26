@@ -333,6 +333,7 @@ public:
 	{
 		std::deque<nano::account> accounts; // Accounts the wallet can sign for, in ascending order
 		nano::account representative; // Representative the wallet opens new accounts with
+		std::optional<nano::account> next; // Where to read on, none when there are no more entries
 	};
 
 	// Called with the block a queued action made, or the reason it made none
@@ -373,8 +374,8 @@ public:
 	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;
-	// Accounts the wallet can sign for and the representative it opens new ones with, which a locked wallet refuses
-	[[nodiscard]] auto signing_accounts () const -> result<signing_accounts_result>;
+	// Reads up to max_count entries from start on and returns the accounts among them that the wallet can sign for, which a locked wallet refuses
+	[[nodiscard]] auto signing_accounts (nano::account const & start, std::size_t max_count) const -> result<signing_accounts_result>;
 	// Copies every entry out of the store, the special ones included, wallet_not_found once the wallet is destroyed
 	[[nodiscard]] auto entries () const -> result<std::deque<nano::wallet::wallet_store::entry>>;
 	// Whether the wallet holds the account, with a key or watch-only

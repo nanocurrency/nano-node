@@ -472,3 +472,40 @@ TEST (receivable_scan, pass_disabled)
 	ASSERT_TRUE (by_config.wallets.receivable_scan.trigger (*wallet));
 	ASSERT_TIMELY (5s, by_config.block_confirmed (send->hash ()));
 }
+
+/*
+ * A search that reads one account or receivable at a time still receives every send to the accounts of its wallet, and none to one the wallet only watches
+ */
+TEST (receivable_scan, smallest_batches)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.wallets->receivable_scan.batch_size = 1;
+	config.enable_voting = false; // Leaves it to the test to confirm the sends
+	auto & node = *system.add_node (config, no_periodic_pass ());
+	auto wallet = system.wallet (0);
+	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
+
+	// Two sends to each of three accounts and one to a fourth, which are confirmed in the ledger alone, so that nothing but a search receives them
+	std::vector<nano::keypair> const keys (3);
+	nano::keypair const watched;
+	for (auto const & key : keys)
+	{
+		send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+		send_minimum (*wallet, nano::dev::genesis_key.pub, key.pub);
+	}
+	auto const last = send_minimum (*wallet, nano::dev::genesis_key.pub, watched.pub);
+	nano::test::confirm (node.ledger, last);
+	for (auto const & key : keys)
+	{
+		ASSERT_TRUE (wallet->insert_adhoc (key.prv));
+	}
+	ASSERT_TRUE (wallet->insert_watch (watched.pub));
+
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
+	for (auto const & key : keys)
+	{
+		ASSERT_TIMELY_EQ (10s, node.balance (key.pub), 2 * node.config.receive_minimum.number ());
+	}
+	ASSERT_EQ (0, node.balance (watched.pub));
+}

@@ -3128,3 +3128,54 @@ TEST (wallet, enter_password_during_write)
 	write_txn.commit ();
 	attempts.get ();
 }
+
+/*
+ * The accounts a wallet can sign for are read in portions of any size, which together are all of them in ascending order
+ * Watch-only accounts are left out, but count for a portion's size, and a locked wallet refuses
+ */
+TEST (wallet, signing_accounts)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+
+	// Keys of both kinds and accounts that are only watched
+	std::deque<nano::account> expected;
+	for (auto i = 0; i < 3; ++i)
+	{
+		expected.push_back (wallet->insert_adhoc (nano::keypair ().prv, nano::wallet::next_work::on_demand).value ());
+		expected.push_back (wallet->insert_deterministic (nano::wallet::next_work::on_demand).value ());
+		ASSERT_TRUE (wallet->insert_watch (nano::keypair ().pub));
+	}
+	std::ranges::sort (expected);
+	auto const entries = wallet->accounts ().size ();
+	ASSERT_EQ (9, entries);
+
+	// Portions from one entry up to all of them, the last of which knows that it is
+	for (std::size_t max_count = 1; max_count <= entries; ++max_count)
+	{
+		SCOPED_TRACE (max_count);
+		std::deque<nano::account> accounts;
+		std::size_t portions = 0;
+		std::optional<nano::account> next = nano::account{ 0 };
+		while (next)
+		{
+			auto const portion = wallet->signing_accounts (next.value (), max_count).value ();
+			ASSERT_LE (portion.accounts.size (), max_count);
+			ASSERT_EQ (wallet->get_representative (), portion.representative);
+			std::ranges::copy (portion.accounts, std::back_inserter (accounts));
+			++portions;
+			next = portion.next;
+		}
+		ASSERT_EQ (expected, accounts);
+		ASSERT_EQ ((entries + max_count - 1) / max_count, portions);
+	}
+
+	// Reading can start at any account, whether or not the wallet holds it
+	auto const from_second = wallet->signing_accounts (expected[1], /* max_count */ 1000).value ();
+	ASSERT_EQ (std::deque<nano::account> (expected.begin () + 1, expected.end ()), from_second.accounts);
+	auto const after_first = wallet->signing_accounts (nano::account{ expected[0].number () + 1 }, /* max_count */ 1000).value ();
+	ASSERT_EQ (from_second.accounts, after_first.accounts);
+
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->signing_accounts (/* start */ 0, /* max_count */ 1000).error ());
+}

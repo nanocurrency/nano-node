@@ -323,6 +323,7 @@ TEST (toml_config, daemon_config_deserialize_defaults)
 	ASSERT_EQ (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
 	ASSERT_EQ (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
 	ASSERT_EQ (conf.node.wallets->receivable_scan.enable, defaults.node.wallets->receivable_scan.enable);
+	ASSERT_EQ (conf.node.wallets->receivable_scan.batch_size, defaults.node.wallets->receivable_scan.batch_size);
 }
 
 /** Deserialize a node config with non-default values */
@@ -595,6 +596,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 
 	[node.wallets.receivable_scan]
 	enable = false
+	batch_size = 999
 
 	[node.vote_generator]
 	delay = 999
@@ -824,6 +826,7 @@ TEST (toml_config, daemon_config_deserialize_no_defaults)
 	ASSERT_NE (conf.node.wallets->work_precache, defaults.node.wallets->work_precache);
 	ASSERT_NE (conf.node.wallets->work_precache_delay, defaults.node.wallets->work_precache_delay);
 	ASSERT_NE (conf.node.wallets->receivable_scan.enable, defaults.node.wallets->receivable_scan.enable);
+	ASSERT_NE (conf.node.wallets->receivable_scan.batch_size, defaults.node.wallets->receivable_scan.batch_size);
 }
 
 /** There should be no required values **/
