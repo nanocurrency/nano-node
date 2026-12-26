@@ -18,13 +18,10 @@ keepalive::keepalive (nano::network_constants const & constants) :
 	}
 }
 
-keepalive::keepalive (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
+keepalive::keepalive (nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
-	if (!error_a)
-	{
-		error_a = deserialize (stream_a);
-	}
+	deserialize (stream_a);
 }
 
 void keepalive::visit (message_visitor & visitor_a) const
@@ -44,25 +41,17 @@ void keepalive::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool keepalive::deserialize (nano::stream_reader & stream)
+void keepalive::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::keepalive);
-	auto error (false);
-	for (auto i (peers.begin ()), j (peers.end ()); i != j && !error; ++i)
+	for (auto & peer : peers)
 	{
-		// A peer whose address is cut short leaves the port unread
-		auto const address = stream.try_read<std::array<uint8_t, 16>> ();
-		auto const port = address ? stream.try_read<uint16_t> (std::endian::little) : std::nullopt;
-		if (address && port)
-		{
-			*i = nano::endpoint (boost::asio::ip::address_v6 (address.value ()), port.value ());
-		}
-		else
-		{
-			error = true;
-		}
+		std::array<uint8_t, 16> address{};
+		uint16_t port{ 0 };
+		stream.read (address);
+		stream.read (port, std::endian::little);
+		peer = nano::endpoint (boost::asio::ip::address_v6 (address), port);
 	}
-	return error;
 }
 
 bool keepalive::operator== (keepalive const & other_a) const

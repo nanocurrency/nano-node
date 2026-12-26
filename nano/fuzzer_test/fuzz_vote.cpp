@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -73,17 +74,17 @@ void check_vote (nano::vote const & vote)
 // Reads the bytes as a framed vote, which must take exactly the bytes its frame describes, write them back and be the body framed_body finds
 void fuzz_framed_vote (std::span<uint8_t const> bytes)
 {
-	bool error = false;
 	nano::stream_reader stream{ bytes };
-	nano::vote const vote{ error, stream };
+	auto const parsed = nano::try_deserialize<nano::vote> (stream);
 
 	// A version this node cannot read is refused before anything could hash the vote
 	bool const unreadable = bytes.size () >= frame_size && !nano::vote::readable (static_cast<nano::vote_version> (bytes[1]));
-	release_assert (error || !unreadable, "a vote of a version this node cannot read parsed");
-	if (error)
+	release_assert (!parsed.has_value () || !unreadable, "a vote of a version this node cannot read parsed");
+	if (!parsed)
 	{
 		return;
 	}
+	auto const & vote = parsed.value ();
 
 	auto const count = bytes[0];
 	auto const size = frame_size + nano::vote::body_size (count, vote.version);
@@ -115,16 +116,16 @@ void fuzz_vote_body (std::span<uint8_t const> bytes)
 	auto const count = bytes[0];
 	auto const version = static_cast<nano::vote_version> (bytes[1]);
 	auto const body = bytes.subspan (frame_size);
-	bool error = false;
 	nano::stream_reader stream{ body };
-	nano::vote const vote{ error, stream, count, version };
+	auto const parsed = nano::try_deserialize<nano::vote> (stream, count, version);
 
 	// A version this node cannot read is refused before anything could hash the vote
-	release_assert (error || nano::vote::readable (version), "a vote of a version this node cannot read parsed");
-	if (error)
+	release_assert (!parsed.has_value () || nano::vote::readable (version), "a vote of a version this node cannot read parsed");
+	if (!parsed)
 	{
 		return;
 	}
+	auto const & vote = parsed.value ();
 
 	auto const size = nano::vote::body_size (count, version);
 	release_assert (vote.hashes.size () == count, "a vote holds another number of hashes than it was read with");
@@ -141,9 +142,13 @@ void fuzz_qualified_hash (std::span<uint8_t const> bytes)
 {
 	nano::qualified_hash qual_hash{};
 	nano::stream_reader stream{ bytes };
-	if (qual_hash.deserialize (stream))
+	try
 	{
-		return;
+		qual_hash.deserialize (stream);
+	}
+	catch (nano::deserialization_error const &)
+	{
+		return; // Bytes that do not parse have nothing to write back
 	}
 
 	std::vector<uint8_t> written;
@@ -156,14 +161,30 @@ void fuzz_qualified_hash (std::span<uint8_t const> bytes)
 	release_assert (same_bytes, "a qualified hash does not serialize back to the bytes it was read from");
 }
 
+// The compact root the bytes start with, none if they are cut short or in a form no root takes
+std::optional<nano::compact_root> read_compact_root (std::span<uint8_t const> bytes)
+{
+	nano::stream_reader stream{ bytes };
+	nano::compact_root result{};
+	try
+	{
+		result.deserialize (stream);
+		return result;
+	}
+	catch (nano::deserialization_error const &)
+	{
+		// The bytes do not parse
+	}
+	return std::nullopt;
+}
+
 // Reads the bytes as a compact root, which must write back the bytes it took, and as a qualified root of a block's shape, whose compact form must read back as that root
 void fuzz_compact_root (std::span<uint8_t const> bytes)
 {
 	// The bytes read as a compact form
-	nano::compact_root compact{};
-	nano::stream_reader stream{ bytes };
-	if (!compact.deserialize (stream))
+	if (auto const parsed = read_compact_root (bytes))
 	{
+		auto const & compact = parsed.value ();
 		std::vector<uint8_t> written;
 		{
 			nano::stream_writer out;
@@ -190,11 +211,9 @@ void fuzz_compact_root (std::span<uint8_t const> bytes)
 			qualified.compact ().serialize (out);
 			written = out.release ();
 		}
-		nano::compact_root read{};
-		nano::stream_reader in{ written };
-		bool const refused = read.deserialize (in);
-		release_assert (!refused, "a compact form this node writes is refused when read");
-		release_assert (nano::qualified_root{ read } == qualified, "a qualified root reads back from its compact form as another root");
+		auto const read = read_compact_root (written);
+		release_assert (read.has_value (), "a compact form this node writes is refused when read");
+		release_assert (nano::qualified_root{ read.value () } == qualified, "a qualified root reads back from its compact form as another root");
 	}
 }
 }

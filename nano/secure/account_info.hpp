@@ -15,7 +15,8 @@ class account_info final
 public:
 	account_info () = default;
 	account_info (nano::block_hash const &, nano::account const &, nano::block_hash const &, nano::amount const &, nano::seconds_t modified, uint64_t, epoch);
-	bool deserialize (nano::stream_reader &);
+	explicit account_info (nano::stream_reader &); // @throws nano::deserialization_error
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	bool operator== (nano::account_info const &) const;
 	bool operator!= (nano::account_info const &) const;
 	size_t db_size () const;
@@ -38,7 +39,7 @@ class account_info_v22 final
 public:
 	account_info_v22 () = default;
 	size_t db_size () const;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	nano::block_hash head{ 0 };
 	nano::account representative{};
 	nano::block_hash open_block{ 0 };

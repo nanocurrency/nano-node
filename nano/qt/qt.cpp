@@ -2313,25 +2313,17 @@ nano_qt::block_entry::block_entry (nano_qt::wallet & wallet_a) :
 			boost::property_tree::ptree tree;
 			std::stringstream istream (string);
 			boost::property_tree::read_json (istream, tree);
-			auto block_l (nano::deserialize_block_json (tree));
-			if (block_l != nullptr)
+			auto block_l = nano::deserialize_block_json (tree);
+			show_label_ok (*status);
+			this->status->setText ("");
+			if (!this->wallet.node.network_params.work.validate_entry (*block_l))
 			{
-				show_label_ok (*status);
-				this->status->setText ("");
-				if (!this->wallet.node.network_params.work.validate_entry (*block_l))
-				{
-					this->wallet.node.process_active (std::move (block_l));
-				}
-				else
-				{
-					show_label_error (*status);
-					this->status->setText ("Invalid work");
-				}
+				this->wallet.node.process_active (std::move (block_l));
 			}
 			else
 			{
 				show_label_error (*status);
-				this->status->setText ("Unable to parse block");
+				this->status->setText ("Invalid work");
 			}
 		}
 		catch (std::runtime_error const &)

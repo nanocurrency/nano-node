@@ -3,6 +3,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/node_capabilities.hpp>
 #include <nano/lib/stream.hpp>
+#include <nano/messages/asc_pull.hpp>
 #include <nano/messages/confirm.hpp>
 #include <nano/messages/deserialize_message.hpp>
 #include <nano/messages/keepalive.hpp>
@@ -425,7 +426,7 @@ TEST (tcp_server, send_node_id_handshake_tcp)
 }
 
 /*
- * A publish whose block carries too little work is refused by the server and counted as an insufficient work error
+ * A publish whose block carries too little work is read like any other message and refused by the block processor, and the connection carries on
  */
 TEST (tcp_server, send_insufficient_work)
 {
@@ -445,10 +446,15 @@ TEST (tcp_server, send_insufficient_work)
 					   .build ();
 	ASSERT_TRUE (nano::dev::network_params.network.work.validate_entry (*block));
 
-	// The server counts the rejection and passes nothing on
+	// The block processor refuses the block, and the server finds nothing wrong with the message
 	ASSERT_TRUE (peer.send (nano::messages::publish{ nano::dev::network_params.network, block }));
-	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::detail::insufficient_work, nano::stat::dir::in));
-	ASSERT_EQ (0, node.stats.count (nano::stat::type::message, nano::stat::detail::publish, nano::stat::dir::in));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::insufficient_work));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::dir::in));
+
+	// The next message arrives over the same connection
+	ASSERT_TRUE (peer.send (nano::messages::keepalive{ nano::dev::network_params.network }));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::message, nano::stat::detail::keepalive, nano::stat::dir::in));
+	ASSERT_TRUE (peer.alive ());
 }
 
 /*
@@ -724,10 +730,8 @@ TEST (tcp_server, same_payload_passes_duplicate_filter)
 	}
 
 	// The same bytes read as a vote with one hash
-	bool error = false;
 	nano::stream_reader stream{ block_bytes };
-	auto const vote = std::make_shared<nano::vote> (error, stream, /* count */ 1, nano::vote_version::v1);
-	ASSERT_FALSE (error);
+	auto const vote = std::make_shared<nano::vote> (stream, /* count */ 1, nano::vote_version::v1);
 	ASSERT_EQ (1, vote->hashes.size ());
 
 	// The two messages differ in their headers only
@@ -1240,4 +1244,37 @@ TEST (tcp_server, to_error_code)
 	ASSERT_FALSE (nano::transport::to_error_code (nano::io_result<handshake_status>{ handshake_status::realtime }));
 	ASSERT_EQ (nano::error_handshake::own_node_id, nano::transport::to_error_code (nano::io_result<handshake_status>{ handshake_status::own_node_id }));
 	ASSERT_EQ (std::error_code{ reset }, nano::transport::to_error_code (nano::io_result<handshake_status>{ reset }));
+}
+
+/*
+ * The first message that does not parse ends the connection, so a peer gets to make the parser throw only once: whatever it sent behind that message is never read
+ */
+TEST (tcp_server, malformed_message_ends_connection)
+{
+	auto const & network = nano::dev::network_params.network;
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	nano::test::peer peer{ node };
+	ASSERT_TRUE (peer.handshake ());
+
+	// Three bootstrap requests naming a payload type that does not exist, then a valid keepalive, all in one write
+	nano::messages::asc_pull_req request{ network };
+	request.type = nano::messages::asc_pull_type::account_info;
+	request.payload = nano::messages::asc_pull_req::account_info_payload{ .target = nano::dev::genesis_key.pub, .target_type = nano::messages::asc_pull_req::hash_type::account };
+	auto malformed = *request.to_bytes ();
+	malformed[nano::messages::message_header::size] = 0xff; // The payload type leads the payload
+	std::vector<uint8_t> bytes;
+	for (int n = 0; n < 3; ++n)
+	{
+		bytes.insert (bytes.end (), malformed.begin (), malformed.end ());
+	}
+	auto const keepalive = nano::messages::keepalive{ network }.to_bytes ();
+	bytes.insert (bytes.end (), keepalive->begin (), keepalive->end ());
+	ASSERT_TRUE (peer.send_bytes (bytes));
+
+	// The connection ends after the first of them, with neither the other two nor the keepalive read
+	ASSERT_TIMELY (5s, !peer.alive ());
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::detail::invalid_asc_pull_req_message, nano::stat::dir::in));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::dir::in));
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::tcp_server_message, nano::stat::detail::keepalive, nano::stat::dir::in));
 }

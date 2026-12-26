@@ -43,14 +43,11 @@ std::shared_ptr<nano::block> block_view::get (nano::store::transaction const & t
 	if (value)
 	{
 		nano::stream_reader stream{ value.value ().span_view };
-		auto const type = stream.try_read<nano::block_type> ();
-		release_assert (type.has_value ());
-		result = nano::deserialize_block (stream, type.value ());
+		result = nano::try_deserialize_block (stream);
 		release_assert (result != nullptr);
-		nano::block_sideband sideband;
-		bool error = sideband.deserialize (stream, type.value ());
-		release_assert (!error);
-		result->sideband_set (sideband);
+		auto const sideband = nano::try_deserialize<nano::block_sideband> (stream, result->type ());
+		release_assert (sideband.has_value ());
+		result->sideband_set (sideband.value ());
 	}
 	return result;
 }

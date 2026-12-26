@@ -56,7 +56,7 @@ std::vector<uint8_t> nano::stream_reader::read_bytes (std::size_t size)
 {
 	if (size > remaining ())
 	{
-		throw std::runtime_error ("Failed to read this number of bytes");
+		throw nano::deserialization_error{};
 	}
 	std::vector<uint8_t> result (size);
 	copy (result);
@@ -77,7 +77,7 @@ void nano::stream_reader::copy (std::span<uint8_t> target)
 {
 	if (target.size () > remaining ())
 	{
-		throw std::runtime_error ("Failed to read type");
+		throw nano::deserialization_error{};
 	}
 	[[maybe_unused]] auto const count = buffer.sgetn (target.data (), static_cast<std::streamsize> (target.size ()));
 	debug_assert (static_cast<std::size_t> (count) == target.size ());

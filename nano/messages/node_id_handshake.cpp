@@ -11,10 +11,10 @@ namespace nano::messages
  * node_id_handshake
  */
 
-node_id_handshake::node_id_handshake (bool & error_a, nano::stream_reader & stream_a, message_header const & header_a) :
+node_id_handshake::node_id_handshake (nano::stream_reader & stream_a, message_header const & header_a) :
 	message (header_a)
 {
-	error_a = deserialize (stream_a);
+	deserialize (stream_a);
 }
 
 node_id_handshake::node_id_handshake (nano::network_constants const & constants, std::optional<query_payload> query_a, std::optional<response_payload> response_a) :
@@ -60,31 +60,22 @@ void node_id_handshake::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool node_id_handshake::deserialize (nano::stream_reader & stream)
+void node_id_handshake::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::node_id_handshake);
-	bool error = false;
-	try
+	if (is_query (header))
 	{
-		if (is_query (header))
-		{
-			query_payload pld{};
-			pld.deserialize (stream);
-			query = pld;
-		}
+		query_payload pld{};
+		pld.deserialize (stream);
+		query = pld;
+	}
 
-		if (is_response (header))
-		{
-			response_payload pld{};
-			pld.deserialize (stream, header);
-			response = pld;
-		}
-	}
-	catch (std::runtime_error const &)
+	if (is_response (header))
 	{
-		error = true;
+		response_payload pld{};
+		pld.deserialize (stream, header);
+		response = pld;
 	}
-	return error;
 }
 
 bool node_id_handshake::is_query (message_header const & header)

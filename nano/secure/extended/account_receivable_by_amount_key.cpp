@@ -8,6 +8,11 @@ nano::account_receivable_by_amount_key::account_receivable_by_amount_key (nano::
 {
 }
 
+nano::account_receivable_by_amount_key::account_receivable_by_amount_key (nano::stream_reader & stream_a)
+{
+	deserialize (stream_a);
+}
+
 void nano::account_receivable_by_amount_key::serialize (nano::stream_writer & stream) const
 {
 	stream.write (account.bytes);
@@ -15,18 +20,9 @@ void nano::account_receivable_by_amount_key::serialize (nano::stream_writer & st
 	stream.write (send_block_hash.bytes);
 }
 
-bool nano::account_receivable_by_amount_key::deserialize (nano::stream_reader & stream)
+void nano::account_receivable_by_amount_key::deserialize (nano::stream_reader & stream)
 {
-	auto error{ false };
-	try
-	{
-		stream.read (account.bytes);
-		stream.read (amount.bytes);
-		stream.read (send_block_hash.bytes);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
+	stream.read (account.bytes);
+	stream.read (amount.bytes);
+	stream.read (send_block_hash.bytes);
 }

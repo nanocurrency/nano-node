@@ -39,10 +39,10 @@ nano::vote_finality vote_relay_req::finality () const
 	return (flags & flag_include_non_final) != 0 ? nano::vote_finality::any : nano::vote_finality::final;
 }
 
-vote_relay_req::vote_relay_req (bool & error, nano::stream_reader & stream, message_header const & header_a) :
+vote_relay_req::vote_relay_req (nano::stream_reader & stream, message_header const & header_a) :
 	message (header_a)
 {
-	error = deserialize (stream);
+	deserialize (stream);
 }
 
 void vote_relay_req::visit (message_visitor & visitor) const
@@ -72,59 +72,47 @@ void vote_relay_req::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool vote_relay_req::deserialize (nano::stream_reader & stream)
+void vote_relay_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::vote_relay_req);
-	bool error = false;
-	try
-	{
-		stream.read (version);
+	stream.read (version);
 
-		// Version 1 is the only layout this node reads
-		if (version != nano::messages::vote_message_version::v1)
-		{
-			return true;
-		}
-
-		stream.read (id, std::endian::big);
-		stream.read (flags);
-		stream.read (vote_version);
-		uint8_t count{ 0 };
-		stream.read (count);
-		// No vote version precedes the first
-		if (vote_version < nano::vote_version::v1 || count == 0 || count > max_hashes)
-		{
-			return true;
-		}
-		roots_hashes.reserve (count);
-		for (uint8_t i = 0; i < count; ++i)
-		{
-			nano::qualified_hash qual_hash;
-			if (qual_hash.deserialize (stream))
-			{
-				return true;
-			}
-			roots_hashes.push_back (qual_hash);
-		}
-		uint8_t reps_count{ 0 };
-		stream.read (reps_count);
-		if (reps_count > max_reps)
-		{
-			return true;
-		}
-		reps.reserve (reps_count);
-		for (uint8_t i = 0; i < reps_count; ++i)
-		{
-			nano::account rep;
-			stream.read (rep);
-			reps.push_back (rep);
-		}
-	}
-	catch (std::runtime_error const &)
+	// Version 1 is the only layout this node reads
+	if (version != nano::messages::vote_message_version::v1)
 	{
-		error = true;
+		throw nano::deserialization_error{};
 	}
-	return error;
+
+	stream.read (id, std::endian::big);
+	stream.read (flags);
+	stream.read (vote_version);
+	uint8_t count{ 0 };
+	stream.read (count);
+	// No vote version precedes the first, and a request names at least one block
+	if (vote_version < nano::vote_version::v1 || count == 0 || count > max_hashes)
+	{
+		throw nano::deserialization_error{};
+	}
+	roots_hashes.reserve (count);
+	for (uint8_t i = 0; i < count; ++i)
+	{
+		nano::qualified_hash qual_hash;
+		qual_hash.deserialize (stream);
+		roots_hashes.push_back (qual_hash);
+	}
+	uint8_t reps_count{ 0 };
+	stream.read (reps_count);
+	if (reps_count > max_reps)
+	{
+		throw nano::deserialization_error{};
+	}
+	reps.reserve (reps_count);
+	for (uint8_t i = 0; i < reps_count; ++i)
+	{
+		nano::account rep;
+		stream.read (rep);
+		reps.push_back (rep);
+	}
 }
 
 std::size_t vote_relay_req::payload_size () const
@@ -168,10 +156,10 @@ vote_relay_ack::vote_relay_ack (nano::network_constants const & constants, id_t 
 	debug_assert (votes.size () <= max_votes);
 }
 
-vote_relay_ack::vote_relay_ack (bool & error, nano::stream_reader & stream, message_header const & header_a, nano::vote_uniquer * uniquer) :
+vote_relay_ack::vote_relay_ack (nano::stream_reader & stream, message_header const & header_a, nano::vote_uniquer * uniquer) :
 	message (header_a)
 {
-	error = deserialize (stream, uniquer);
+	deserialize (stream, uniquer);
 }
 
 vote_relay_ack vote_relay_ack::refusal (nano::network_constants const & constants, id_t id_a)
@@ -220,47 +208,31 @@ void vote_relay_ack::serialize (nano::stream_writer & stream) const
 	}
 }
 
-bool vote_relay_ack::deserialize (nano::stream_reader & stream, nano::vote_uniquer * uniquer)
+void vote_relay_ack::deserialize (nano::stream_reader & stream, nano::vote_uniquer * uniquer)
 {
 	debug_assert (header.type == message_type::vote_relay_ack);
-	bool error = false;
-	try
-	{
-		stream.read (version);
+	stream.read (version);
 
-		// Version 1 is the only layout this node reads
-		if (version != nano::messages::vote_message_version::v1)
-		{
-			return true;
-		}
-
-		stream.read (id, std::endian::big);
-		stream.read (flags);
-		uint8_t count{ 0 };
-		stream.read (count);
-		if (count > max_votes)
-		{
-			return true;
-		}
-		votes.reserve (count);
-		for (uint8_t i = 0; i < count && !error; ++i)
-		{
-			auto vote = nano::make_shared<nano::vote> (error, stream);
-			if (!error)
-			{
-				if (uniquer)
-				{
-					vote = uniquer->unique (vote);
-				}
-				votes.push_back (vote);
-			}
-		}
-	}
-	catch (std::runtime_error const &)
+	// Version 1 is the only layout this node reads
+	if (version != nano::messages::vote_message_version::v1)
 	{
-		error = true;
+		throw nano::deserialization_error{};
 	}
-	return error;
+
+	stream.read (id, std::endian::big);
+	stream.read (flags);
+	uint8_t count{ 0 };
+	stream.read (count);
+	if (count > max_votes)
+	{
+		throw nano::deserialization_error{};
+	}
+	votes.reserve (count);
+	for (uint8_t i = 0; i < count; ++i)
+	{
+		auto const vote = nano::make_shared<nano::vote> (stream);
+		votes.push_back (uniquer ? uniquer->unique (vote) : vote);
+	}
 }
 
 std::deque<std::vector<std::shared_ptr<nano::vote>>> vote_relay_ack::batch_votes (std::deque<std::shared_ptr<nano::vote>> const & votes)

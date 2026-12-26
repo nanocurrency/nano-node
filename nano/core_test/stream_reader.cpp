@@ -16,6 +16,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 namespace
@@ -84,6 +85,46 @@ struct padded
 {
 	uint8_t tag;
 	uint32_t value;
+};
+
+// A part nested in parsed_value, one byte that refuses zero
+struct parsed_part
+{
+	uint8_t value{ 0 };
+
+	void deserialize (nano::stream_reader & stream)
+	{
+		stream.read (value);
+		if (value == 0)
+		{
+			throw nano::deserialization_error{};
+		}
+	}
+};
+
+// A value read by its constructor: a number raised by a base the caller gives, then a nested part; it can be neither copied nor moved
+struct parsed_value
+{
+	uint16_t number{ 0 };
+	parsed_part part;
+
+	parsed_value (nano::stream_reader & stream, uint16_t base)
+	{
+		stream.read (number, std::endian::big);
+		number += base;
+		part.deserialize (stream);
+	}
+	parsed_value (parsed_value const &) = delete;
+	parsed_value & operator= (parsed_value const &) = delete;
+};
+
+// A value whose constructor fails for a reason other than its bytes
+struct broken_value
+{
+	explicit broken_value (nano::stream_reader &)
+	{
+		throw std::runtime_error ("Not about the bytes");
+	}
 };
 }
 
@@ -170,9 +211,9 @@ TEST (stream_reader, past_end)
 	std::vector<uint8_t> const bytes{ 1, 2, 3 };
 	nano::stream_reader reader{ bytes };
 	uint32_t wide{ 0xdead'beef };
-	ASSERT_THROW (reader.read (wide, std::endian::big), std::runtime_error);
+	ASSERT_THROW (reader.read (wide, std::endian::big), nano::deserialization_error);
 	std::array<uint8_t, 4> array{ 9, 9, 9, 9 };
-	ASSERT_THROW (reader.read (array), std::runtime_error);
+	ASSERT_THROW (reader.read (array), nano::deserialization_error);
 
 	// The values the failed reads were given keep what they held
 	ASSERT_EQ (0xdead'beef, wide);
@@ -186,7 +227,7 @@ TEST (stream_reader, past_end)
 
 	// At the end even a single byte is too much
 	uint8_t byte{ 0 };
-	ASSERT_THROW (reader.read (byte), std::runtime_error);
+	ASSERT_THROW (reader.read (byte), nano::deserialization_error);
 }
 
 /*
@@ -255,7 +296,7 @@ TEST (stream_reader, no_bytes)
 	ASSERT_EQ (0, null_reader.remaining ());
 	ASSERT_EQ (std::nullopt, null_reader.try_read<uint8_t> ());
 	uint8_t byte{ 0 };
-	ASSERT_THROW (null_reader.read (byte), std::runtime_error);
+	ASSERT_THROW (null_reader.read (byte), nano::deserialization_error);
 
 	// An empty vector
 	std::vector<uint8_t> const empty;
@@ -283,8 +324,8 @@ TEST (stream_reader, read_bytes)
 	ASSERT_EQ (3, reader.remaining ());
 
 	// A length far past what any machine could allocate throws like any read past the end, and takes nothing
-	ASSERT_THROW ((void)reader.read_bytes (std::numeric_limits<std::size_t>::max ()), std::runtime_error);
-	ASSERT_THROW ((void)reader.read_bytes (4), std::runtime_error);
+	ASSERT_THROW ((void)reader.read_bytes (std::numeric_limits<std::size_t>::max ()), nano::deserialization_error);
+	ASSERT_THROW ((void)reader.read_bytes (4), nano::deserialization_error);
 	ASSERT_EQ (3, reader.remaining ());
 	ASSERT_EQ ((std::vector<uint8_t>{ 3, 4, 5 }), reader.read_bytes (3));
 	ASSERT_TRUE (reader.at_end ());
@@ -349,4 +390,46 @@ TEST (stream_reader, integer_needs_byte_order)
 
 	// A reader cannot be written to
 	ASSERT_FALSE ((writes<nano::stream_reader>));
+}
+
+/*
+ * try_deserialize gives the value its constructor reads, built in place with the arguments passed on, and leaves the bytes after it unread
+ * Bytes cut short anywhere give nothing, and so does a value refused by a nested part
+ */
+TEST (stream_reader, try_deserialize)
+{
+	// A number of 0x0102, a part of 3 and one byte more
+	std::vector<uint8_t> const bytes{ 1, 2, 3, 4 };
+	nano::stream_reader reader{ bytes };
+	auto const value = nano::try_deserialize<parsed_value> (reader, /* base */ 0x1000);
+	ASSERT_TRUE (value.has_value ());
+	ASSERT_EQ (0x1102, value.value ().number);
+	ASSERT_EQ (3, value.value ().part.value);
+	ASSERT_EQ (1, reader.remaining ());
+
+	// Every length short of the three bytes ends inside the number or ahead of the part
+	for (std::size_t length = 0; length < 3; ++length)
+	{
+		nano::stream_reader cut{ std::span{ bytes }.first (length) };
+		ASSERT_FALSE (nano::try_deserialize<parsed_value> (cut, /* base */ 0).has_value ()) << length;
+	}
+
+	// All the bytes are there, but the part refuses its zero
+	std::vector<uint8_t> const refused{ 1, 2, 0 };
+	nano::stream_reader refusing{ refused };
+	ASSERT_FALSE (nano::try_deserialize<parsed_value> (refusing, /* base */ 0).has_value ());
+}
+
+/*
+ * Only bytes that do not parse count as such: any other exception, a std::runtime_error among them, leaves try_deserialize as it came, so a defect in a parser is not taken for bad input
+ */
+TEST (stream_reader, try_deserialize_other_exception)
+{
+	// The constructor fails before it reads anything
+	std::vector<uint8_t> const bytes{ 1, 2, 3 };
+	nano::stream_reader reader{ bytes };
+	ASSERT_THROW ((void)nano::try_deserialize<broken_value> (reader), std::runtime_error);
+
+	// The two failures share no base but std::exception, so a catch for one never takes the other
+	ASSERT_FALSE ((std::is_base_of_v<std::runtime_error, nano::deserialization_error>));
 }

@@ -22,9 +22,9 @@ class frontier_req final : public message
 {
 public:
 	explicit frontier_req (nano::network_constants const & constants);
-	frontier_req (bool &, nano::stream_reader &, message_header const &);
+	frontier_req (nano::stream_reader &, message_header const &); // @throws nano::deserialization_error
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void visit (message_visitor &) const override;
 	bool operator== (frontier_req const &) const;
 	nano::account start;

@@ -215,41 +215,33 @@ inline db_val::operator nano::account_info_v22 () const
 inline db_val::operator nano::account_block_by_height_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_block_by_height_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_block_by_height_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_block_by_height_key{});
 }
 
 inline db_val::operator nano::account_delegator_by_weight_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_delegator_by_weight_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_delegator_by_weight_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_delegator_by_weight_key{});
 }
 
 inline db_val::operator nano::account_receivable_by_amount_info () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_receivable_by_amount_info result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_receivable_by_amount_info> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_receivable_by_amount_info{});
 }
 
 inline db_val::operator nano::account_receivable_by_amount_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::account_receivable_by_amount_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::account_receivable_by_amount_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::account_receivable_by_amount_key{});
 }
 
 inline db_val::operator nano::pending_info () const
@@ -272,21 +264,17 @@ inline db_val::operator nano::pending_key () const
 inline db_val::operator nano::topo_key () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::topo_key result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::topo_key> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::topo_key{});
 }
 
 inline db_val::operator nano::confirmation_height_info () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::confirmation_height_info result;
-	bool error{ result.deserialize (stream) };
-	(void)error;
-	debug_assert (!error);
-	return result;
+	auto const result = nano::try_deserialize<nano::confirmation_height_info> (stream);
+	debug_assert (result.has_value ());
+	return result.value_or (nano::confirmation_height_info{});
 }
 
 inline db_val::operator block_info () const
@@ -309,8 +297,7 @@ inline db_val::operator nano::endpoint_key () const
 inline db_val::operator std::shared_ptr<nano::block> () const
 {
 	nano::stream_reader stream{ span_view };
-	std::shared_ptr<nano::block> result{ nano::deserialize_block (stream) };
-	return result;
+	return nano::try_deserialize_block (stream);
 }
 
 inline db_val::operator nano::amount () const
@@ -344,22 +331,22 @@ inline db_val::operator std::array<char, 64> () const
 inline db_val::operator nano::store::block_w_sideband () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::store::block_w_sideband block_w_sideband;
-	block_w_sideband.block = (nano::deserialize_block (stream));
-	auto error = block_w_sideband.sideband.deserialize (stream, block_w_sideband.block->type ());
-	release_assert (!error);
-	block_w_sideband.block->sideband_set (block_w_sideband.sideband);
-	return block_w_sideband;
+	auto const block = nano::try_deserialize_block (stream);
+	release_assert (block != nullptr);
+	auto const sideband = nano::try_deserialize<nano::block_sideband> (stream, block->type ());
+	release_assert (sideband.has_value ());
+	block->sideband_set (sideband.value ());
+	return { .block = block, .sideband = sideband.value () };
 }
 
 inline db_val::operator nano::store::block_w_sideband_v25 () const
 {
 	nano::stream_reader stream{ span_view };
-	nano::store::block_w_sideband_v25 block_w_sideband;
-	block_w_sideband.block = (nano::deserialize_block (stream));
-	auto error = block_w_sideband.sideband.deserialize (stream, block_w_sideband.block->type ());
-	release_assert (!error);
-	return block_w_sideband;
+	auto const block = nano::try_deserialize_block (stream);
+	release_assert (block != nullptr);
+	auto const sideband = nano::try_deserialize<nano::block_sideband_v25> (stream, block->type ());
+	release_assert (sideband.has_value ());
+	return { .block = block, .sideband = sideband.value () };
 }
 
 inline db_val::operator std::nullptr_t () const
@@ -376,10 +363,9 @@ template <typename Block>
 inline auto db_val::convert_to_block () const -> std::shared_ptr<Block>
 {
 	nano::stream_reader stream{ span_view };
-	auto error{ false };
-	auto result{ nano::make_shared<Block> (error, stream) };
-	debug_assert (!error);
-	return result;
+	auto const block = nano::try_deserialize<Block> (stream);
+	debug_assert (block.has_value ());
+	return block ? nano::make_shared<Block> (block.value ()) : nullptr;
 }
 
 inline db_val::operator std::shared_ptr<nano::send_block> () const

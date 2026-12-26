@@ -22,10 +22,10 @@ asc_pull_req::asc_pull_req (const nano::network_constants & constants) :
 {
 }
 
-asc_pull_req::asc_pull_req (bool & error, nano::stream_reader & stream, const message_header & header) :
+asc_pull_req::asc_pull_req (nano::stream_reader & stream, const message_header & header) :
 	message (header)
 {
-	error = deserialize (stream);
+	deserialize (stream);
 }
 
 void asc_pull_req::visit (message_visitor & visitor) const
@@ -45,22 +45,13 @@ void asc_pull_req::serialize (nano::stream_writer & stream) const
 	serialize_payload (stream);
 }
 
-bool asc_pull_req::deserialize (nano::stream_reader & stream)
+void asc_pull_req::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::asc_pull_req);
-	bool error = false;
-	try
-	{
-		stream.read (type);
-		stream.read (id, std::endian::big);
+	stream.read (type);
+	stream.read (id, std::endian::big);
 
-		deserialize_payload (stream);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
+	deserialize_payload (stream);
 }
 
 void asc_pull_req::serialize_payload (nano::stream_writer & stream) const
@@ -110,7 +101,7 @@ void asc_pull_req::deserialize_payload (nano::stream_reader & stream)
 			break;
 		}
 		default:
-			throw std::runtime_error ("Unknown asc_pull_type");
+			throw nano::deserialization_error{}; // Unknown type
 	}
 }
 
@@ -304,10 +295,7 @@ void asc_pull_req::topo_index_payload::serialize (nano::stream_writer & stream) 
 
 void asc_pull_req::topo_index_payload::deserialize (nano::stream_reader & stream)
 {
-	if (start.deserialize (stream))
-	{
-		throw std::runtime_error ("Failed to deserialize topo_key");
-	}
+	start.deserialize (stream);
 	stream.read (count, std::endian::big);
 }
 
@@ -332,10 +320,10 @@ asc_pull_ack::asc_pull_ack (const nano::network_constants & constants) :
 {
 }
 
-asc_pull_ack::asc_pull_ack (bool & error, nano::stream_reader & stream, const message_header & header) :
+asc_pull_ack::asc_pull_ack (nano::stream_reader & stream, const message_header & header) :
 	message (header)
 {
-	error = deserialize (stream);
+	deserialize (stream);
 }
 
 void asc_pull_ack::visit (message_visitor & visitor) const
@@ -355,22 +343,13 @@ void asc_pull_ack::serialize (nano::stream_writer & stream) const
 	serialize_payload (stream);
 }
 
-bool asc_pull_ack::deserialize (nano::stream_reader & stream)
+void asc_pull_ack::deserialize (nano::stream_reader & stream)
 {
 	debug_assert (header.type == message_type::asc_pull_ack);
-	bool error = false;
-	try
-	{
-		stream.read (type);
-		stream.read (id, std::endian::big);
+	stream.read (type);
+	stream.read (id, std::endian::big);
 
-		deserialize_payload (stream);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
+	deserialize_payload (stream);
 }
 
 void asc_pull_ack::serialize_payload (nano::stream_writer & stream) const
@@ -421,7 +400,7 @@ void asc_pull_ack::deserialize_payload (nano::stream_reader & stream)
 			break;
 		}
 		default:
-			throw std::runtime_error ("Unknown asc_pull_type");
+			throw nano::deserialization_error{}; // Unknown type
 	}
 }
 
@@ -506,12 +485,7 @@ void asc_pull_ack::blocks_payload::deserialize (nano::stream_reader & stream)
 	stream.read (type);
 	while (type != nano::block_type::not_a_block && blocks.size () < max_blocks)
 	{
-		auto block = nano::deserialize_block (stream, type);
-		if (!block)
-		{
-			throw std::runtime_error ("Failed to deserialize block");
-		}
-		blocks.push_back (block);
+		blocks.push_back (nano::deserialize_block (stream, type));
 		stream.read (type);
 	}
 }
@@ -646,17 +620,11 @@ void asc_pull_ack::topo_index_payload::serialize (nano::stream_writer & stream) 
 void asc_pull_ack::topo_index_payload::deserialize (nano::stream_reader & stream)
 {
 	nano::topo_key current;
-	if (current.deserialize (stream))
-	{
-		throw std::runtime_error ("Failed to deserialize topo_key");
-	}
+	current.deserialize (stream);
 	while ((current.topo_height != 0 || !current.hash.is_zero ()) && entries.size () < max_entries)
 	{
 		entries.push_back (current);
-		if (current.deserialize (stream))
-		{
-			throw std::runtime_error ("Failed to deserialize topo_key");
-		}
+		current.deserialize (stream);
 	}
 }
 

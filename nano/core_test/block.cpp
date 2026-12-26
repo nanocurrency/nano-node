@@ -73,9 +73,7 @@ TEST (block, send_serialize)
 	ASSERT_NE (nullptr, data);
 	ASSERT_NE (0, size);
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::send_block block2 (error, stream2);
-	ASSERT_FALSE (error);
+	nano::send_block block2 (stream2);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -96,9 +94,7 @@ TEST (block, send_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::send_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::send_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -120,9 +116,7 @@ TEST (block, receive_serialize)
 		bytes = stream1.release ();
 	}
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::receive_block block2 (error, stream2);
-	ASSERT_FALSE (error);
+	nano::receive_block block2 (stream2);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -142,9 +136,7 @@ TEST (block, receive_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::receive_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::receive_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -165,9 +157,7 @@ TEST (block, open_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::open_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::open_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -187,9 +177,7 @@ TEST (block, change_serialize_json)
 	boost::property_tree::ptree tree1;
 	std::stringstream istream (string1);
 	boost::property_tree::read_json (istream, tree1);
-	bool error (false);
-	nano::change_block block2 (error, tree1);
-	ASSERT_FALSE (error);
+	nano::change_block block2 (tree1);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -213,9 +201,7 @@ TEST (send_block, deserialize)
 	}
 	ASSERT_EQ (nano::send_block::size, bytes.size ());
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::send_block block2 (error, stream2);
-	ASSERT_FALSE (error);
+	nano::send_block block2 (stream2);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -240,9 +226,7 @@ TEST (receive_block, deserialize)
 	}
 	ASSERT_EQ (nano::receive_block::size, bytes.size ());
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::receive_block block2 (error, stream2);
-	ASSERT_FALSE (error);
+	nano::receive_block block2 (stream2);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -266,9 +250,7 @@ TEST (open_block, deserialize)
 	}
 	ASSERT_EQ (nano::open_block::size, bytes.size ());
 	nano::stream_reader stream{ bytes };
-	bool error (false);
-	nano::open_block block2 (error, stream);
-	ASSERT_FALSE (error);
+	nano::open_block block2 (stream);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -295,9 +277,7 @@ TEST (change_block, deserialize)
 	ASSERT_NE (nullptr, data);
 	ASSERT_NE (0, size);
 	nano::stream_reader stream2{ bytes };
-	bool error (false);
-	nano::change_block block2 (error, stream2);
-	ASSERT_FALSE (error);
+	nano::change_block block2 (stream2);
 	ASSERT_EQ (*block1, block2);
 }
 
@@ -313,12 +293,9 @@ TEST (frontier_req, serialization)
 		request1.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream{ bytes };
-	nano::messages::message_header header (error, stream);
-	ASSERT_FALSE (error);
-	nano::messages::frontier_req request2 (error, stream, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream);
+	nano::messages::frontier_req request2 (stream, header);
 	ASSERT_EQ (request1, request2);
 }
 
@@ -342,12 +319,9 @@ TEST (block, publish_req_serialization)
 		req.serialize (stream);
 		bytes = stream.release ();
 	}
-	auto error (false);
 	nano::stream_reader stream2{ bytes };
-	nano::messages::message_header header (error, stream2);
-	ASSERT_FALSE (error);
-	nano::messages::publish req2 (error, stream2, header);
-	ASSERT_FALSE (error);
+	nano::messages::message_header header (stream2);
+	nano::messages::publish req2 (stream2, header);
 	ASSERT_EQ (req, req2);
 	ASSERT_EQ (*req.block, *req2.block);
 }
@@ -393,10 +367,8 @@ TEST (state_block, serialization)
 	}
 	ASSERT_EQ (0x5, bytes[215]); // Ensure work is serialized big-endian
 	ASSERT_EQ (nano::state_block::size, bytes.size ());
-	bool error1 (false);
 	nano::stream_reader stream{ bytes };
-	nano::state_block block2 (error1, stream);
-	ASSERT_FALSE (error1);
+	nano::state_block block2 (stream);
 	ASSERT_EQ (*block1, block2);
 	block2.hashables.account.clear ();
 	block2.hashables.previous.clear ();
@@ -406,16 +378,14 @@ TEST (state_block, serialization)
 	block2.signature.clear ();
 	block2.work = 0;
 	nano::stream_reader stream2{ bytes };
-	ASSERT_FALSE (block2.deserialize (stream2));
+	block2.deserialize (stream2);
 	ASSERT_EQ (*block1, block2);
 	std::string json;
 	block1->serialize_json (json);
 	std::stringstream body (json);
 	boost::property_tree::ptree tree;
 	boost::property_tree::read_json (body, tree);
-	bool error2 (false);
-	nano::state_block block3 (error2, tree);
-	ASSERT_FALSE (error2);
+	nano::state_block block3 (tree);
 	ASSERT_EQ (*block1, block3);
 	block3.hashables.account.clear ();
 	block3.hashables.previous.clear ();
@@ -424,7 +394,7 @@ TEST (state_block, serialization)
 	block3.hashables.link.clear ();
 	block3.signature.clear ();
 	block3.work = 0;
-	ASSERT_FALSE (block3.deserialize_json (tree));
+	block3.deserialize_json (tree);
 	ASSERT_EQ (*block1, block3);
 }
 
@@ -830,7 +800,7 @@ namespace
 /*
  * Round-trips a block through the serialization entry points that take an already
  * constructed target: the standalone `deserialize` and `deserialize_json` methods, which
- * the tests above only ever reach through the `(error, stream)` constructors. Also covers
+ * the tests above only ever reach through the constructors. Also covers
  * `clone`, `signature_set` and the object stream logging output.
  */
 template <typename T>
@@ -846,32 +816,37 @@ void assert_block_roundtrip (T const & block1)
 
 	T block2;
 	nano::stream_reader stream{ bytes };
-	ASSERT_FALSE (block2.deserialize (stream));
+	block2.deserialize (stream);
 	ASSERT_EQ (block1, block2);
 
-	// A short buffer is reported as an error rather than throwing out of deserialize
+	// A short buffer throws out of deserialize
 	T block3;
 	nano::stream_reader short_stream{ std::span{ bytes }.first (bytes.size () - 1) };
-	ASSERT_TRUE (block3.deserialize (short_stream));
+	ASSERT_THROW (block3.deserialize (short_stream), nano::deserialization_error);
 
 	boost::property_tree::ptree tree;
 	block1.serialize_json (tree);
 	T block4;
-	ASSERT_FALSE (block4.deserialize_json (tree));
+	block4.deserialize_json (tree);
 	ASSERT_EQ (block1, block4);
 
-	// A tree holding nothing but the block type is reported the same way
+	// So does a tree holding nothing but the block type
 	boost::property_tree::ptree partial;
 	partial.put ("type", tree.get<std::string> ("type"));
 	T block5;
-	ASSERT_TRUE (block5.deserialize_json (partial));
+	ASSERT_THROW (block5.deserialize_json (partial), boost::property_tree::ptree_error);
+
+	// And one that holds every field but names another type
+	auto other = tree;
+	other.put ("type", "other");
+	ASSERT_THROW (T{ other }, boost::property_tree::ptree_error);
 
 	// to_json carries the same representation as serialize_json
 	std::stringstream json (block1.to_json ());
 	boost::property_tree::ptree parsed;
 	boost::property_tree::read_json (json, parsed);
 	T block6;
-	ASSERT_FALSE (block6.deserialize_json (parsed));
+	block6.deserialize_json (parsed);
 	ASSERT_EQ (block1, block6);
 
 	// A clone compares equal through the base class comparison operator
@@ -1184,11 +1159,140 @@ TEST (block, deserialize_truncated)
 		for (std::size_t length = 0; length < bytes.size (); ++length)
 		{
 			nano::stream_reader stream{ std::span{ bytes }.first (length) };
-			ASSERT_EQ (nullptr, nano::deserialize_block (stream, block->type ())) << length;
+			ASSERT_THROW ((void)nano::deserialize_block (stream, block->type ()), nano::deserialization_error) << length;
 		}
 
 		// The whole body reads
 		nano::stream_reader stream{ bytes };
 		ASSERT_NE (nullptr, nano::deserialize_block (stream, block->type ()));
 	}
+}
+
+/*
+ * A type that names no block is refused, whether the caller gives it or it leads the bytes, and even when a whole block's worth of bytes follows
+ */
+TEST (block, deserialize_unknown_type)
+{
+	std::vector<uint8_t> const body (nano::state_block::size, 0x11);
+
+	// The two placeholders of the enum and a value outside it
+	for (auto const type : { nano::block_type::invalid, nano::block_type::not_a_block, static_cast<nano::block_type> (0x0f) })
+	{
+		SCOPED_TRACE (static_cast<int> (type));
+
+		// Given by the caller, as a publish header does
+		nano::stream_reader given{ body };
+		ASSERT_THROW ((void)nano::deserialize_block (given, type), nano::deserialization_error);
+
+		// Leading the bytes, as in a block list and in the database
+		auto bytes = body;
+		bytes.insert (bytes.begin (), static_cast<uint8_t> (type));
+		nano::stream_reader leading{ bytes };
+		ASSERT_THROW ((void)nano::deserialize_block (leading), nano::deserialization_error);
+	}
+}
+
+/*
+ * try_deserialize_block reads the block behind a type byte and leaves the bytes after it unread, as the database keeps a block's sideband there
+ * It gives null where deserialize_block throws: for bytes cut short anywhere and for a type that names no block
+ */
+TEST (block, try_deserialize_block)
+{
+	nano::block_builder builder;
+	auto const block = builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ();
+	std::vector<uint8_t> bytes;
+	{
+		nano::stream_writer stream;
+		nano::serialize_block (stream, *block);
+		bytes = stream.release ();
+	}
+	auto const size = bytes.size ();
+	bytes.push_back (0x11); // What follows the block
+
+	// The whole block reads, and the byte after it stays
+	nano::stream_reader stream{ bytes };
+	auto const read = nano::try_deserialize_block (stream);
+	ASSERT_NE (nullptr, read);
+	ASSERT_EQ (*block, *read);
+	ASSERT_EQ (1, stream.remaining ());
+
+	// Every length short of the block gives nothing, the empty one without even a type included
+	for (std::size_t length = 0; length < size; ++length)
+	{
+		nano::stream_reader cut{ std::span{ bytes }.first (length) };
+		ASSERT_EQ (nullptr, nano::try_deserialize_block (cut)) << length;
+	}
+
+	// So does a type that names no block
+	bytes.front () = static_cast<uint8_t> (nano::block_type::not_a_block);
+	nano::stream_reader unknown{ bytes };
+	ASSERT_EQ (nullptr, nano::try_deserialize_block (unknown));
+}
+
+/*
+ * A block's JSON does not read when any field it is made of is missing or does not decode, nor when its type names no block, for every block type
+ * deserialize_block_json throws in each case, and try_deserialize_block_json gives null
+ */
+TEST (block, deserialize_json_malformed)
+{
+	// One block of each type
+	nano::block_builder builder;
+	std::vector<std::shared_ptr<nano::block>> const blocks{
+		builder.send ().previous (1).destination (2).balance (3).sign_zero ().work (4).build (),
+		builder.receive ().previous (1).source (2).sign_zero ().work (3).build (),
+		builder.open ().source (1).representative (2).account (3).sign_zero ().work (4).build (),
+		builder.change ().previous (1).representative (2).sign_zero ().work (3).build (),
+		builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ()
+	};
+	for (auto const & block : blocks)
+	{
+		SCOPED_TRACE (nano::to_string (block->type ()));
+		boost::property_tree::ptree tree;
+		block->serialize_json (tree);
+
+		// Whole, it reads back as the same block either way
+		ASSERT_EQ (*block, *nano::deserialize_block_json (tree));
+		auto const read = nano::try_deserialize_block_json (tree);
+		ASSERT_NE (nullptr, read);
+		ASSERT_EQ (*block, *read);
+
+		for (auto const & [name, value] : tree)
+		{
+			SCOPED_TRACE (name);
+			if (name == "link_as_account")
+			{
+				continue; // Shows the link a second time and is never read
+			}
+
+			// Without the field
+			auto missing = tree;
+			missing.erase (name);
+			ASSERT_THROW ((void)nano::deserialize_block_json (missing), boost::property_tree::ptree_error);
+			ASSERT_EQ (nullptr, nano::try_deserialize_block_json (missing));
+
+			// With text that is no number, no account and no block type
+			auto garbled = tree;
+			garbled.put (name, "?");
+			ASSERT_THROW ((void)nano::deserialize_block_json (garbled), boost::property_tree::ptree_error);
+			ASSERT_EQ (nullptr, nano::try_deserialize_block_json (garbled));
+		}
+	}
+}
+
+/*
+ * A state block's JSON may give its link as an account as well as a hash, and reads as the same block either way
+ */
+TEST (block, deserialize_json_link_as_account)
+{
+	// The link comes out as a hash, with the account it stands for in a field of its own
+	nano::block_builder builder;
+	auto const block = builder.state ().account (1).previous (2).representative (3).balance (4).link (5).sign_zero ().work (6).build ();
+	boost::property_tree::ptree tree;
+	block->serialize_json (tree);
+	auto const account = tree.get<std::string> ("link_as_account");
+	ASSERT_NE (account, tree.get<std::string> ("link"));
+
+	// With the account in the link's place it is still the same block
+	tree.put ("link", account);
+	ASSERT_EQ (*block, *nano::deserialize_block_json (tree));
 }

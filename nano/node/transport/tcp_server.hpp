@@ -55,9 +55,9 @@ private:
 	asio::awaitable<nano::io_result<void>> run_realtime ();
 
 	// Reads the next message, refusing one of any other type than `expected_type` as an invalid type before its payload is read
-	asio::awaitable<nano::io_result<nano::deserialize_message_result>> receive_message (std::optional<nano::messages::message_type> expected_type = std::nullopt);
+	auto receive_message (std::optional<nano::messages::message_type> expected_type = std::nullopt) -> asio::awaitable<nano::io_result<nano::deserialize_result<std::unique_ptr<nano::messages::message>>>>;
 	// Reads and deserializes the next message for `receive_message`, which counts it
-	asio::awaitable<nano::io_result<nano::deserialize_message_result>> read_message (std::optional<nano::messages::message_type> expected_type);
+	auto read_message (std::optional<nano::messages::message_type> expected_type) -> asio::awaitable<nano::io_result<nano::deserialize_result<std::unique_ptr<nano::messages::message>>>>;
 	// Reads `size` bytes into the buffer and returns a view of them
 	asio::awaitable<nano::io_result<nano::buffer_view>> read_bytes (size_t size) const;
 

@@ -926,7 +926,7 @@ TEST (numbers, block_hash_serialization)
 	// Reading it back gives the same hash
 	nano::stream_reader stream{ bytes };
 	nano::block_hash read{};
-	ASSERT_FALSE (read.deserialize (stream));
+	read.deserialize (stream);
 	ASSERT_EQ (hash, read);
 }
 
@@ -940,7 +940,7 @@ TEST (numbers, block_hash_truncated)
 		std::vector<uint8_t> const bytes (sizeof (nano::block_hash) - 1, 0x11);
 		nano::stream_reader stream{ bytes };
 		nano::block_hash read{};
-		ASSERT_TRUE (read.deserialize (stream));
+		ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 	}
 
 	// Nothing at all
@@ -948,7 +948,7 @@ TEST (numbers, block_hash_truncated)
 		std::vector<uint8_t> const empty;
 		nano::stream_reader stream{ empty };
 		nano::block_hash read{};
-		ASSERT_TRUE (read.deserialize (stream));
+		ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 	}
 }
 
@@ -995,7 +995,7 @@ TEST (numbers, compact_root_serialization)
 		// Reading it back gives the same parts
 		nano::stream_reader stream{ bytes };
 		nano::compact_root read{};
-		ASSERT_FALSE (read.deserialize (stream));
+		read.deserialize (stream);
 		ASSERT_EQ (root, read.root);
 		ASSERT_EQ (flag, read.flag);
 	}
@@ -1013,7 +1013,7 @@ TEST (numbers, compact_root_malformed)
 		bytes.push_back (flag);
 		nano::stream_reader stream{ bytes };
 		nano::compact_root read{};
-		ASSERT_TRUE (read.deserialize (stream));
+		ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 	}
 
 	// A root without its flag
@@ -1021,7 +1021,7 @@ TEST (numbers, compact_root_malformed)
 		std::vector<uint8_t> const bytes (sizeof (nano::root), 0x11);
 		nano::stream_reader stream{ bytes };
 		nano::compact_root read{};
-		ASSERT_TRUE (read.deserialize (stream));
+		ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 	}
 
 	// Nothing at all
@@ -1029,7 +1029,7 @@ TEST (numbers, compact_root_malformed)
 		std::vector<uint8_t> const empty;
 		nano::stream_reader stream{ empty };
 		nano::compact_root read{};
-		ASSERT_TRUE (read.deserialize (stream));
+		ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 	}
 }
 
@@ -1041,18 +1041,19 @@ TEST (numbers, compact_root_zero_root)
 	// The zero qualified root compacts to flag 1
 	ASSERT_EQ (1, nano::qualified_root{}.compact ().flag);
 
-	// Reads a zero root with the given flag, returning true on error
-	auto fails = [] (uint8_t flag) {
+	// Reads a zero root with the given flag
+	auto read = [] (uint8_t flag) {
 		std::vector<uint8_t> bytes (sizeof (nano::root), 0);
 		bytes.push_back (flag);
 		nano::stream_reader stream{ bytes };
-		nano::compact_root read{};
-		return read.deserialize (stream);
+		nano::compact_root compact{};
+		compact.deserialize (stream);
+		return compact;
 	};
 
 	// Flag 1 reads, while flag 0 would come back out as flag 1
-	ASSERT_FALSE (fails (1));
-	ASSERT_TRUE (fails (0));
+	ASSERT_EQ (1, read (1).flag);
+	ASSERT_THROW (read (0), nano::deserialization_error);
 }
 
 /*

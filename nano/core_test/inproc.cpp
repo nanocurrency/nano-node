@@ -53,10 +53,11 @@ TEST (inproc, delivers_repeats)
 }
 
 /*
- * A message whose content fails validation, here a block without enough work, is dropped
+ * A block without enough work is delivered like any other, and the destination's block processor refuses it
  */
-TEST (inproc, drops_insufficient_work)
+TEST (inproc, delivers_insufficient_work)
 {
+	// A channel from a node to itself, so its own block processor receives the block
 	nano::test::system system{ 1 };
 	auto & node = *system.nodes[0];
 	nano::transport::inproc::channel channel{ node, node };
@@ -71,12 +72,11 @@ TEST (inproc, drops_insufficient_work)
 				 .work (0)
 				 .build ();
 	ASSERT_TRUE (nano::dev::network_params.network.work.validate_entry (*block)); // Work zero is not enough for this block
-	channel.send (nano::messages::publish{ nano::dev::network_params.network, block }, nano::transport::traffic_type::test);
 
-	// A keepalive sent right after marks the point by which the publish would have arrived
-	channel.send (nano::messages::keepalive{ nano::dev::network_params.network }, nano::transport::traffic_type::test);
-	ASSERT_TIMELY_EQ (5s, node.stats.count (nano::stat::type::message, nano::stat::detail::keepalive, nano::stat::dir::in), 1);
-	ASSERT_EQ (0, node.stats.count (nano::stat::type::message, nano::stat::detail::publish, nano::stat::dir::in));
+	// The publish arrives, and its block goes no further than the block processor
+	channel.send (nano::messages::publish{ nano::dev::network_params.network, block }, nano::transport::traffic_type::test);
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::block_processor, nano::stat::detail::insufficient_work));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::message, nano::stat::detail::publish, nano::stat::dir::in));
 }
 
 /*

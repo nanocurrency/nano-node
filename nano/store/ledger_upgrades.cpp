@@ -319,7 +319,7 @@ void ledger_store::upgrade_v25_to_v26 ()
 
 			// Deserialize the block to determine its type and detect sideband format by remaining size
 			nano::stream_reader stream{ raw_val.span_view };
-			auto block = nano::deserialize_block (stream);
+			auto block = nano::try_deserialize_block (stream);
 			release_assert (block, "failed to deserialize block during v25->v26 upgrade");
 
 			auto const remaining = stream.remaining ();
@@ -336,9 +336,9 @@ void ledger_store::upgrade_v25_to_v26 ()
 				release_assert (remaining == expected_v25_size, "unexpected sideband size during v25->v26 upgrade", std::to_string (remaining));
 
 				// Deserialize v25 sideband
-				nano::block_sideband_v25 sideband_v25;
-				auto error = sideband_v25.deserialize (stream, block->type ());
-				release_assert (!error, "failed to deserialize v25 sideband during upgrade");
+				auto const parsed_sideband = nano::try_deserialize<nano::block_sideband_v25> (stream, block->type ());
+				release_assert (parsed_sideband.has_value (), "failed to deserialize v25 sideband during upgrade");
+				auto const & sideband_v25 = parsed_sideband.value ();
 
 				// Rewrite block with new sideband format (no successor)
 				std::vector<uint8_t> data;

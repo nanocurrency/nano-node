@@ -42,10 +42,10 @@ public:
 public:
 	explicit vote_req (nano::network_constants const &);
 	vote_req (nano::network_constants const &, id_t, std::vector<nano::qualified_hash> const &, nano::vote_finality = nano::vote_finality::final);
-	vote_req (bool & error, nano::stream_reader &, message_header const &);
+	vote_req (nano::stream_reader &, message_header const &); // @throws nano::deserialization_error
 
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);
@@ -100,7 +100,7 @@ public:
 	// Holds as many of the votes as one ack fits, in their order: a vote that would overflow the vote count or the payload length is left out
 	vote_ack (nano::network_constants const &, id_t, std::vector<std::shared_ptr<nano::vote>> const &);
 
-	vote_ack (bool & error, nano::stream_reader &, message_header const &, nano::vote_uniquer * = nullptr);
+	vote_ack (nano::stream_reader &, message_header const &, nano::vote_uniquer * = nullptr); // @throws nano::deserialization_error
 
 	// Answer to a request the node did not take
 	static vote_ack refusal (nano::network_constants const &, id_t);
@@ -108,7 +108,7 @@ public:
 	bool refused () const;
 
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &, nano::vote_uniquer * = nullptr);
+	void deserialize (nano::stream_reader &, nano::vote_uniquer * = nullptr); // @throws nano::deserialization_error
 	void visit (message_visitor &) const override;
 
 	static std::size_t size (message_header const &);

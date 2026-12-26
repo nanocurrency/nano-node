@@ -21,10 +21,10 @@ class keepalive final : public message
 {
 public:
 	explicit keepalive (nano::network_constants const & constants);
-	keepalive (bool &, nano::stream_reader &, message_header const &);
+	keepalive (nano::stream_reader &, message_header const &); // @throws nano::deserialization_error
 	void visit (message_visitor &) const override;
 	void serialize (nano::stream_writer &) const override;
-	bool deserialize (nano::stream_reader &);
+	void deserialize (nano::stream_reader &); // @throws nano::deserialization_error
 	bool operator== (keepalive const &) const;
 	std::array<nano::endpoint, 8> peers;
 	static std::size_t constexpr size = 8 * (16 + 2);

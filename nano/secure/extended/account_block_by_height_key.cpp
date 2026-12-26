@@ -7,23 +7,19 @@ nano::account_block_by_height_key::account_block_by_height_key (nano::account co
 {
 }
 
+nano::account_block_by_height_key::account_block_by_height_key (nano::stream_reader & stream_a)
+{
+	deserialize (stream_a);
+}
+
 void nano::account_block_by_height_key::serialize (nano::stream_writer & stream) const
 {
 	stream.write (account.bytes);
 	stream.write (height, std::endian::big);
 }
 
-bool nano::account_block_by_height_key::deserialize (nano::stream_reader & stream)
+void nano::account_block_by_height_key::deserialize (nano::stream_reader & stream)
 {
-	auto error{ false };
-	try
-	{
-		stream.read (account.bytes);
-		stream.read (height, std::endian::big);
-	}
-	catch (std::runtime_error const &)
-	{
-		error = true;
-	}
-	return error;
+	stream.read (account.bytes);
+	stream.read (height, std::endian::big);
 }

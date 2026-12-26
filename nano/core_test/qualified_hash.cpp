@@ -51,7 +51,7 @@ TEST (qualified_hash, serialization)
 		// Reading it back gives the same block at the same qualified root
 		nano::stream_reader stream{ bytes };
 		nano::qualified_hash read;
-		ASSERT_FALSE (read.deserialize (stream));
+		read.deserialize (stream);
 		ASSERT_EQ (qual_hash, read);
 	}
 }
@@ -76,11 +76,11 @@ TEST (qualified_hash, same_root_value_apart)
 	// Each reads back to its own qualified root
 	nano::stream_reader first_stream{ first_bytes };
 	nano::qualified_hash first_read;
-	ASSERT_FALSE (first_read.deserialize (first_stream));
+	first_read.deserialize (first_stream);
 	ASSERT_EQ (first_block, first_read);
 	nano::stream_reader successor_stream{ successor_bytes };
 	nano::qualified_hash successor_read;
-	ASSERT_FALSE (successor_read.deserialize (successor_stream));
+	successor_read.deserialize (successor_stream);
 	ASSERT_EQ (successor, successor_read);
 }
 
@@ -96,7 +96,7 @@ TEST (qualified_hash, malformed)
 	{
 		nano::stream_reader stream{ std::span{ bytes }.first (length) };
 		nano::qualified_hash read;
-		ASSERT_TRUE (read.deserialize (stream)) << length;
+		ASSERT_THROW (read.deserialize (stream), nano::deserialization_error) << length;
 	}
 
 	// The full form with a shape byte no qualified root has
@@ -104,5 +104,5 @@ TEST (qualified_hash, malformed)
 	corrupted.back () = 2;
 	nano::stream_reader stream{ corrupted };
 	nano::qualified_hash read;
-	ASSERT_TRUE (read.deserialize (stream));
+	ASSERT_THROW (read.deserialize (stream), nano::deserialization_error);
 }
