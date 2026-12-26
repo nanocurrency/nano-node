@@ -2,6 +2,7 @@
 set -eu
 
 # Test that node exits gracefully when port is already in use.
+# Starts a node on an ephemeral peering port, then a second one on the port the first was given.
 # Verifies:
 # - No uncaught exception (terminate called)
 # - Non-zero exit code for error

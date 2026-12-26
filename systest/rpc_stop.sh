@@ -2,6 +2,7 @@
 set -eux
 
 # Test that the RPC stop command gracefully shuts down the node
+# Starts a daemon with RPC control enabled, sends it the stop command, and checks that it exits with 0
 
 source "$(dirname "$0")/lib/common.sh"
 

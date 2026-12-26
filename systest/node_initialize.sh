@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eux
 
+# Test that --initialize creates a ledger that holds only the genesis block of the chosen network
+# Initializes a fresh data directory for each of the live, beta and test networks, and checks the network in the log, the block count and the genesis hash
+
 source "$(dirname "$0")/lib/common.sh"
 
 test_cmd() {

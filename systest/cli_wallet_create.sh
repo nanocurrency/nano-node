@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eux
 
+# Test that --wallet_create creates a wallet with the seed it is given
+# Creates a wallet from a fixed seed, reads the seed back with --wallet_decrypt_unsafe, and finds the wallet in --wallet_list
+
 source "$(dirname "$0")/lib/common.sh"
 
 DATADIR=$(new_datadir)

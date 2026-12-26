@@ -1,6 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
+# Test that --wallet_import adds the accounts of a wallet export to an existing wallet, and refuses a wrong password or a file that is not a wallet export
+# Exports a wallet with two accounts, imports it into a wallet that has one of them, and checks that the other is added and stays when the seed is changed
+# Then checks that --force creates a new wallet from the export, and no wallet from a file that is not an export
+
 source "$(dirname "$0")/lib/common.sh"
 datadir=$(new_datadir)
 cli() {
