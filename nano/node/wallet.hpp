@@ -433,10 +433,6 @@ public:
 	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
 	[[nodiscard]] result<void> set_work (nano::public_key const & pub, uint64_t work);
 
-	// Receivable
-	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, which a locked wallet refuses
-	[[nodiscard]] result<void> search_receivable ();
-
 	// Import/export
 	// Takes over the entries of a wallet exported as JSON, which password has to unlock, and needs room in the store to open the export as one more wallet
 	[[nodiscard]] result<void> import (std::string const & json, std::string const & password);
@@ -478,7 +474,7 @@ private: // Internal implementation methods (accept transactions for batching sc
 	void queue_action (nano::account const & account, nano::uint128_t const & priority, std::function<void (wallet &)> run, std::function<void (nano::error_wallet)> fail);
 	// Derives the key of a password for this wallet with no transaction open, as that is slow and one derivation waits for another
 	result<nano::raw_key> derive_key (std::string const & password) const;
-	// Attempts to unlock with the password and queues a receivable search on success
+	// Attempts to unlock with the password and requests a receivable search on success
 	result<void> enter_password_impl (std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
 	nano::public_key insert_deterministic_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &, next_work next = next_work::precache);
@@ -618,10 +614,6 @@ public:
 	bool exists_any (nano::account const &, nano::account const &);
 
 	// Receivable
-	// Searches the wallet with the id for receivables, refusing an id no wallet has and a locked wallet
-	[[nodiscard]] result<void> search_receivable (nano::wallet_id const &);
-	// Searches every wallet that is unlocked
-	void search_receivable_all ();
 	// Receives a cemented send into every local wallet that holds its destination
 	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
 	// Receive minimum, the smallest amount the wallets receive on their own

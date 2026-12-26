@@ -1005,12 +1005,8 @@ auto wallet::enter_password_impl (std::string const & password) -> result<void>
 	{
 		logger.info (nano::log::type::wallet, "Wallet unlocked");
 
-		auto this_l = shared_from_this ();
-		wallets.queue_action (wallets::high_priority, this_l, [this_l] (wallet & wallet) {
-			// Wallets must survive node lifetime
-			// The search is refused if the wallet is locked again by then
-			std::ignore = this_l->search_receivable ();
-		});
+		// Receives what arrived while the wallet was locked
+		std::ignore = wallets.receivable_scan.trigger (*this);
 	}
 	else
 	{
@@ -1698,11 +1694,6 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 	});
 }
 
-auto wallet::search_receivable () -> result<void>
-{
-	return wallets.receivable_scan.search (*this);
-}
-
 std::optional<uint32_t> wallet::deterministic_check (uint32_t index)
 {
 	// The scan needs nothing of the wallet but its seed, which a locked or destroyed one does not give out
@@ -2285,10 +2276,7 @@ void wallets::start ()
 		} };
 	}
 
-	if (!node.flags.disable_search_pending)
-	{
-		receivable_scan.start ();
-	}
+	receivable_scan.start ();
 }
 
 void wallets::stop ()
@@ -2395,21 +2383,6 @@ bool wallets::is_stored (nano::wallet::transaction const & transaction, nano::wa
 	auto const name = id.to_string ();
 	auto const found = backend.index_begin (transaction, name);
 	return found != backend.index_end (transaction) && bytes_to_string (found->first) == name;
-}
-
-auto wallets::search_receivable (nano::wallet_id const & id) -> result<void>
-{
-	auto const wallet = open (id);
-	if (wallet == nullptr)
-	{
-		return nano::error_wallet::wallet_not_found;
-	}
-	return wallet->search_receivable ();
-}
-
-void wallets::search_receivable_all ()
-{
-	receivable_scan.search_all ();
 }
 
 auto wallets::destroy (nano::wallet_id const & id) -> result<void>
@@ -2908,6 +2881,7 @@ nano::container_info wallets::container_info () const
 		info.put ("actions", actions.size ());
 	}
 	info.put ("rep_keys_cache", rep_keys_cache.lock ()->size ());
+	info.add ("receivable_scan", receivable_scan.container_info ());
 	return info;
 }
 

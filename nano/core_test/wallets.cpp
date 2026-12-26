@@ -323,7 +323,6 @@ TEST (wallets, search_receivable)
 
 		auto wallets = node.wallets.all_wallets ();
 		ASSERT_EQ (1, wallets.size ());
-		auto wallet_id = wallets.begin ()->first;
 		auto wallet = wallets.begin ()->second;
 
 		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
@@ -343,11 +342,11 @@ TEST (wallets, search_receivable)
 		ASSERT_TRUE (node.active.empty ());
 		if (search_all)
 		{
-			node.wallets.search_receivable_all ();
+			node.wallets.receivable_scan.trigger_all ();
 		}
 		else
 		{
-			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
+			ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
 		}
 		std::shared_ptr<nano::election> election;
 		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
@@ -367,11 +366,11 @@ TEST (wallets, search_receivable)
 		ASSERT_EQ (2, node.ledger.block_count ());
 		if (search_all)
 		{
-			node.wallets.search_receivable_all ();
+			node.wallets.receivable_scan.trigger_all ();
 		}
 		else
 		{
-			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
+			ASSERT_TRUE (node.wallets.receivable_scan.trigger (*wallet));
 		}
 		ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
 		auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
@@ -1712,9 +1711,9 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->entries ().error ());
 
-	// The receivable search is refused for the same reason, asked of the wallet and asked for by its id
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->search_receivable ().error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.search_receivable (id).error ());
+	// The accounts to search for receivables are refused for the same reason, and so is the search
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->signing_accounts ().error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.receivable_scan.trigger (*wallet).error ());
 
 	// Exports produce nothing
 	std::string json;
@@ -1979,7 +1978,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.fetch_prv (key.pub); },
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.get_work (key.pub); },
 		[] (nano::wallet::wallet & wallet) { wallet.deterministic_check (/* index */ 0); },
-		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.search_receivable (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.signing_accounts (); },
 		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.entries (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
@@ -2398,7 +2397,7 @@ TEST (wallets, actions_refused_when_requested)
 
 	EXPECT_TRUE (wallets.actions.empty ());
 
-	// Unlocked, it refuses an account it does not hold and one it only watches; unlocking queued a receivable search
+	// Unlocked, it refuses an account it does not hold and one it only watches
 	ASSERT_TRUE (wallet->enter_password (""));
 	auto const queued = wallets.actions.size ();
 	EXPECT_EQ (reasons (3, nano::error_wallet::account_not_found), request (absent.pub));
@@ -2543,7 +2542,7 @@ TEST (configured_wallet, create_failed)
 }
 
 /*
- * A receive minimum that is set replaces the configured one in every check the wallets make: of a send that was just cemented, in a receivable search, and in the receive action itself
+ * A receive minimum that is set replaces the configured one in the checks the wallets make: of a send that was just cemented, and in the receive action itself
  */
 TEST (wallets, set_receive_minimum)
 {
@@ -2565,20 +2564,16 @@ TEST (wallets, set_receive_minimum)
 	nano::test::confirm (node.ledger, send);
 	nano::wallet::receive_params const receive{ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub };
 
-	// None of the three checks lets it through
+	// Neither of the checks lets it through
 	wallets.receive_cemented_send (send->hash (), source.pub);
-	EXPECT_EQ (0, wallets.actions.size ());
-	ASSERT_TRUE (wallet->search_receivable ());
 	EXPECT_EQ (0, wallets.actions.size ());
 	EXPECT_EQ (nano::error_wallet::amount_below_minimum, wallet->receive_action (receive, nano::wallet::next_work::on_demand).error ());
 
-	// With the minimum set to the send's amount all three do
+	// With the minimum set to the send's amount both do
 	wallets.set_receive_minimum (amount);
 	ASSERT_EQ (nano::amount{ amount }, wallets.get_receive_minimum ());
 	wallets.receive_cemented_send (send->hash (), source.pub);
 	EXPECT_EQ (1, wallets.actions.size ());
-	ASSERT_TRUE (wallet->search_receivable ());
-	EXPECT_EQ (2, wallets.actions.size ());
 	EXPECT_TRUE (wallet->receive_action (receive, nano::wallet::next_work::on_demand));
 }
 

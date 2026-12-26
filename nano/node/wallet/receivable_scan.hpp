@@ -1,7 +1,9 @@
 #pragma once
 
 #include <nano/lib/locks.hpp>
+#include <nano/lib/numbers.hpp>
 #include <nano/node/fwd.hpp>
+#include <nano/node/wallet/receivable_scan_index.hpp>
 #include <nano/wallet/wallet_result.hpp>
 
 #include <cstddef>
@@ -12,6 +14,7 @@ namespace nano::wallet
 /**
  * Searches the ledger for sends that the accounts of the wallets have not received yet
  * A confirmed send is queued to be received, an unconfirmed one gets an election, so that it can be received once that confirms it
+ * All searches run on one thread: those of a periodic pass over all wallets, and ahead of them the ones requested for a wallet
  */
 class receivable_scan final
 {
@@ -26,26 +29,31 @@ public:
 	void start ();
 	void stop ();
 
-	// Searches the accounts the wallet can sign for in the caller's thread, which a locked wallet refuses
-	[[nodiscard]] wallet_result<void> search (nano::wallet::wallet &);
-	// Searches every wallet that is unlocked in the caller's thread
-	void search_all ();
+	// Requests a search of the wallet, refused when that is locked or destroyed or when the scan has stopped. It runs later, on the scan's thread
+	[[nodiscard]] wallet_result<void> trigger (nano::wallet::wallet const &);
+	// Requests a search of every wallet, which skips those that are locked by then
+	void trigger_all ();
+
+	nano::container_info container_info () const;
 
 private: // Dependencies
 	nano::wallet::wallets & wallets;
 	nano::node & node;
 	nano::ledger & ledger;
-	nano::network_params const & network_params;
 	nano::stats & stats;
 	nano::logger & logger;
 
 private:
 	void run ();
+	// Searches the accounts the wallet can sign for, unless it is locked or destroyed by now
+	void search (nano::wallet_id const &);
 
 private:
+	nano::wallet::receivable_scan_index index;
+
 	bool stopped{ false };
 	nano::condition_variable condition;
 	mutable nano::mutex mutex;
-	std::thread thread;
+	std::thread thread; // Also runs when the periodic pass is turned off, for the searches that are requested
 };
 }

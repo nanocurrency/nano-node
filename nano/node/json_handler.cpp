@@ -4004,8 +4004,8 @@ void nano::json_handler::search_receivable ()
 	auto wallet (wallet_impl ());
 	if (!ec)
 	{
-		auto const searched = wallet->search_receivable ();
-		response_l.put ("started", searched.has_value ());
+		auto const triggered = node.wallets.receivable_scan.trigger (*wallet);
+		response_l.put ("started", triggered.has_value ());
 	}
 	response_errors ();
 }
@@ -4020,7 +4020,7 @@ void nano::json_handler::search_receivable_all ()
 {
 	if (!ec)
 	{
-		node.wallets.search_receivable_all ();
+		node.wallets.receivable_scan.trigger_all ();
 		response_l.put ("success", "");
 	}
 	response_errors ();

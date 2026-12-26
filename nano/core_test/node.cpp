@@ -325,7 +325,7 @@ TEST (node, search_receivable)
 	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
 	ASSERT_TRUE (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	system.wallet (0)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->search_receivable ());
+	ASSERT_TRUE (node->wallets.receivable_scan.trigger (*system.wallet (0)));
 	ASSERT_TIMELY (10s, !node->balance (key2.pub).is_zero ());
 }
 
@@ -338,7 +338,7 @@ TEST (node, search_receivable_same)
 	ASSERT_TRUE (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	ASSERT_TRUE (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	system.wallet (0)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->search_receivable ());
+	ASSERT_TRUE (node->wallets.receivable_scan.trigger (*system.wallet (0)));
 	ASSERT_TIMELY_EQ (10s, node->balance (key2.pub), 2 * node->config.receive_minimum.number ());
 }
 
@@ -355,7 +355,7 @@ TEST (node, search_receivable_multiple)
 	ASSERT_TRUE (system.wallet (0)->send ({ .source = nano::dev::genesis_key.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	ASSERT_TRUE (system.wallet (0)->send ({ .source = key3.pub, .destination = key2.pub, .amount = node->config.receive_minimum.number () }));
 	system.wallet (0)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->search_receivable ());
+	ASSERT_TRUE (node->wallets.receivable_scan.trigger (*system.wallet (0)));
 	ASSERT_TIMELY_EQ (10s, node->balance (key2.pub), 2 * node->config.receive_minimum.number ());
 }
 
@@ -379,11 +379,15 @@ TEST (node, search_receivable_confirmed)
 
 	ASSERT_TRUE (system.wallet (0)->remove_account (nano::dev::genesis_key.pub));
 
+	// Stopped, the scheduler keeps every election that it is asked for in its queue
+	node->scheduler.manual.stop ();
+
+	// Both sends are received, which takes a search that has been over both of them, and no election was asked for
 	system.wallet (0)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (0)->search_receivable ());
-	ASSERT_TIMELY (5s, !node->vote_router.active (send1->hash ()));
-	ASSERT_TIMELY (5s, !node->vote_router.active (send2->hash ()));
+	ASSERT_TRUE (node->wallets.receivable_scan.trigger (*system.wallet (0)));
 	ASSERT_TIMELY_EQ (5s, node->balance (key2.pub), 2 * node->config.receive_minimum.number ());
+	ASSERT_FALSE (node->scheduler.manual.contains (send1->hash ()));
+	ASSERT_FALSE (node->scheduler.manual.contains (send2->hash ()));
 }
 
 TEST (node, search_receivable_pruned)
@@ -423,7 +427,7 @@ TEST (node, search_receivable_pruned)
 
 	// Receive pruned block
 	system.wallet (1)->insert_adhoc (key2.prv);
-	ASSERT_TRUE (system.wallet (1)->search_receivable ());
+	ASSERT_TRUE (node2->wallets.receivable_scan.trigger (*system.wallet (1)));
 	ASSERT_TIMELY_EQ (10s, node2->balance (key2.pub), 2 * node2->config.receive_minimum.number ());
 }
 

@@ -1,4 +1,5 @@
 #include <nano/lib/blocks.hpp>
+#include <nano/lib/container_info.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/lib/stats.hpp>
 #include <nano/lib/thread_roles.hpp>
@@ -13,7 +14,6 @@
 #include <nano/secure/ledger_set_any.hpp>
 
 #include <optional>
-#include <tuple>
 
 namespace nano::wallet
 {
@@ -21,9 +21,9 @@ receivable_scan::receivable_scan (nano::wallet::wallets & wallets_a, nano::node 
 	wallets{ wallets_a },
 	node{ node_a },
 	ledger{ ledger_a },
-	network_params{ network_params_a },
 	stats{ stats_a },
-	logger{ logger_a }
+	logger{ logger_a },
+	index{ network_params_a.node.search_pending_interval }
 {
 }
 
@@ -53,40 +53,99 @@ void receivable_scan::stop ()
 	nano::join_or_pass (thread);
 }
 
+auto receivable_scan::trigger (nano::wallet::wallet const & wallet) -> wallet_result<void>
+{
+	if (wallet.is_locked ())
+	{
+		// A destroyed wallet reads as locked too
+		return wallet.store.is_open () ? nano::error_wallet::wallet_locked : nano::error_wallet::wallet_not_found;
+	}
+
+	{
+		nano::lock_guard<nano::mutex> lock{ mutex };
+		if (stopped)
+		{
+			return nano::error_wallet::action_cancelled;
+		}
+		index.request (wallet.id);
+	}
+	condition.notify_all ();
+	return {};
+}
+
+void receivable_scan::trigger_all ()
+{
+	auto const ids = wallets.wallet_ids ();
+	{
+		nano::lock_guard<nano::mutex> lock{ mutex };
+		if (stopped)
+		{
+			return;
+		}
+		for (auto const & id : ids)
+		{
+			index.request (id);
+		}
+	}
+	condition.notify_all ();
+}
+
 void receivable_scan::run ()
 {
 	nano::unique_lock<nano::mutex> lock{ mutex };
 	while (!stopped)
 	{
-		lock.unlock ();
+		bool const periodic = !node.flags.disable_search_pending;
+		if (periodic && index.pass_due (receivable_scan_index::clock::now ()))
+		{
+			stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_receivable);
+			index.begin_pass (wallets.wallet_ids ());
+		}
 
-		stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_receivable);
-
-		search_all ();
-
-		lock.lock ();
-
-		condition.wait_for (lock, network_params.node.search_pending_interval, [this] () {
-			return stopped;
-		});
+		if (auto const id = index.pop (receivable_scan_index::clock::now ()))
+		{
+			lock.unlock ();
+			search (id.value ());
+			lock.lock ();
+		}
+		else
+		{
+			// Sleep until a search is requested or the next pass is due
+			auto const requested = [this] () { return stopped || !index.empty (); };
+			if (periodic)
+			{
+				condition.wait_until (lock, index.next_pass (), requested);
+			}
+			else
+			{
+				condition.wait (lock, requested);
+			}
+		}
 	}
 }
 
-auto receivable_scan::search (nano::wallet::wallet & wallet) -> wallet_result<void>
+void receivable_scan::search (nano::wallet_id const & id)
 {
+	// Destroyed since its search was requested or the pass began
+	auto const wallet = wallets.open (id);
+	if (wallet == nullptr)
+	{
+		return;
+	}
+
 	// Snapshot what to search, so that the ledger walk below holds no wallet transaction
-	auto const signing = wallet.signing_accounts ();
+	auto const signing = wallet->signing_accounts ();
 	if (!signing)
 	{
 		if (signing.error () == nano::error_wallet::wallet_locked)
 		{
-			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet is locked. Blocks won't be auto-received until the wallet is unlocked");
+			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet {} is locked. Blocks won't be auto-received until the wallet is unlocked", id);
 		}
-		return signing.error ();
+		return;
 	}
 	auto const & [accounts, representative] = signing.value ();
 
-	logger.debug (nano::log::type::wallet, "Beginning receivable block search");
+	logger.debug (nano::log::type::wallet, "Beginning receivable block search in wallet: {}", id);
 
 	std::optional<nano::pending_key> next = nano::pending_key{};
 	while (next)
@@ -104,7 +163,7 @@ auto receivable_scan::search (nano::wallet::wallet & wallet) -> wallet_result<vo
 			if (receivable.confirmed)
 			{
 				// Receive confirmed block
-				wallet.receive_async ({ .account = receivable.account, .send_hash = receivable.send_hash, .amount = receivable.amount, .representative = representative }, [] (auto const &) {});
+				wallet->receive_async ({ .account = receivable.account, .send_hash = receivable.send_hash, .amount = receivable.amount, .representative = representative }, [] (auto const &) {});
 			}
 			else if (!node.cementing_set.contains (receivable.send_hash))
 			{
@@ -119,17 +178,12 @@ auto receivable_scan::search (nano::wallet::wallet & wallet) -> wallet_result<vo
 		next = batch.next;
 	}
 
-	logger.debug (nano::log::type::wallet, "Receivable block search phase complete");
-
-	return {};
+	logger.debug (nano::log::type::wallet, "Receivable block search phase complete in wallet: {}", id);
 }
 
-void receivable_scan::search_all ()
+nano::container_info receivable_scan::container_info () const
 {
-	for (auto const & [id, wallet] : wallets.all_wallets ())
-	{
-		// A locked wallet is left out, it searches when it is unlocked
-		std::ignore = search (*wallet);
-	}
+	nano::lock_guard<nano::mutex> guard{ mutex };
+	return index.container_info ();
 }
 }

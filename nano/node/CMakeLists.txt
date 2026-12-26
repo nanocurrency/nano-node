@@ -251,6 +251,8 @@ add_library(
   wallet/receivable_batch.cpp
   wallet/receivable_scan.hpp
   wallet/receivable_scan.cpp
+  wallet/receivable_scan_index.hpp
+  wallet/receivable_scan_index.cpp
   websocket.hpp
   websocket.cpp
   websocketconfig.hpp

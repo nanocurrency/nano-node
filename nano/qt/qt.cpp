@@ -2213,7 +2213,8 @@ nano_qt::advanced_actions::advanced_actions (nano_qt::wallet & wallet_a) :
 		this->wallet.pop_main_stack ();
 	});
 	QObject::connect (search_for_receivables, &QPushButton::released, [this] () {
-		std::thread ([wallet_l = this->wallet.wallet_m] { std::ignore = wallet_l->search_receivable (); }).detach ();
+		auto const & wallet_l = *this->wallet.wallet_m;
+		std::ignore = wallet_l.wallets.receivable_scan.trigger (wallet_l);
 	});
 	QObject::connect (bootstrap, &QPushButton::released, [this] () {
 	});

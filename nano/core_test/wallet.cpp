@@ -1313,7 +1313,7 @@ TEST (wallet, search_receivable)
 
 	// Pending search should start an election
 	ASSERT_TRUE (node.active.empty ());
-	ASSERT_TRUE (wallet.search_receivable ());
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (wallet));
 	std::shared_ptr<nano::election> election;
 	ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
 
@@ -1330,7 +1330,7 @@ TEST (wallet, search_receivable)
 
 	// Pending search should create the receive block
 	ASSERT_EQ (2, node.ledger.block_count ());
-	ASSERT_TRUE (wallet.search_receivable ());
+	ASSERT_TRUE (node.wallets.receivable_scan.trigger (wallet));
 	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
 	auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
 	auto receive = node.block (receive_hash);
@@ -2467,11 +2467,12 @@ TEST (wallet, search_receivable_locked)
 	auto wallet = system.wallet (0);
 
 	// Unlocked, the wallet searches
-	ASSERT_TRUE (wallet->search_receivable ());
+	auto & scan = system.nodes[0]->wallets.receivable_scan;
+	ASSERT_TRUE (scan.trigger (*wallet));
 
 	// Locked, it does not
 	wallet->lock ();
-	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->search_receivable ().error ());
+	ASSERT_EQ (nano::error_wallet::wallet_locked, scan.trigger (*wallet).error ());
 }
 
 /*
