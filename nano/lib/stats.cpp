@@ -121,7 +121,17 @@ std::atomic<nano::stats::counter_value_t> const & nano::stats::counter_ref (stat
 	return counters[index];
 }
 
-void nano::stats::add (stat::type type, stat::detail detail, stat::dir dir, counter_value_t value, bool aggregate_all)
+void nano::stats::inc (stat::type type, stat::detail detail, stat::dir dir)
+{
+	add (type, detail, dir, 1);
+}
+
+void nano::stats::add (stat::type type, stat::detail detail, counter_value_t value)
+{
+	add (type, detail, stat::dir::in, value);
+}
+
+void nano::stats::add (stat::type type, stat::detail detail, stat::dir dir, counter_value_t value)
 {
 	debug_assert (type != stat::type::_invalid);
 	debug_assert (type != stat::type::_last);
@@ -139,11 +149,6 @@ void nano::stats::add (stat::type type, stat::detail detail, stat::dir dir, coun
 	}
 
 	counter_ref (type, detail, dir).fetch_add (value, std::memory_order_relaxed);
-
-	if (aggregate_all && detail != stat::detail::all)
-	{
-		counter_ref (type, stat::detail::all, dir).fetch_add (value, std::memory_order_relaxed);
-	}
 }
 
 nano::stats::counter_value_t nano::stats::count (stat::type type, stat::detail detail, stat::dir dir) const

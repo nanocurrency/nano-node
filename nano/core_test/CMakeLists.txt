@@ -29,6 +29,7 @@ add_executable(
   bootstrap_topo_scan.cpp
   bounded_dfs.cpp
   bucketing.cpp
+  channel.cpp
   cli.cpp
   crawler.cpp
   cementing_set.cpp

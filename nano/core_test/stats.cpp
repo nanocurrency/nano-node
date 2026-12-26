@@ -32,24 +32,6 @@ TEST (stats, counters)
 	ASSERT_EQ (10, node.stats.count (nano::stat::type::ledger, nano::stat::dir::in));
 }
 
-TEST (stats, counters_aggregate_all)
-{
-	nano::test::system system;
-	auto & node = *system.add_node ();
-
-	node.stats.add (nano::stat::type::ledger, nano::stat::detail::test, nano::stat::dir::in, 1, true);
-
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::ledger, nano::stat::dir::in));
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::ledger, nano::stat::detail::all, nano::stat::dir::in));
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::ledger, nano::stat::detail::test, nano::stat::dir::in));
-
-	node.stats.add (nano::stat::type::ledger, nano::stat::detail::activate, nano::stat::dir::in, 5, true);
-
-	ASSERT_EQ (6, node.stats.count (nano::stat::type::ledger, nano::stat::dir::in));
-	ASSERT_EQ (6, node.stats.count (nano::stat::type::ledger, nano::stat::detail::all, nano::stat::dir::in));
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::ledger, nano::stat::detail::test, nano::stat::dir::in));
-}
-
 TEST (stats, samples)
 {
 	nano::test::system system;
@@ -81,4 +63,22 @@ TEST (stats, samples)
 	auto samples4 = node.stats.samples (nano::stat::sample::bootstrap_tag_duration);
 	ASSERT_EQ (1, samples4.size ());
 	ASSERT_EQ (2137, samples4[0]);
+}
+
+/*
+ * The count of a whole type sums its details but leaves out the all detail, which already is a total of the others
+ */
+TEST (stats, count_type_excludes_all)
+{
+	nano::logger logger;
+	nano::stats stats{ logger };
+
+	// Two details counted next to their total
+	stats.inc (nano::stat::type::message, nano::stat::detail::keepalive);
+	stats.add (nano::stat::type::message, nano::stat::detail::publish, 5);
+	stats.add (nano::stat::type::message, nano::stat::detail::all, 6);
+
+	// The total reads back under its own detail, and the type's count does not add it on top
+	ASSERT_EQ (6, stats.count (nano::stat::type::message, nano::stat::detail::all));
+	ASSERT_EQ (6, stats.count (nano::stat::type::message));
 }

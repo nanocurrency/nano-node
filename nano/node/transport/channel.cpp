@@ -25,14 +25,18 @@ nano::transport::channel::channel (nano::node & node_a, nano::transport::peer_in
 bool nano::transport::channel::send (nano::messages::message const & message, nano::transport::traffic_type traffic_type, nano::transport::send_callback callback)
 {
 	bool sent = send_impl (message, traffic_type, std::move (callback));
-	node.stats.inc (sent ? nano::stat::type::message : nano::stat::type::message_drop, to_stat_detail (message.type ()), nano::stat::dir::out, /* aggregate all */ true);
+	auto const stat_type = sent ? nano::stat::type::message : nano::stat::type::message_drop;
+	node.stats.inc (stat_type, to_stat_detail (message.type ()), nano::stat::dir::out);
+	node.stats.inc (stat_type, nano::stat::detail::all, nano::stat::dir::out);
 	return sent;
 }
 
 bool nano::transport::channel::send_buffer (nano::shared_const_buffer const & buffer, nano::messages::message_type type, nano::transport::traffic_type traffic_type, nano::transport::send_callback callback)
 {
 	bool sent = send_buffer_impl (buffer, traffic_type, std::move (callback));
-	node.stats.inc (sent ? nano::stat::type::message : nano::stat::type::message_drop, to_stat_detail (type), nano::stat::dir::out, /* aggregate all */ true);
+	auto const stat_type = sent ? nano::stat::type::message : nano::stat::type::message_drop;
+	node.stats.inc (stat_type, to_stat_detail (type), nano::stat::dir::out);
+	node.stats.inc (stat_type, nano::stat::detail::all, nano::stat::dir::out);
 	return sent;
 }
 
