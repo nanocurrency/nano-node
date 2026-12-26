@@ -4,6 +4,7 @@
 #include <nano/lib/files.hpp>
 #include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/result.hpp>
+#include <nano/lib/thread_roles.hpp>
 #include <nano/lib/walletconfig.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
@@ -3269,4 +3270,71 @@ TEST (wallets, password_outcomes_in_order)
 	EXPECT_TRUE (right.get ());
 	EXPECT_FALSE (wallet->is_locked ());
 	EXPECT_EQ ((std::vector<bool>{ true, false }), *outcomes.lock ());
+}
+
+/*
+ * Once the wallets stop, no queued action begins any more, even while a search for receivables has yet to finish its batch
+ */
+TEST (wallets, stop_during_search)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & source = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
+
+	// The first search is held in its batch, and every action right before it runs
+	nano::test::shared_gate search;
+	backend.after_begin_read = [search] () {
+		if (nano::thread_role::get () == nano::thread_role::name::wallet_receivable)
+		{
+			EXPECT_TRUE (search.wait ());
+		}
+	};
+	nano::test::shared_gate action;
+	wallets.observer = [action] (bool active) {
+		if (active)
+		{
+			EXPECT_TRUE (action.wait ());
+		}
+	};
+	wallets.start ();
+	ASSERT_TIMELY_EQ (5s, 1, search.waiting ());
+
+	// One send runs and another one waits behind it
+	using sent_result = nano::test::shared_result<nano::wallet::wallet_result<nano::wallet::wallet::send_result>>;
+	auto const request_send = [&wallet, &source] (sent_result const & sent) {
+		wallet->send_async (
+		{ .source = source.pub, .destination = source.pub, .amount = 1 }, [sent] (auto const & result) { sent.set (result); },
+		nano::wallet::next_work::on_demand);
+	};
+	sent_result running;
+	sent_result waiting;
+	request_send (running);
+	ASSERT_TIMELY_EQ (5s, 1, action.waiting ());
+	request_send (waiting);
+
+	// The wallets stop, from when on a send is refused at once
+	auto stopped = std::async (std::launch::async, [&wallets] () { wallets.stop (); });
+	auto const refused = [&request_send] () {
+		sent_result sent;
+		request_send (sent);
+		return sent.is_set ();
+	};
+	ASSERT_TIMELY (5s, refused ());
+
+	// The running send is made and the waiting one is cancelled, all while the search is held
+	action.open ();
+	ASSERT_TIMELY (5s, running.is_set () && waiting.is_set ());
+	auto const [made] = running.get ();
+	EXPECT_TRUE (made);
+	auto const [cancelled] = waiting.get ();
+	EXPECT_EQ (nano::error_wallet::action_cancelled, cancelled.error ());
+	EXPECT_EQ (1, search.waiting ());
+
+	search.open ();
+	EXPECT_EQ (std::future_status::ready, stopped.wait_for (5s));
 }

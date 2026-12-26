@@ -9,7 +9,6 @@
 #include <nano/lib/utility.hpp>
 #include <nano/lib/walletconfig.hpp>
 #include <nano/lib/work_version.hpp>
-#include <nano/node/cementing_set.hpp>
 #include <nano/node/election.hpp>
 #include <nano/node/network.hpp>
 #include <nano/node/node.hpp>
@@ -19,7 +18,6 @@
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
 #include <nano/secure/ledger_set_cemented.hpp>
-#include <nano/store/ledger/pending.hpp>
 #include <nano/store/typed_iterator_templ.hpp>
 #include <nano/wallet/wallet_value.hpp>
 #include <nano/wallet/wallets_backend.hpp>
@@ -1700,78 +1698,7 @@ void wallet::work_ensure (nano::account const & account, nano::root const & root
 
 auto wallet::search_receivable () -> result<void>
 {
-	// Snapshot what to search, so that the ledger walk below holds no wallet transaction
-	nano::account representative;
-	std::vector<nano::account> accounts;
-	{
-		auto const wallet_txn = tx_begin_read ();
-		if (!wallet_txn)
-		{
-			return wallet_txn.error ();
-		}
-
-		if (!store.valid_password (wallet_txn.value ()))
-		{
-			logger.warn (nano::log::type::wallet, "Unable to search receivable blocks, wallet is locked. Blocks won't be auto-received until the wallet is unlocked");
-			return nano::error_wallet::wallet_locked;
-		}
-
-		representative = store.representative (wallet_txn.value ());
-		for (auto i = store.begin (wallet_txn.value ()), n = store.end (wallet_txn.value ()); i != n; ++i)
-		{
-			// Don't search pending for watch-only accounts
-			if (store.key_type (i->second) != key_type::watch)
-			{
-				accounts.push_back (i->first);
-			}
-		}
-	}
-
-	logger.debug (nano::log::type::wallet, "Beginning receivable block search");
-
-	auto ledger_txn = wallets.ledger.tx_begin_read ();
-	for (auto const & account : accounts)
-	{
-		// Replaces a transaction that has grown old, between accounts no iterator into it is open
-		ledger_txn.refresh_if_needed ();
-
-		for (auto j (wallets.ledger.store.pending.begin (ledger_txn, nano::pending_key (account, 0))), k (wallets.ledger.store.pending.end (ledger_txn)); j != k && nano::pending_key (j->first).account == account; ++j)
-		{
-			nano::pending_key key (j->first);
-			auto hash (key.hash);
-			nano::pending_info pending (j->second);
-			auto amount (pending.amount.number ());
-			if (wallets.get_receive_minimum ().number () <= amount)
-			{
-				bool const confirmed = wallets.ledger.cemented.block_exists_or_pruned (ledger_txn, hash);
-
-				logger.info (nano::log::type::wallet, "Found a receivable block: {} ({}) for account: {} from: {}",
-				hash,
-				confirmed ? "confirmed" : "unconfirmed",
-				key.account,
-				pending.source);
-
-				if (confirmed)
-				{
-					// Receive confirmed block
-					receive_async ({ .account = account, .send_hash = hash, .amount = amount, .representative = representative }, [] (auto const &) {});
-				}
-				else if (!wallets.node.cementing_set.contains (hash))
-				{
-					auto block = wallets.ledger.any.block_get (ledger_txn, hash);
-					if (block)
-					{
-						// Request confirmation for block which is not being processed yet
-						wallets.node.start_election (block);
-					}
-				}
-			}
-		}
-	}
-
-	logger.debug (nano::log::type::wallet, "Receivable block search phase complete");
-
-	return {};
+	return wallets.receivable_scan.search (*this);
 }
 
 std::optional<uint32_t> wallet::deterministic_check (uint32_t index)
@@ -2038,6 +1965,32 @@ std::vector<nano::account> wallet::accounts () const
 	return store.accounts (wallet_txn.value ());
 }
 
+auto wallet::signing_accounts () const -> result<signing_accounts_result>
+{
+	auto const wallet_txn = tx_begin_read ();
+	if (!wallet_txn)
+	{
+		return wallet_txn.error ();
+	}
+
+	if (!store.valid_password (wallet_txn.value ()))
+	{
+		return nano::error_wallet::wallet_locked;
+	}
+
+	signing_accounts_result signing;
+	signing.representative = store.representative (wallet_txn.value ());
+	for (auto i = store.begin (wallet_txn.value ()), n = store.end (wallet_txn.value ()); i != n; ++i)
+	{
+		// A watch-only account has no key to sign with
+		if (store.key_type (i->second) != key_type::watch)
+		{
+			signing.accounts.push_back (i->first);
+		}
+	}
+	return signing;
+}
+
 auto wallet::entries () const -> result<std::deque<wallet_store::entry>>
 {
 	auto const wallet_txn = tx_begin_read ();
@@ -2239,6 +2192,7 @@ nano::logger & logger_a) :
 	observer{ [] (bool) {} },
 	kdf{ network_params.kdf_work },
 	workers{ config.wallet_threads, nano::thread_role::name::wallet_worker },
+	receivable_scan{ *this, node, ledger, network_params, stats, logger },
 	receive_minimum{ config.receive_minimum }
 {
 	logger.info (nano::log::type::wallet, "Loading wallets from: {}", backend.database_path ().string ());
@@ -2326,17 +2280,14 @@ void wallets::start ()
 
 	if (!node.flags.disable_search_pending)
 	{
-		receivable_thread = std::thread{ [this] () {
-			nano::thread_role::set (nano::thread_role::name::wallet_receivable);
-			run_receivable_scan ();
-		} };
+		receivable_scan.start ();
 	}
 }
 
 void wallets::stop ()
 {
 	{
-		// The scan threads check stopped under scan_mutex right before they wait, setting it under the same mutex keeps the notify below from being lost
+		// The scan for local representatives checks stopped under scan_mutex right before it waits, setting it under the same mutex keeps the notify below from being lost
 		nano::lock_guard<nano::mutex> scan_lock{ scan_mutex };
 		stopped = true;
 	}
@@ -2348,7 +2299,6 @@ void wallets::stop ()
 	}
 	condition.notify_all ();
 	reps_condition.notify_all ();
-	receivable_condition.notify_all ();
 
 	for (auto & [priority, action] : pending)
 	{
@@ -2366,10 +2316,9 @@ void wallets::stop ()
 	{
 		reps_thread.join ();
 	}
-	if (receivable_thread.joinable ())
-	{
-		receivable_thread.join ();
-	}
+
+	// What a search still finds until here, the stopped queue refuses
+	receivable_scan.stop ();
 
 	workers.stop ();
 }
@@ -2453,12 +2402,7 @@ auto wallets::search_receivable (nano::wallet_id const & id) -> result<void>
 
 void wallets::search_receivable_all ()
 {
-	auto wallets_l = all_wallets ();
-	for (auto const & [id, wallet] : wallets_l)
-	{
-		// A locked wallet is left out, it searches when it is unlocked
-		std::ignore = wallet->search_receivable ();
-	}
+	receivable_scan.search_all ();
 }
 
 auto wallets::destroy (nano::wallet_id const & id) -> result<void>
@@ -2808,29 +2752,6 @@ void wallets::log_reps () const
 	if (counts && counts->unlocked > 1)
 	{
 		logger.warn (nano::log::type::wallet, "Voting with more than one representative can limit performance");
-	}
-}
-
-void wallets::run_receivable_scan ()
-{
-	nano::unique_lock<nano::mutex> lock{ scan_mutex };
-	while (!stopped)
-	{
-		lock.unlock ();
-
-		stats.inc (nano::stat::type::wallet, nano::stat::detail::loop_receivable);
-
-		// Reload wallets from disk
-		reload ();
-
-		// Search pending
-		search_receivable_all ();
-
-		lock.lock ();
-
-		receivable_condition.wait_for (lock, network_params.node.search_pending_interval, [this] () {
-			return stopped.load ();
-		});
 	}
 }
 
