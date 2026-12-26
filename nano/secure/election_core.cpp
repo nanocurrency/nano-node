@@ -138,7 +138,7 @@ void nano::election_core::tally (nano::election_ballot::weight_fn const & weight
 	}
 
 	auto const round = evaluate (weight_query, quorum_delta, effects);
-	if (round.quorum)
+	if (round.quorum.normal)
 	{
 		// The first quorum asks for this node's final vote at once, ahead of the next paced one
 		if (!quorum_seen)
@@ -146,7 +146,7 @@ void nano::election_core::tally (nano::election_ballot::weight_fn const & weight
 			quorum_seen = true;
 			effects.vote = voting_for ();
 		}
-		if (round.final_quorum)
+		if (round.quorum.finalized)
 		{
 			confirm_once (effects, now);
 		}
@@ -302,7 +302,7 @@ std::optional<nano::vote_intent> nano::election_core::voting_for () const
 	}
 
 	// Final once the winner reached quorum at the last tally or the election confirmed, normal before
-	bool const is_final = confirmed () || last_round.quorum;
+	bool const is_final = confirmed () || last_round.quorum.normal;
 	return nano::vote_intent{ root, ballot.winner ()->hash (), is_final ? nano::vote_type::final : nano::vote_type::normal };
 }
 

@@ -13,6 +13,7 @@ struct election_constants;
 class election_core;
 struct election_effects;
 class election_pacing;
+struct election_quorum;
 struct election_snapshot;
 struct election_status;
 class ledger;

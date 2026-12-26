@@ -269,8 +269,8 @@ TEST (election_ballot, evaluate_no_votes)
 	ASSERT_EQ (0, round.winner_weight);
 	ASSERT_EQ (0, round.final_winner_weight);
 	ASSERT_EQ (0, total_weight (ballot, reps));
-	ASSERT_FALSE (round.quorum);
-	ASSERT_FALSE (round.final_quorum);
+	ASSERT_FALSE (round.quorum.normal);
+	ASSERT_FALSE (round.quorum.finalized);
 }
 
 /*
@@ -849,7 +849,7 @@ TEST (election_ballot, evaluate_winner_gate)
 	ASSERT_EQ (initial, ballot.winner ());
 	ASSERT_EQ (0, round1.winner_weight); // The winner itself has no votes
 	ASSERT_EQ (10, total_weight (ballot, reps));
-	ASSERT_FALSE (round1.quorum);
+	ASSERT_FALSE (round1.quorum.normal);
 
 	// Enough participation lets the front of the tally take over as winner
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (10), nano::vote::timestamp_min, fork->hash (), 0s, epoch));
@@ -902,14 +902,14 @@ TEST (election_ballot, evaluate_quorum_margin)
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (30), nano::vote::timestamp_min, fork->hash (), 0s, epoch));
 	auto round1 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (fork, round1.winner);
-	ASSERT_TRUE (round1.quorum); // Unopposed winner with weight above the threshold
+	ASSERT_TRUE (round1.quorum.normal); // Unopposed winner with weight above the threshold
 
 	// A 25-weight runner-up shrinks the lead to 5, below the threshold of 10, cancelling quorum
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (25), nano::vote::timestamp_min, initial->hash (), 0s, epoch));
 	auto round2 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (30, round2.winner_weight);
 	ASSERT_EQ (55, total_weight (ballot, reps));
-	ASSERT_FALSE (round2.quorum);
+	ASSERT_FALSE (round2.quorum.normal);
 }
 
 /*
@@ -930,7 +930,7 @@ TEST (election_ballot, evaluate_quorum_blocked_by_unheld_rival)
 	auto round = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (initial, round.winner);
 	ASSERT_EQ (30, round.winner_weight);
-	ASSERT_FALSE (round.quorum);
+	ASSERT_FALSE (round.quorum.normal);
 }
 
 /*
@@ -956,7 +956,7 @@ TEST (election_ballot, evaluate_leader_follows_unheld_weight)
 	auto round1 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (fork->hash (), ballot.leader ());
 	ASSERT_NE (fork->hash (), round1.winner->hash ());
-	ASSERT_FALSE (round1.quorum); // The unheld leader is the heaviest rival, so the held winner cannot have quorum
+	ASSERT_FALSE (round1.quorum.normal); // The unheld leader is the heaviest rival, so the held winner cannot have quorum
 
 	// Readmitting the leading block converges winner and leader on it
 	ASSERT_EQ (nano::election_ballot::insert_outcome::replaced, ballot.insert (fork, reps.query ()).outcome);
@@ -964,7 +964,7 @@ TEST (election_ballot, evaluate_leader_follows_unheld_weight)
 	ASSERT_EQ (fork, round2.winner);
 	ASSERT_EQ (fork->hash (), ballot.leader ());
 	ASSERT_EQ (25, round2.winner_weight);
-	ASSERT_TRUE (round2.quorum); // The lead over the now-empty field passes the threshold
+	ASSERT_TRUE (round2.quorum.normal); // The lead over the now-empty field passes the threshold
 }
 
 /*
@@ -989,7 +989,7 @@ TEST (election_ballot, evaluate_equal_forks_block_quorum)
 	ASSERT_EQ (2, tally.size ());
 	ASSERT_EQ (40, total_weight (ballot, reps));
 	ASSERT_EQ (20, round.winner_weight);
-	ASSERT_FALSE (round.quorum);
+	ASSERT_FALSE (round.quorum.normal);
 
 	// The higher hash leads the tally on equal weights
 	auto const higher = std::max (initial->hash (), fork->hash ());
@@ -1015,14 +1015,14 @@ TEST (election_ballot, evaluate_final_quorum)
 	auto round1 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (15, round1.winner_weight);
 	ASSERT_EQ (7, round1.final_winner_weight);
-	ASSERT_TRUE (round1.quorum);
-	ASSERT_FALSE (round1.final_quorum);
+	ASSERT_TRUE (round1.quorum.normal);
+	ASSERT_FALSE (round1.quorum.finalized);
 
 	// 5 more final weight brings the final total to 12, above the threshold
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (5), nano::vote::timestamp_final, initial->hash (), 0s, epoch));
 	auto round2 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (12, round2.final_winner_weight);
-	ASSERT_TRUE (round2.final_quorum);
+	ASSERT_TRUE (round2.quorum.finalized);
 }
 
 /*
@@ -1046,7 +1046,7 @@ TEST (election_ballot, evaluate_final_weight_follows_winner)
 	ASSERT_EQ (initial, round.winner);
 	ASSERT_EQ (20, round.winner_weight);
 	ASSERT_EQ (0, round.final_winner_weight);
-	ASSERT_FALSE (round.final_quorum);
+	ASSERT_FALSE (round.quorum.finalized);
 }
 
 /*
@@ -1066,7 +1066,7 @@ TEST (election_ballot, evaluate_final_weight_resets_on_winner_switch)
 	auto round1 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (initial, round1.winner);
 	ASSERT_EQ (7, round1.final_winner_weight);
-	ASSERT_FALSE (round1.final_quorum);
+	ASSERT_FALSE (round1.quorum.finalized);
 
 	// 20 normal weight moves the winner to the fork, which has no final votes of its own
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (20), nano::vote::timestamp_min, fork->hash (), 0s, epoch));
@@ -1074,21 +1074,21 @@ TEST (election_ballot, evaluate_final_weight_resets_on_winner_switch)
 	ASSERT_EQ (fork, round2.winner);
 	ASSERT_EQ (20, round2.winner_weight);
 	ASSERT_EQ (0, round2.final_winner_weight); // Not the 7 left behind on the initial block
-	ASSERT_FALSE (round2.final_quorum);
+	ASSERT_FALSE (round2.quorum.finalized);
 
 	// Final weight the fork collects is counted on its own, not pooled with the 7 behind the initial block
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (5), nano::vote::timestamp_final, fork->hash (), 0s, epoch));
 	auto round3 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (fork, round3.winner);
 	ASSERT_EQ (5, round3.final_winner_weight);
-	ASSERT_FALSE (round3.final_quorum); // 5 alone is below the threshold, while 5 + 7 would reach it
+	ASSERT_FALSE (round3.quorum.finalized); // 5 alone is below the threshold, while 5 + 7 would reach it
 
 	// Only the fork's own final weight reaching the threshold confirms it
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (6), nano::vote::timestamp_final, fork->hash (), 0s, epoch));
 	auto round4 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (fork, round4.winner);
 	ASSERT_EQ (11, round4.final_winner_weight);
-	ASSERT_TRUE (round4.final_quorum);
+	ASSERT_TRUE (round4.quorum.finalized);
 }
 
 /*
@@ -1108,7 +1108,7 @@ TEST (election_ballot, evaluate_final_quorum_follows_winner_switch)
 	auto round1 = ballot.evaluate (reps.query (), 10);
 	ASSERT_EQ (initial, round1.winner);
 	ASSERT_EQ (12, round1.final_winner_weight);
-	ASSERT_TRUE (round1.final_quorum);
+	ASSERT_TRUE (round1.quorum.finalized);
 
 	// 20 normal weight moves the winner to the fork; final quorum stays with the displaced block, not with the slot
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (20), nano::vote::timestamp_min, fork->hash (), 0s, epoch));
@@ -1116,7 +1116,7 @@ TEST (election_ballot, evaluate_final_quorum_follows_winner_switch)
 	ASSERT_EQ (fork, round2.winner);
 	ASSERT_EQ (20, round2.winner_weight);
 	ASSERT_EQ (0, round2.final_winner_weight);
-	ASSERT_FALSE (round2.final_quorum);
+	ASSERT_FALSE (round2.quorum.finalized);
 
 	// 10 more normal weight brings the initial block to 22 and the winner slot back with it, so its retained final votes count again
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (reps.rep (10), nano::vote::timestamp_min, initial->hash (), 0s, epoch));
@@ -1124,7 +1124,7 @@ TEST (election_ballot, evaluate_final_quorum_follows_winner_switch)
 	ASSERT_EQ (initial, round3.winner);
 	ASSERT_EQ (22, round3.winner_weight);
 	ASSERT_EQ (12, round3.final_winner_weight);
-	ASSERT_TRUE (round3.final_quorum);
+	ASSERT_TRUE (round3.quorum.finalized);
 }
 
 /*
@@ -1336,7 +1336,7 @@ TEST (election_ballot, weight_query_snapshot)
 	auto round = ballot.evaluate (query, amount);
 	ASSERT_EQ (initial->hash (), round.winner->hash ());
 	ASSERT_EQ (amount, round.winner_weight);
-	ASSERT_TRUE (round.quorum);
+	ASSERT_TRUE (round.quorum.normal);
 
 	// A per-rep read would have taken two queries per tally; the ballot issued exactly one per tally and one for the evaluation
 	ASSERT_EQ (5, queries);
@@ -1487,8 +1487,8 @@ TEST (election_ballot, final_votes_follow_tie_broken_winner)
 	// The tie resolves to the higher hash and neither quorum is reached
 	auto round1 = ballot.evaluate (reps.query (), 30);
 	ASSERT_EQ (high, round1.winner);
-	ASSERT_FALSE (round1.quorum);
-	ASSERT_FALSE (round1.final_quorum);
+	ASSERT_FALSE (round1.quorum.normal);
+	ASSERT_FALSE (round1.quorum.finalized);
 
 	// The rep on the losing fork can still follow the winner with a final vote, the rep on the winner cannot be pulled back
 	ASSERT_EQ (nano::election_ballot::vote_result::accepted, ballot.vote (on_low, nano::vote::timestamp_final, high->hash (), 0s, epoch));
@@ -1498,7 +1498,7 @@ TEST (election_ballot, final_votes_follow_tie_broken_winner)
 	auto round2 = ballot.evaluate (reps.query (), 30);
 	ASSERT_EQ (high, round2.winner);
 	ASSERT_EQ (40, round2.final_winner_weight);
-	ASSERT_TRUE (round2.final_quorum);
+	ASSERT_TRUE (round2.quorum.finalized);
 }
 
 /*

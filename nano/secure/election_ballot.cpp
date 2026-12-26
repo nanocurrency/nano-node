@@ -336,8 +336,8 @@ auto nano::election_ballot::evaluate (weight_fn const & weight_query, nano::uint
 
 	// Quorum requires the winner to lead the runner-up by the full threshold, not merely reach it in absolute weight, so a close race between heavy forks does not count as a decided election
 	// Below the evaluation threshold the stored winner can trail the runner-up; the first comparison rejects that case and guards the unsigned subtraction
-	result.quorum = result.winner_weight >= runner_up && result.winner_weight - runner_up >= quorum_threshold;
-	result.final_quorum = result.final_winner_weight >= quorum_threshold;
+	result.quorum.normal = result.winner_weight >= runner_up && result.winner_weight - runner_up >= quorum_threshold;
+	result.quorum.finalized = result.final_winner_weight >= quorum_threshold;
 
 	return result;
 }

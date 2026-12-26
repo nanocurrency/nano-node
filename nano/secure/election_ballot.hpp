@@ -77,6 +77,13 @@ struct tally_key final
 // Blocks ordered by tally position; hashes are unique, so equal-weight forks remain distinct entries
 using tally_map = std::map<nano::tally_key, std::shared_ptr<nano::block>, std::greater<nano::tally_key>>;
 
+// Which quorums a tally shows for the winner
+struct election_quorum final
+{
+	bool normal{ false }; // The winner leads every rival by the threshold: safe to issue a final vote for it
+	bool finalized{ false }; // The winner's final votes reach the threshold, which confirms only together with the lead
+};
+
 // Minimum time between subsequent non-final votes from a representative of the given tier
 std::chrono::seconds calculate_vote_cooldown (nano::rep_tier tier, nano::election_constants const &);
 
@@ -175,8 +182,7 @@ public: // Tally
 		std::shared_ptr<nano::block> winner; // Current winner after this round, never null
 		nano::uint128_t winner_weight{ 0 }; // Vote weight behind the winner, normal + final votes
 		nano::uint128_t final_winner_weight{ 0 }; // Vote weight behind the winner, final votes only
-		bool quorum{ false }; // The winner leads every rival by the full threshold: safe to issue a final vote for it
-		bool final_quorum{ false }; // A full threshold of weight has committed to the winner with final votes: safe to confirm the election
+		nano::election_quorum quorum; // Which quorums this round shows for the winner
 	};
 
 	// Recompute the tally with the given weight query and advance the winner and the leader; the only state change besides vote/insert
