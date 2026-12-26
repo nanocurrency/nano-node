@@ -51,11 +51,6 @@ public:
 		node.logger.debug (nano::log::type::ipc, "Creating session with id: {}", session_id.load ());
 	}
 
-	~session () override
-	{
-		close ();
-	}
-
 	SOCKET_TYPE & get_socket ()
 	{
 		return socket;
@@ -412,20 +407,20 @@ public:
 	/** Shut down and close socket. This is also called if the timer expires. */
 	void close () override
 	{
-		boost::system::error_code ec_ignored;
-		socket.shutdown (boost::asio::ip::tcp::socket::shutdown_both, ec_ignored);
-		socket.close (ec_ignored);
-	}
-
-	// Close the socket on the strand, where reads and writes use it; can be called from any thread
-	void close_async ()
-	{
+		// On the strand, where reads and writes use the socket
 		boost::asio::post (strand, [this_l = this->shared_from_this ()] () {
-			this_l->close ();
+			boost::system::error_code ec_ignored;
+			this_l->socket.shutdown (boost::asio::ip::tcp::socket::shutdown_both, ec_ignored);
+			this_l->socket.close (ec_ignored);
 		});
 	}
 
 private:
+	std::weak_ptr<nano::ipc::socket_base> weak_socket () override
+	{
+		return this->weak_from_this ();
+	}
+
 	/** Holds the buffer and callback for queued writes */
 	class queue_item
 	{
@@ -571,7 +566,7 @@ public:
 			{
 				if (auto session = session_weak.lock ())
 				{
-					session->close_async ();
+					session->close ();
 				}
 			}
 			sessions.clear ();

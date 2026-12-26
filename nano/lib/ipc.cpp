@@ -17,15 +17,17 @@ nano::ipc::socket_base::~socket_base ()
 	timer_cancel ();
 }
 
-void nano::ipc::socket_base::timer_start (std::chrono::seconds timeout_a)
+void nano::ipc::socket_base::timer_start (std::chrono::seconds timeout)
 {
-	if (timeout_a < std::chrono::seconds::max ())
+	if (timeout < std::chrono::seconds::max ())
 	{
-		io_timer.expires_after (std::chrono::seconds (timeout_a.count ()));
-		io_timer.async_wait ([this] (boost::system::error_code const & ec) {
-			if (!ec)
+		io_timer.expires_after (timeout);
+		io_timer.async_wait ([this_w = weak_socket ()] (boost::system::error_code const & ec) {
+			// A timer that has already expired cannot be cancelled anymore, so the socket may be gone by now
+			auto this_l = this_w.lock ();
+			if (this_l && !ec)
 			{
-				this->timer_expired ();
+				this_l->timer_expired ();
 			}
 		});
 	}

@@ -31,6 +31,7 @@
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 using namespace std::chrono_literals;
@@ -492,4 +493,112 @@ TEST (ipc, stop_drops_unhandled_connection)
 	{
 		ASSERT_TRUE (await_close (client_ctx, client));
 	}
+}
+
+/*
+ * A client that leaves a request unfinished for longer than the IO timeout is disconnected
+ */
+TEST (ipc, io_timeout)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	node.config.ipc_config->transport_tcp.enabled = true;
+	node.config.ipc_config->transport_tcp.port = system.get_available_port ();
+	node.config.ipc_config->transport_tcp.io_timeout = 1;
+	nano::node_rpc_config node_rpc_config;
+	nano::ipc::ipc_server ipc (node, node_rpc_config);
+
+	// The client sends only the preamble of a request, so the server waits for the rest
+	boost::asio::io_context client_ctx;
+	auto client = connect_client (client_ctx, ipc.listening_tcp_port ().value ());
+	auto const started = std::chrono::steady_clock::now ();
+	boost::asio::write (client, boost::asio::buffer (nano::ipc::get_preamble (nano::ipc::payload_encoding::json_v1)));
+
+	// The server ends the connection, and not before the timeout has passed
+	ASSERT_TRUE (await_close (client_ctx, client));
+	ASSERT_GE (std::chrono::steady_clock::now () - started, 1s);
+}
+
+/*
+ * A session can end just as its IO timeout expires, which an io thread that was busy meanwhile finds out about in one go
+ * The timeout is then handled after the session is gone and has to leave it alone, and the server goes on serving its other clients
+ */
+TEST (ipc, io_timeout_ended_session)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+	node.config.ipc_config->transport_tcp.enabled = true;
+	node.config.ipc_config->transport_tcp.port = system.get_available_port ();
+	node.config.ipc_config->transport_tcp.io_timeout = 1;
+
+	// Handling a request holds the server's only io thread until the gate opens
+	nano::test::shared_gate gate;
+	nano::test::shared_counter requests;
+	nano::node_rpc_config node_rpc_config;
+	node_rpc_config.set_request_callback ([gate, requests] (boost::property_tree::ptree const &) {
+		requests.inc ();
+		gate.wait ();
+	});
+	nano::ipc::ipc_server ipc (node, node_rpc_config);
+	auto const port = ipc.listening_tcp_port ().value ();
+	boost::asio::io_context client_ctx;
+
+	// One client sends only the preamble of a request, so its session waits for the rest with the timeout running
+	auto leaving_client = connect_client (client_ctx, port);
+	boost::asio::write (leaving_client, boost::asio::buffer (nano::ipc::get_preamble (nano::ipc::payload_encoding::json_v1)));
+
+	// The other client's request holds the io thread
+	auto staying_client = connect_client (client_ctx, port);
+	auto const request = nano::ipc::prepare_request (nano::ipc::payload_encoding::json_v1, R"({"action": "block_count"})").to_bytes ();
+	boost::asio::write (staying_client, boost::asio::buffer (request));
+	ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
+
+	// The first client hangs up, and the timeout of its session passes
+	leaving_client.close ();
+	WAIT (1200ms);
+
+	// The io thread now finds the end of the connection and the expired timeout together
+	gate.open ();
+
+	// The server still handles the next request of the client that stayed
+	boost::asio::write (staying_client, boost::asio::buffer (request));
+	ASSERT_TIMELY_EQ (5s, 2, requests.value ());
+}
+
+/*
+ * The client's IO timeout can expire on a connection that the server has already reset, when the client was not run in between
+ * The read fails with the reset, and closing the disconnected socket on the timeout is not an error
+ */
+TEST (ipc, io_timeout_client_reset)
+{
+	boost::asio::io_context server_ctx;
+	boost::asio::ip::tcp::acceptor acceptor{ server_ctx, boost::asio::ip::tcp::endpoint{ boost::asio::ip::address_v6::loopback (), 0 } };
+
+	// The client's io_context runs only when the test runs it
+	auto client_ctx = std::make_shared<boost::asio::io_context> ();
+	nano::ipc::ipc_client client{ client_ctx };
+	std::optional<std::error_code> connected;
+	client.async_connect ("::1", acceptor.local_endpoint ().port (), [&connected] (nano::error err) {
+		connected = static_cast<std::error_code> (err);
+	});
+	run_client (*client_ctx);
+	ASSERT_TRUE (connected.has_value ());
+	ASSERT_NO_ERROR (connected.value ());
+	auto connection = acceptor.accept ();
+
+	// The client waits a second at most for a message
+	std::optional<std::error_code> received;
+	client.async_read_message (std::make_shared<std::vector<uint8_t>> (), 1s, [&received] (nano::error err, std::size_t) {
+		received = static_cast<std::error_code> (err);
+	});
+
+	// The server resets the connection, and the timeout passes before the client runs again
+	connection.set_option (boost::asio::socket_base::linger (true, 0));
+	connection.close ();
+	std::this_thread::sleep_for (1200ms);
+
+	// The client finds the reset and the expired timeout together
+	ASSERT_NO_THROW (run_client (*client_ctx));
+	ASSERT_TRUE (received.has_value ());
+	ASSERT_IS_ERROR (received.value ());
 }
