@@ -256,7 +256,5 @@ private:
 	static std::string make_logger_identifier (nano::keypair const & node_id);
 };
 
-nano::keypair load_or_create_node_id (std::filesystem::path const & application_path);
-
 nano::node_flags const & inactive_node_flag_defaults ();
 }

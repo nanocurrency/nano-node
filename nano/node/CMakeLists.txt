@@ -152,6 +152,8 @@ add_library(
   inactive_node.cpp
   node.hpp
   node.cpp
+  node_id.hpp
+  node_id.cpp
   online_reps.hpp
   online_reps.cpp
   openclconfig.hpp
