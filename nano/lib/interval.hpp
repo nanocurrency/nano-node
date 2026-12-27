@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <mutex>
+#include <optional>
 
 namespace nano
 {
@@ -11,16 +12,16 @@ class interval
 public:
 	using clock = std::chrono::steady_clock;
 
-	// True when target has passed since the last call that returned true
+	// True when target has passed since the last call that returned true, always true for the first call and the first after a reset
 	template <typename Duration>
 	bool elapse (Duration target, clock::time_point now = clock::now ());
 
-	// Forgets the last call that returned true
+	// Makes the next elapse return true, whatever its target
 	void reset ();
 
 private:
-	// When elapse last returned true
-	clock::time_point last{};
+	// When elapse last returned true, empty before the first time and after a reset
+	std::optional<clock::time_point> last;
 };
 
 // An interval that several threads can share
@@ -45,7 +46,7 @@ private:
 template <typename Duration>
 bool nano::interval::elapse (Duration target, clock::time_point now)
 {
-	if (now - last >= target)
+	if (!last || now - last.value () >= target)
 	{
 		last = now;
 		return true;
