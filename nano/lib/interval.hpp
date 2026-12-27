@@ -9,25 +9,29 @@ namespace nano
 class interval
 {
 public:
+	using clock = std::chrono::steady_clock;
+
 	// True when target has passed since the last call that returned true
 	template <typename Duration>
-	bool elapse (Duration target);
+	bool elapse (Duration target, clock::time_point now = clock::now ());
 
 	// Forgets the last call that returned true
 	void reset ();
 
 private:
 	// When elapse last returned true
-	std::chrono::steady_clock::time_point last{};
+	clock::time_point last{};
 };
 
 // An interval that several threads can share
 class interval_mt
 {
 public:
+	using clock = interval::clock;
+
 	// Same as interval::elapse, only one of several threads asking at once gets true
 	template <typename Duration>
-	bool elapse (Duration target);
+	bool elapse (Duration target, clock::time_point now = clock::now ());
 
 	// Same as interval::reset
 	void reset ();
@@ -39,9 +43,8 @@ private:
 }
 
 template <typename Duration>
-bool nano::interval::elapse (Duration target)
+bool nano::interval::elapse (Duration target, clock::time_point now)
 {
-	auto const now = std::chrono::steady_clock::now ();
 	if (now - last >= target)
 	{
 		last = now;
@@ -51,8 +54,8 @@ bool nano::interval::elapse (Duration target)
 }
 
 template <typename Duration>
-bool nano::interval_mt::elapse (Duration target)
+bool nano::interval_mt::elapse (Duration target, clock::time_point now)
 {
 	std::lock_guard guard{ mutex };
-	return inner.elapse (target);
+	return inner.elapse (target, now);
 }
