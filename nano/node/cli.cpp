@@ -1108,9 +1108,8 @@ std::error_code nano::handle_node_options (boost::program_options::variables_map
 		}
 		std::cout << timer.stop ().count () / iters << " " << timer.unit () << std::endl;
 		std::cout << "Dumping OpenCL information" << std::endl;
-		bool error (false);
-		nano::opencl_environment environment (error);
-		if (!error)
+		nano::opencl_environment environment;
+		if (nano::opencl_loaded)
 		{
 			environment.dump (std::cout);
 			std::stringstream stream;

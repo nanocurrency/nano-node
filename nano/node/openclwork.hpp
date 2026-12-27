@@ -34,7 +34,9 @@ public:
 class opencl_environment
 {
 public:
-	opencl_environment (bool &);
+	// Finds no platforms when the OpenCL library is not there, which nano::opencl_loaded tells
+	opencl_environment ();
+
 	void dump (std::ostream & stream);
 	std::vector<nano::opencl_platform> platforms;
 };
@@ -45,8 +47,11 @@ class work_pool;
 class opencl_work
 {
 public:
-	opencl_work (bool &, nano::opencl_config const &, nano::opencl_environment &, nano::logger &, nano::work_thresholds & work);
+	// Sets up the platform and device the config names
+	// @throws std::runtime_error naming the step that failed
+	opencl_work (nano::opencl_config const &, nano::opencl_environment &, nano::logger &, nano::work_thresholds & work);
 	~opencl_work ();
+
 	std::optional<uint64_t> generate_work (nano::work_version const, nano::root const &, uint64_t const);
 	std::optional<uint64_t> generate_work (nano::work_version const, nano::root const &, uint64_t const, std::atomic<int> &);
 	static std::unique_ptr<opencl_work> create (bool, nano::opencl_config const &, nano::logger &, nano::work_thresholds & work);
@@ -63,5 +68,9 @@ public:
 	nano::xorshift1024star rand;
 	nano::logger & logger;
 	nano::work_thresholds & work;
+
+private:
+	// Holds no OpenCL objects yet; the public constructor builds on it, so that the destructor runs when the setup fails
+	opencl_work (nano::opencl_config const &, nano::logger &, nano::work_thresholds & work);
 };
 }
