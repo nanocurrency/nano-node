@@ -380,6 +380,8 @@ std::string nano::error_wallet_messages::message (int ev) const
 			return "Invalid password";
 		case nano::error_wallet::send_id_rejected:
 			return "Send id could not be stored";
+		case nano::error_wallet::wallet_already_exists:
+			return "Wallet already exists";
 		case nano::error_wallet::wallet_create_failed:
 			return "Failed to create wallet";
 		case nano::error_wallet::wallet_import_failed:
