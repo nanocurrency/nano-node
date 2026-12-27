@@ -38,7 +38,6 @@ nano::result<void> nano::write_node_id (std::filesystem::path const & path, nano
 nano::keypair nano::load_or_create_node_id (std::filesystem::path const & application_path)
 {
 	auto & logger = nano::default_logger ();
-	logger.info (nano::log::type::init, "Using data directory: {}", application_path.string ());
 
 	auto const path = application_path / "node_id_private.key";
 	auto const loaded = nano::read_node_id (path);
