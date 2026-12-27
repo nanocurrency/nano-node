@@ -52,7 +52,7 @@ interrupt_process() {
     fi
 }
 
-# Waits for a process to exit, killing it with SIGKILL when it is still running after the timeout; usage: wait_for_exit <pid> [timeout_seconds]
+# Waits for a background process to exit and returns its exit status; one still running after the timeout is killed with SIGKILL and counts as failed; usage: wait_for_exit <pid> [timeout_seconds]
 wait_for_exit() {
     local pid=$1 seconds=${2-30} i
     for ((i = 0; i < seconds * 2; i++)); do
@@ -61,10 +61,13 @@ wait_for_exit() {
     done
     if kill -0 "$pid" 2>/dev/null; then
         echo "Process $pid did not exit within $seconds seconds, killing it" >&2
+        # Its children first, as the RPC process a node starts would outlive it
+        pkill -9 -P "$pid" 2>/dev/null || true
         kill -9 "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        return 1
     fi
-    # Reaps the process when it is a child of this shell
-    wait "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null
 }
 
 # Exit trap: stops registered processes and waits for them to exit, dumps log tails from the data directories on failure, then removes them unless KEEP_DATADIR=1
@@ -75,7 +78,7 @@ systest_cleanup() {
     done
     # A process keeps writing to its data directory until it exits
     for pid in ${SYSTEST_PIDS-}; do
-        wait_for_exit "$pid"
+        wait_for_exit "$pid" || true
     done
     for dir in "$SYSTEST_DATADIRS"/*; do
         [ -d "$dir" ] || continue

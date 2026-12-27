@@ -58,7 +58,7 @@ fi
 
 # Signal only the node, the child knows nothing about it and keeps running until terminated
 kill -TERM $NODE_PID
-if wait $NODE_PID; then
+if wait_for_exit $NODE_PID; then
     echo "Node stopped successfully"
 else
     echo "FAIL: node did not stop cleanly"

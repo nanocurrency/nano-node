@@ -33,7 +33,7 @@ curl -s -g -d "{ \"action\": \"delegators\", \"account\": \"$GENESIS\" }" "[::1]
 
 # Stop the node and verify the persisted flags survive the daemon
 interrupt_process $NODE_PID
-wait $NODE_PID
+wait_for_exit $NODE_PID
 
 $NANO_NODE_EXE --database_info --data_path "$DATADIR" --network dev | grep -Eq 'account_delegator_by_weight_index: +enabled'
 

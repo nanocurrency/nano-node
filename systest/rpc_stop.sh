@@ -29,7 +29,7 @@ RPC_PORT=$(jq -r '.rpc_port' "$RUNTIME_INFO")
 curl -g -d '{ "action": "stop" }' "[::1]:$RPC_PORT"
 
 # Check if the process has stopped using a timeout to avoid infinite waiting
-if wait $NODE_PID; then
+if wait_for_exit $NODE_PID; then
     echo "Node stopped successfully"
 else
     echo "Node did not stop as expected"
