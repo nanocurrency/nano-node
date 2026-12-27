@@ -18,7 +18,7 @@ test_cmd() {
     grep -q "Active network: $netmatch" "$DATADIR"/log/log_*.log
 
     # check that the ledger file is created and has one block, the genesis block
-    $NANO_NODE_EXE --debug_block_count --data_path "$DATADIR" "$netcmd" "$netarg" | grep -q 'Block count: 1'
+    $NANO_NODE_EXE --debug_block_count --data_path "$DATADIR" "$netcmd" "$netarg" | grep -qE '^Block count: 1[[:space:]]*$'
 
     # check the genesis block is correct
     $NANO_NODE_EXE --debug_block_dump --data_path "$DATADIR" "$netcmd" "$netarg" | head -n 1 | grep -qi "$genesishash"
