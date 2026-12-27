@@ -41,11 +41,12 @@ native_pid() {
     fi
 }
 
-# Sends SIGINT to a background process; usage: interrupt_process <pid>
-# A background command starts with SIGINT ignored, and on Windows Git Bash's stand-in for a native process drops it there, so kill -f delivers it as a console Ctrl+C
+# Interrupts a background process, with SIGINT or on Windows with Ctrl+Break; usage: interrupt_process <pid>
 interrupt_process() {
     if is_windows; then
-        /usr/bin/kill -f -s INT "$1"
+        # Without a terminal Git Bash starts native programs with Ctrl+C ignored, and after its kill even a program that handles the event counts as killed by a signal
+        # Its helper for kill -f delivers a console event to the native process alone, 1 is Ctrl+Break
+        /usr/libexec/getprocaddr64.exe CtrlRoutine 1 "$(native_pid "$1")"
     else
         kill -s INT "$1"
     fi
