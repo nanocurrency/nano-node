@@ -2,6 +2,7 @@
 set -eux
 
 # Test that the daemon handles SIGINT gracefully
+# Starts a daemon, sends it SIGINT once it is running, and checks that it exits with 0
 
 source "$(dirname "$0")/lib/common.sh"
 

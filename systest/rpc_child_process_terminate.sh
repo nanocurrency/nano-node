@@ -3,6 +3,8 @@ set -eux
 
 # Test that a node running its RPC in a child process shuts down when signalled, terminating the
 # child after the grace period instead of waiting on it forever
+# Starts such a node, sends SIGTERM to it alone once the child answers requests, and checks that it exits with 0, that it logged terminating the child, and that the child no longer answers
+# Skipped on Windows and when NANO_RPC_EXE does not point to an executable
 
 source "$(dirname "$0")/lib/common.sh"
 

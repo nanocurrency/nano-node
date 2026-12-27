@@ -3,6 +3,8 @@ set -eux
 
 # Test runtime files: PID file and runtime info file
 # Both files should be created on startup and cleaned up on exit
+# Starts a daemon that writes both, checks the PID, opens a connection to the reported peering port and sends a request to the reported RPC port
+# Then stops the daemon and checks that both files are gone
 
 source "$(dirname "$0")/lib/common.sh"
 

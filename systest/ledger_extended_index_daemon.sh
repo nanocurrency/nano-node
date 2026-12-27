@@ -3,6 +3,7 @@ set -eux
 
 # A daemon with node.extended_ledger_index enabled populates the indices at startup,
 # serves the indexed delegators API over RPC, and persists the index flags across shutdown
+# Starts one on a fresh data directory, queries the delegators of genesis, then stops it and checks in --database_info that the delegator index is still enabled
 
 source "$(dirname "$0")/lib/common.sh"
 

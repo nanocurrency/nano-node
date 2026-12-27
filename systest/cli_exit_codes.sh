@@ -1,6 +1,9 @@
 #!/bin/bash
 set -eux
 
+# Test that a few nano_node commands exit with 0 when they succeed and with 1 when their input is invalid
+# Runs them with valid arguments, with a missing or invalid one, and with a node config that cannot be parsed
+
 source "$(dirname "$0")/lib/common.sh"
 
 DATADIR=$(new_datadir)

@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+# Test that --wallet_remove takes an account out of a wallet, and fails when the wallet does not hold it or is protected by a password that is not given
+# Runs it on a wallet without a password and on one with a password, and checks with --wallet_list whether the account is still there
+
 source "$(dirname "$0")/lib/common.sh"
 datadir=$(new_datadir)
 cli() {

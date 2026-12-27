@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+# Test that --wallet_representative_set changes a wallet's default representative, and fails for a wallet that does not exist
+# Sets a new representative and reads it back, then tries an unknown wallet ID and checks that the existing wallet kept its representative
+
 source "$(dirname "$0")/lib/common.sh"
 datadir=$(new_datadir)
 cli() {
