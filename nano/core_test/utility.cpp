@@ -1,5 +1,4 @@
 #include <nano/lib/files.hpp>
-#include <nano/lib/interval.hpp>
 #include <nano/lib/optional_ptr.hpp>
 #include <nano/lib/relaxed_atomic.hpp>
 #include <nano/lib/timer.hpp>
@@ -13,8 +12,6 @@
 #include <deque>
 #include <fstream>
 #include <future>
-
-using namespace std::chrono_literals;
 
 TEST (optional_ptr, basic)
 {
@@ -171,32 +168,6 @@ TEST (relaxed_atomic_integral, many_threads)
 
 	// Check values
 	ASSERT_EQ (0, atomic);
-}
-
-TEST (interval, reset)
-{
-	nano::interval interval;
-
-	// First elapse always fires
-	ASSERT_TRUE (interval.elapse (1min));
-
-	// Immediate second call should not fire
-	ASSERT_FALSE (interval.elapse (1min));
-
-	// After reset, next elapse should fire immediately
-	interval.reset ();
-	ASSERT_TRUE (interval.elapse (1min));
-}
-
-TEST (interval_mt, reset)
-{
-	nano::interval_mt interval;
-
-	ASSERT_TRUE (interval.elapse (1min));
-	ASSERT_FALSE (interval.elapse (1min));
-
-	interval.reset ();
-	ASSERT_TRUE (interval.elapse (1min));
 }
 
 TEST (pending_key, sorting)

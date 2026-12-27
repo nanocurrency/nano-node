@@ -54,6 +54,7 @@ add_executable(
   hashing.cpp
   http_callbacks.cpp
   inproc.cpp
+  interval.cpp
   io_result.cpp
   ipc.cpp
   ledger.cpp
