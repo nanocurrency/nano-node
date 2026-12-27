@@ -86,6 +86,7 @@ add_library(
   hashing.hpp
   id_dispenser.hpp
   interval.hpp
+  interval.cpp
   io_result.hpp
   ipc.hpp
   ipc.cpp
