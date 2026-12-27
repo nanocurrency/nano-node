@@ -18,7 +18,7 @@ elseif(${CMAKE_SYSTEM_NAME} MATCHES "FreeBSD")
       plat/freebsd/thread_role.cpp plat/default/debugging.cpp
       plat/posix/working.cpp)
 else()
-  error("Unknown platform: ${CMAKE_SYSTEM_NAME}")
+  message(FATAL_ERROR "Unknown platform: ${CMAKE_SYSTEM_NAME}")
 endif()
 
 add_library(
