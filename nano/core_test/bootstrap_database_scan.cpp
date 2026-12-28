@@ -330,7 +330,7 @@ TEST (bootstrap_database_scan, next_reads_whole_account_pass)
 	nano::bootstrap::database_scan_index scan{ config, ctx.ledger () };
 
 	// Sorts after the genesis account, so the account table holds it on a page of its own behind genesis
-	nano::keypair const key{ "0000000000000000000000000000000000000000000000000000000000000001" };
+	nano::keypair const key{ nano::raw_key{ 1 } };
 	ASSERT_TRUE (nano::dev::genesis_key.pub < key.pub);
 
 	auto const reject_all = [] (nano::account const &) { return false; };

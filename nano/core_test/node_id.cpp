@@ -239,7 +239,7 @@ TEST (node_id, load_or_create_persistence)
 	ofs << "3F28D035B8AA75EA53DF753BFD065CF6138E742971B2C99B84FD8FE328FED2D9" << std::flush;
 	ofs.close ();
 	nano::keypair kp4 = nano::load_or_create_node_id (path);
-	ASSERT_EQ (kp4.prv, nano::keypair ("3F28D035B8AA75EA53DF753BFD065CF6138E742971B2C99B84FD8FE328FED2D9").prv);
+	ASSERT_EQ (kp4.prv, nano::raw_key ("3F28D035B8AA75EA53DF753BFD065CF6138E742971B2C99B84FD8FE328FED2D9"));
 }
 
 /*

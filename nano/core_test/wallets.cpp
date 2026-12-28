@@ -1311,7 +1311,7 @@ TEST (wallets, seed_inserts_register_representatives)
 	std::vector<nano::keypair> keys;
 	for (uint32_t index = 0; index < 3; ++index)
 	{
-		keys.emplace_back (nano::deterministic_key (seed, index).to_string ());
+		keys.emplace_back (nano::deterministic_key (seed, index));
 	}
 	nano::block_builder builder;
 	auto previous = nano::dev::genesis->hash ();

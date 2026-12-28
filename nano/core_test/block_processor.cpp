@@ -349,9 +349,9 @@ TEST (block_processor, add_many_mixed_work)
 	auto balance = nano::dev::constants.genesis_amount;
 
 	// Use deterministic keys so block hashes (and therefore roots) are fixed across runs
-	nano::keypair key1{ "1" };
-	nano::keypair key2{ "2" };
-	nano::keypair key3{ "3" };
+	nano::keypair key1{ nano::raw_key{ 1 } };
+	nano::keypair key2{ nano::raw_key{ 2 } };
+	nano::keypair key3{ nano::raw_key{ 3 } };
 	nano::block_builder builder;
 
 	// Block 1: valid work

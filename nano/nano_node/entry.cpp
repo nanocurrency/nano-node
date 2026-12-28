@@ -373,7 +373,7 @@ int main (int argc, char * const * argv)
 			{
 				if (auto key = nano::try_parse_raw_key (key_it->second.as<std::string> ()))
 				{
-					nano::keypair genesis (key->to_string ());
+					nano::keypair genesis{ std::move (key.value ()) };
 					nano::work_pool work{ network_params.network, std::numeric_limits<unsigned>::max () };
 					std::cout << "Genesis: " << genesis.prv.to_string () << "\n"
 							  << "Public: " << genesis.pub.to_string () << "\n"
