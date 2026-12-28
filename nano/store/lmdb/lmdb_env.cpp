@@ -121,10 +121,10 @@ nano::store::write_transaction nano::store::lmdb::env::tx_begin_write (nano::sto
 	return store::write_transaction{ std::make_unique<nano::store::lmdb::write_transaction_impl> (*this, callbacks) };
 }
 
-MDB_txn * nano::store::lmdb::env::tx (store::transaction const & transaction_a) const
+MDB_txn * nano::store::lmdb::env::tx (store::transaction const & transaction) const
 {
-	debug_assert (transaction_a.store_id () == store_id);
-	return static_cast<MDB_txn *> (transaction_a.get_handle ());
+	release_assert (transaction.issuer () == this, "transaction of another store");
+	return static_cast<MDB_txn *> (transaction.get_handle ());
 }
 
 void nano::store::lmdb::env::create_backup_file (std::filesystem::path const & filepath, nano::logger & logger) const

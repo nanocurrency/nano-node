@@ -4,7 +4,6 @@
 #include <nano/store/lmdb/common.hpp>
 #include <nano/store/lmdb/db_val.hpp>
 #include <nano/store/lmdb/iterator.hpp>
-#include <nano/store/lmdb/utility.hpp>
 #include <nano/wallet/lmdb/wallets_backend_lmdb.hpp>
 
 #include <stdexcept>

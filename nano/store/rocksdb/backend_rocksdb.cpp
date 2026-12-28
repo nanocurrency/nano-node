@@ -2,9 +2,9 @@
 #include <nano/lib/files.hpp>
 #include <nano/lib/logging.hpp>
 #include <nano/store/rocksdb/backend_rocksdb.hpp>
+#include <nano/store/rocksdb/db_val.hpp>
 #include <nano/store/rocksdb/iterator.hpp>
 #include <nano/store/rocksdb/transaction_rocksdb.hpp>
-#include <nano/store/rocksdb/utility.hpp>
 
 #include <boost/format.hpp>
 #include <boost/property_tree/ptree.hpp>
@@ -278,6 +278,22 @@ void backend_rocksdb::open_db (std::filesystem::path const & path, nano::store::
 	return cf_options;
 }
 
+void backend_rocksdb::check_issuer (nano::store::transaction const & txn) const
+{
+	release_assert (txn.issuer () == db.get (), "transaction of another store");
+}
+
+auto backend_rocksdb::tx (nano::store::transaction const & txn) const -> std::variant<::rocksdb::Transaction *, ::rocksdb::ReadOptions *>
+{
+	check_issuer (txn);
+
+	if (dynamic_cast<nano::store::read_transaction const *> (&txn) != nullptr)
+	{
+		return static_cast<::rocksdb::ReadOptions *> (txn.get_handle ());
+	}
+	return static_cast<::rocksdb::Transaction *> (txn.get_handle ());
+}
+
 ::rocksdb::ColumnFamilyHandle * backend_rocksdb::table_to_column_family (nano::store::table table) const
 {
 	auto it = table_handles.find (table);
@@ -307,7 +323,7 @@ int backend_rocksdb::get (nano::store::transaction const & txn, nano::store::tab
 	::rocksdb::PinnableSlice slice;
 	auto key_slice = to_slice (key);
 	auto handle = table_to_column_family (table);
-	auto internals = rocksdb::tx (txn);
+	auto internals = tx (txn);
 
 	auto status = std::visit ([&] (auto && ptr) {
 		using V = std::remove_cvref_t<decltype (ptr)>;
@@ -339,21 +355,21 @@ int backend_rocksdb::put (nano::store::write_transaction const & txn, nano::stor
 {
 	auto key_slice = to_slice (key);
 	auto value_slice = to_slice (value);
-	return std::get<::rocksdb::Transaction *> (rocksdb::tx (txn))->Put (table_to_column_family (table), key_slice, value_slice).code ();
+	return std::get<::rocksdb::Transaction *> (tx (txn))->Put (table_to_column_family (table), key_slice, value_slice).code ();
 }
 
 int backend_rocksdb::del (nano::store::write_transaction const & txn, nano::store::table table, nano::store::db_val const & key)
 {
 	flush_tombstones_check (table);
 	auto key_slice = to_slice (key);
-	return std::get<::rocksdb::Transaction *> (rocksdb::tx (txn))->Delete (table_to_column_family (table), key_slice).code ();
+	return std::get<::rocksdb::Transaction *> (tx (txn))->Delete (table_to_column_family (table), key_slice).code ();
 }
 
 bool backend_rocksdb::exists (nano::store::transaction const & txn, nano::store::table table, nano::store::db_val const & key) const
 {
 	::rocksdb::PinnableSlice slice;
 	auto key_slice = to_slice (key);
-	auto internals = rocksdb::tx (txn);
+	auto internals = tx (txn);
 
 	auto status = std::visit ([&] (auto && ptr) {
 		using V = std::remove_cvref_t<decltype (ptr)>;
@@ -388,6 +404,9 @@ uint64_t backend_rocksdb::count (nano::store::transaction const & txn, nano::sto
 	}
 	else
 	{
+		// The estimate is read without the transaction, so nothing else checks it
+		check_issuer (txn);
+
 		// Use RocksDB's estimate for fast approximate counts
 		uint64_t count = 0;
 		db->GetIntProperty (table_to_column_family (table), "rocksdb.estimate-num-keys", &count);
@@ -436,7 +455,7 @@ int backend_rocksdb::clear (nano::store::table table)
 	auto txn = tx_begin_write ();
 
 	auto * cf = table_to_column_family (table);
-	auto * rtxn = std::get<::rocksdb::Transaction *> (rocksdb::tx (txn));
+	auto * rtxn = std::get<::rocksdb::Transaction *> (tx (txn));
 
 	::rocksdb::ReadOptions ro;
 	std::unique_ptr<::rocksdb::Iterator> it (rtxn->GetIterator (ro, cf));
@@ -509,18 +528,18 @@ bool backend_rocksdb::table_exists (std::string const & name) const
 
 nano::store::iterator backend_rocksdb::begin (nano::store::transaction const & txn, nano::store::table table) const
 {
-	return nano::store::iterator{ txn, iterator::begin (db.get (), rocksdb::tx (txn), table_to_column_family (table)) };
+	return nano::store::iterator{ txn, iterator::begin (db.get (), tx (txn), table_to_column_family (table)) };
 }
 
 nano::store::iterator backend_rocksdb::begin (nano::store::transaction const & txn, nano::store::table table, nano::store::db_val const & key) const
 {
 	auto key_slice = to_slice (key);
-	return nano::store::iterator{ txn, iterator::lower_bound (db.get (), rocksdb::tx (txn), table_to_column_family (table), key_slice) };
+	return nano::store::iterator{ txn, iterator::lower_bound (db.get (), tx (txn), table_to_column_family (table), key_slice) };
 }
 
 nano::store::iterator backend_rocksdb::end (nano::store::transaction const & txn, nano::store::table table) const
 {
-	return nano::store::iterator{ txn, iterator::end (db.get (), rocksdb::tx (txn), table_to_column_family (table)) };
+	return nano::store::iterator{ txn, iterator::end (db.get (), tx (txn), table_to_column_family (table)) };
 }
 
 bool backend_rocksdb::success (int status) const

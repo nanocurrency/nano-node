@@ -1,10 +1,14 @@
 #include <nano/lib/config.hpp>
 #include <nano/lib/files.hpp>
+#include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/logging.hpp>
+#include <nano/lib/rocksdbconfig.hpp>
 #include <nano/secure/network_params.hpp>
 #include <nano/store/backend.hpp>
 #include <nano/store/db_val.hpp>
 #include <nano/store/db_val_templ.hpp>
+#include <nano/store/lmdb/backend_lmdb.hpp>
+#include <nano/store/rocksdb/backend_rocksdb.hpp>
 #include <nano/store/tables.hpp>
 #include <nano/test_common/common.hpp>
 #include <nano/test_common/hooked_backend.hpp>
@@ -1796,4 +1800,133 @@ TEST (backend, type)
 	// Opening is not needed, the engine is fixed by the backend class
 	auto backend = nano::test::make_backend ();
 	ASSERT_EQ (nano::default_database_backend (), backend->get_type ());
+}
+
+/*
+ * A transaction is only good for the store it was begun on. Another store of the same kind refuses it for every kind
+ * of access, instead of reading or writing whatever it keeps under the same handles
+ */
+TEST (backend_DeathTest, transaction_of_another_store)
+{
+	testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+	// Two stores of the configured engine with the same tables
+	nano::store::column_schema const schema{
+		{ nano::store::table::meta, "meta" },
+		{ nano::store::table::accounts, "accounts" },
+		{ nano::store::table::pruned, "pruned" },
+	};
+	auto backend = nano::test::make_backend ();
+	backend->create (schema, 1);
+	backend->open (schema, nano::store::open_mode::read_write);
+	auto other = nano::test::make_backend ();
+	other->create (schema, 1);
+	other->open (schema, nano::store::open_mode::read_write);
+	auto const key = make_key (1);
+	auto const value = make_value (42);
+
+	// Point reads with a read transaction of the other store
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		nano::store::db_val result;
+		backend->get (read_tx, nano::store::table::accounts, nano::store::db_val{ key }, result);
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		backend->exists (read_tx, nano::store::table::accounts, nano::store::db_val{ key });
+	},
+	"transaction of another store");
+
+	// An exact count, and a count that RocksDB only estimates
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		backend->count (read_tx, nano::store::table::accounts);
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		backend->count (read_tx, nano::store::table::pruned);
+	},
+	"transaction of another store");
+
+	// Iterators from the start, from a key and at the end
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		backend->begin (read_tx, nano::store::table::accounts);
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		backend->begin (read_tx, nano::store::table::accounts, nano::store::db_val{ key });
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto read_tx = other->tx_begin_read ();
+		backend->end (read_tx, nano::store::table::accounts);
+	},
+	"transaction of another store");
+
+	// Writes with a write transaction of the other store
+	ASSERT_DEATH ({
+		auto write_tx = other->tx_begin_write ();
+		backend->put (write_tx, nano::store::table::accounts, nano::store::db_val{ key }, nano::store::db_val{ value });
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto write_tx = other->tx_begin_write ();
+		backend->del (write_tx, nano::store::table::accounts, nano::store::db_val{ key });
+	},
+	"transaction of another store");
+}
+
+/*
+ * A transaction of the other database engine is refused the same way, whichever of the two engines the store uses
+ */
+TEST (backend_DeathTest, transaction_of_another_engine)
+{
+	testing::FLAGS_gtest_death_test_style = "threadsafe";
+
+	// One store of each engine with the same tables
+	nano::store::lmdb::backend_lmdb lmdb_backend{ nano::unique_path () / "data.ldb", nano::lmdb_config{}, nano::test::default_logger () };
+	lmdb_backend.create (test_schema, 1);
+	lmdb_backend.open (test_schema, nano::store::open_mode::read_write);
+	nano::store::rocksdb::backend_rocksdb rocksdb_backend{ nano::unique_path () / "rocksdb", nano::rocksdb_config{}, nano::test::default_logger () };
+	rocksdb_backend.create (test_schema, 1);
+	rocksdb_backend.open (test_schema, nano::store::open_mode::read_write);
+	auto const key = make_key (1);
+	auto const value = make_value (42);
+
+	// An LMDB transaction on the RocksDB store, for a read and for a write
+	ASSERT_DEATH ({
+		auto read_tx = lmdb_backend.tx_begin_read ();
+		nano::store::db_val result;
+		rocksdb_backend.get (read_tx, nano::store::table::accounts, nano::store::db_val{ key }, result);
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto write_tx = lmdb_backend.tx_begin_write ();
+		rocksdb_backend.put (write_tx, nano::store::table::accounts, nano::store::db_val{ key }, nano::store::db_val{ value });
+	},
+	"transaction of another store");
+
+	// A RocksDB transaction on the LMDB store, for a read and for a write
+	ASSERT_DEATH ({
+		auto read_tx = rocksdb_backend.tx_begin_read ();
+		nano::store::db_val result;
+		lmdb_backend.get (read_tx, nano::store::table::accounts, nano::store::db_val{ key }, result);
+	},
+	"transaction of another store");
+
+	ASSERT_DEATH ({
+		auto write_tx = rocksdb_backend.tx_begin_write ();
+		lmdb_backend.put (write_tx, nano::store::table::accounts, nano::store::db_val{ key }, nano::store::db_val{ value });
+	},
+	"transaction of another store");
 }

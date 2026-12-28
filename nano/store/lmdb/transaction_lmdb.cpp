@@ -8,7 +8,6 @@
  */
 
 nano::store::lmdb::read_transaction_impl::read_transaction_impl (nano::store::lmdb::env const & env_a, nano::store::txn_callbacks txn_callbacks_a) :
-	nano::store::read_transaction_impl{ env_a.store_id },
 	env{ env_a },
 	txn_callbacks{ txn_callbacks_a }
 {
@@ -46,12 +45,16 @@ void * nano::store::lmdb::read_transaction_impl::get_handle () const
 	return handle;
 }
 
+void const * nano::store::lmdb::read_transaction_impl::issuer () const
+{
+	return &env;
+}
+
 /*
  * write_transaction_impl
  */
 
 nano::store::lmdb::write_transaction_impl::write_transaction_impl (nano::store::lmdb::env const & env_a, nano::store::txn_callbacks txn_callbacks_a) :
-	nano::store::write_transaction_impl (env_a.store_id),
 	env{ env_a },
 	txn_callbacks{ txn_callbacks_a }
 {
@@ -88,6 +91,11 @@ void nano::store::lmdb::write_transaction_impl::renew ()
 void * nano::store::lmdb::write_transaction_impl::get_handle () const
 {
 	return handle;
+}
+
+void const * nano::store::lmdb::write_transaction_impl::issuer () const
+{
+	return &env;
 }
 
 bool nano::store::lmdb::write_transaction_impl::contains (nano::store::table table) const

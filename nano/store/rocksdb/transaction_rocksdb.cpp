@@ -41,6 +41,11 @@ void * nano::store::rocksdb::read_transaction_impl::get_handle () const
 	return (void *)&options;
 }
 
+void const * nano::store::rocksdb::read_transaction_impl::issuer () const
+{
+	return db;
+}
+
 /*
  * write_transaction_impl
  */
@@ -85,6 +90,12 @@ void nano::store::rocksdb::write_transaction_impl::renew ()
 void * nano::store::rocksdb::write_transaction_impl::get_handle () const
 {
 	return txn;
+}
+
+void const * nano::store::rocksdb::write_transaction_impl::issuer () const
+{
+	// Converted to the type a read transaction holds, so that both give the same address
+	return static_cast<::rocksdb::DB const *> (db);
 }
 
 bool nano::store::rocksdb::write_transaction_impl::contains (nano::store::table table) const
