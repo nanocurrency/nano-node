@@ -33,7 +33,7 @@ namespace ipc
 		explicit socket_base (std::shared_ptr<boost::asio::io_context>);
 		virtual ~socket_base ();
 
-		/** Close socket */
+		// Close the socket, can be called from any thread
 		virtual void close () = 0;
 
 		/**
@@ -45,6 +45,9 @@ namespace ipc
 		void timer_cancel ();
 
 	protected:
+		// Weak pointer to this socket, which tells an expired timer whether the socket still exists
+		virtual std::weak_ptr<socket_base> weak_socket () = 0;
+
 		/**
 		 * IO context from node, or per-transport, depending on configuration.
 		 * Certain transports may scale better if they use a separate context.

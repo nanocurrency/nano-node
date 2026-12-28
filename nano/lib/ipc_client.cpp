@@ -160,12 +160,18 @@ public:
 	{
 		auto this_l (this->shared_from_this ());
 		boost::asio::post (strand, boost::asio::bind_executor (strand, [this_l] () {
-			this_l->socket.shutdown (boost::asio::ip::tcp::socket::shutdown_both);
-			this_l->socket.close ();
+			boost::system::error_code ec_ignored;
+			this_l->socket.shutdown (boost::asio::ip::tcp::socket::shutdown_both, ec_ignored);
+			this_l->socket.close (ec_ignored);
 		}));
 	}
 
 private:
+	std::weak_ptr<nano::ipc::socket_base> weak_socket () override
+	{
+		return this->weak_from_this ();
+	}
+
 	/** Holds the buffer and callback for queued writes */
 	class queue_item
 	{
