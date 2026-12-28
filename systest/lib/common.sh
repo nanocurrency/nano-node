@@ -41,17 +41,18 @@ native_pid() {
     fi
 }
 
-# Sends SIGINT to a background process; usage: interrupt_process <pid>
-# A background command starts with SIGINT ignored, and on Windows Git Bash's stand-in for a native process drops it there, so kill -f delivers it as a console Ctrl+C
+# Interrupts a background process, with SIGINT or on Windows with Ctrl+Break; usage: interrupt_process <pid>
 interrupt_process() {
     if is_windows; then
-        /usr/bin/kill -f -s INT "$1"
+        # Without a terminal Git Bash starts native programs with Ctrl+C ignored, and after its kill even a program that handles the event counts as killed by a signal
+        # Its helper for kill -f delivers a console event to the native process alone, 1 is Ctrl+Break
+        /usr/libexec/getprocaddr64.exe CtrlRoutine 1 "$(native_pid "$1")"
     else
         kill -s INT "$1"
     fi
 }
 
-# Waits for a process to exit, killing it with SIGKILL when it is still running after the timeout; usage: wait_for_exit <pid> [timeout_seconds]
+# Waits for a background process to exit and returns its exit status; one still running after the timeout is killed with SIGKILL and counts as failed; usage: wait_for_exit <pid> [timeout_seconds]
 wait_for_exit() {
     local pid=$1 seconds=${2-30} i
     for ((i = 0; i < seconds * 2; i++)); do
@@ -60,10 +61,13 @@ wait_for_exit() {
     done
     if kill -0 "$pid" 2>/dev/null; then
         echo "Process $pid did not exit within $seconds seconds, killing it" >&2
+        # Its children first, as the RPC process a node starts would outlive it
+        pkill -9 -P "$pid" 2>/dev/null || true
         kill -9 "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        return 1
     fi
-    # Reaps the process when it is a child of this shell
-    wait "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null
 }
 
 # Exit trap: stops registered processes and waits for them to exit, dumps log tails from the data directories on failure, then removes them unless KEEP_DATADIR=1
@@ -74,7 +78,7 @@ systest_cleanup() {
     done
     # A process keeps writing to its data directory until it exits
     for pid in ${SYSTEST_PIDS-}; do
-        wait_for_exit "$pid"
+        wait_for_exit "$pid" || true
     done
     for dir in "$SYSTEST_DATADIRS"/*; do
         [ -d "$dir" ] || continue

@@ -55,7 +55,7 @@ curl -s -g -d '{ "action": "version" }' "[::1]:$RPC_PORT" | grep -q "node_vendor
 interrupt_process $NODE_PID
 
 # Wait for clean exit
-wait $NODE_PID || { echo "FAIL: Node did not stop cleanly"; exit 1; }
+wait_for_exit $NODE_PID || { echo "FAIL: Node did not stop cleanly"; exit 1; }
 
 # Verify cleanup
 [ ! -f "$PID_FILE" ] || { echo "FAIL: PID file not cleaned up"; exit 1; }

@@ -23,7 +23,7 @@ wait_for_file "$RUNTIME_INFO" $NODE_PID
 interrupt_process $NODE_PID
 
 # Check if the process has stopped using a timeout to avoid infinite waiting
-if wait $NODE_PID; then
+if wait_for_exit $NODE_PID; then
     echo "Node stopped successfully"
 else
     echo "Node did not stop as expected"

@@ -14,7 +14,7 @@ elseif(${CMAKE_SYSTEM_NAME} MATCHES "Linux")
 elseif(${CMAKE_SYSTEM_NAME} MATCHES "FreeBSD")
   set(PLATFORM_WALLET_SOURCE plat/default/icon.cpp plat/default/appearance.cpp)
 else()
-  error("Unknown platform: ${CMAKE_SYSTEM_NAME}")
+  message(FATAL_ERROR "Unknown platform: ${CMAKE_SYSTEM_NAME}")
 endif()
 
 qt5_add_resources(RES ${CMAKE_SOURCE_DIR}/resources.qrc)

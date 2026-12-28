@@ -174,7 +174,19 @@ void nano::daemon::run (std::filesystem::path const & data_path, nano::node_flag
 			debug_assert (rpc || rpc_process);
 		}
 
-		// Write runtime info file with actual bound ports (if requested)
+		auto signal_handler = [this, &stopped] (int signum) {
+			logger.warn (nano::log::type::daemon, "Interrupt signal received ({}), stopping...", to_signal_name (signum));
+			stopped = true;
+			stopped.notify_all ();
+		};
+
+		nano::signal_manager sigman;
+		// keep trapping Ctrl-C to avoid a second Ctrl-C interrupting tasks started by the first
+		sigman.register_signal_handler (SIGINT, signal_handler, true);
+		// sigterm is less likely to come in bunches so only trap it once
+		sigman.register_signal_handler (SIGTERM, signal_handler, false);
+
+		// Write runtime info file with actual bound ports (if requested), last as it tells others that the node is ready
 		if (flags.runtime_info_file)
 		{
 			nano::runtime_files::runtime_info info;
@@ -188,18 +200,6 @@ void nano::daemon::run (std::filesystem::path const & data_path, nano::node_flag
 			nano::runtime_files::create_runtime_info (*flags.runtime_info_file, info);
 			std::cerr << "Runtime info file created: " << *flags.runtime_info_file << std::endl;
 		}
-
-		auto signal_handler = [this, &stopped] (int signum) {
-			logger.warn (nano::log::type::daemon, "Interrupt signal received ({}), stopping...", to_signal_name (signum));
-			stopped = true;
-			stopped.notify_all ();
-		};
-
-		nano::signal_manager sigman;
-		// keep trapping Ctrl-C to avoid a second Ctrl-C interrupting tasks started by the first
-		sigman.register_signal_handler (SIGINT, signal_handler, true);
-		// sigterm is less likely to come in bunches so only trap it once
-		sigman.register_signal_handler (SIGTERM, signal_handler, false);
 
 		// Keep running until stopped flag is set
 		stopped.wait (false);

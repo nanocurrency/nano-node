@@ -8,7 +8,7 @@ elseif(${CMAKE_SYSTEM_NAME} MATCHES "Linux")
 elseif(${CMAKE_SYSTEM_NAME} MATCHES "FreeBSD")
   set(platform_sources plat/posix/openclapi.cpp)
 else()
-  error("Unknown platform: ${CMAKE_SYSTEM_NAME}")
+  message(FATAL_ERROR "Unknown platform: ${CMAKE_SYSTEM_NAME}")
 endif()
 
 add_library(

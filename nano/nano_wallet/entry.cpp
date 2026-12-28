@@ -236,6 +236,7 @@ private:
 
 int main (int argc, char * const * argv)
 {
+	nano::platform_setup ();
 	nano::set_umask (); // Make sure the process umask is set before any files are created
 	nano::initialize_file_descriptor_limit ();
 	nano::logger::initialize (nano::log_config::cli_default ());
