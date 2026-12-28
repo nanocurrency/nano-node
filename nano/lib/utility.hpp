@@ -39,6 +39,9 @@ overloaded (Ts...) -> overloaded<Ts...>;
 // Lower priority of calling work generating thread
 void work_thread_reprioritize ();
 
+// Does the setup a program needs on its platform, called once when it starts
+void platform_setup ();
+
 /**
  * Reinterpret a byte view as a std::string
  */
