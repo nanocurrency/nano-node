@@ -26,10 +26,12 @@
 
 #include <boost/format.hpp>
 #include <boost/property_tree/json_parser.hpp>
+#include <boost/scope/defer.hpp>
 
 #include <algorithm>
 #include <exception>
 #include <future>
+#include <stdexcept>
 #include <system_error>
 #include <tuple>
 #include <type_traits>
@@ -73,136 +75,120 @@ nano::raw_key wallet_cipher::reseal (nano::raw_key const & new_password_key, nan
  * wallet_store
  */
 
-// Wallet version number
 nano::account const wallet_store::version_special{};
-// Random number used to salt private key encryption
 nano::account const wallet_store::salt_special (1);
-// Key used to encrypt wallet keys, encrypted itself by the user password
 nano::account const wallet_store::wallet_key_special (2);
-// Check value used to see if password is valid
 nano::account const wallet_store::check_special (3);
-// Representative account to be used if we open a new account
 nano::account const wallet_store::representative_special (4);
-// Wallet seed for deterministic key generation
 nano::account const wallet_store::seed_special (5);
-// Current key index for deterministic keys
 nano::account const wallet_store::deterministic_index_special (6);
 int const wallet_store::special_count (7);
+std::array<nano::account, 5> const wallet_store::required_specials{ version_special, wallet_key_special, salt_special, check_special, representative_special };
 std::string const wallet_store::default_password{ "" };
 std::size_t const wallet_store::check_iv_index (0);
 std::size_t const wallet_store::seed_iv_index (1);
 
-wallet_store::wallet_store (nano::kdf & kdf_a, nano::wallet::write_transaction & transaction_a, nano::wallet::wallets_backend & backend_a, unsigned fanout_a, std::string const & wallet_a, std::string const & json_a) :
+wallet_store::wallet_store (nano::kdf & kdf_a, nano::wallet::transaction const & transaction_a, nano::wallet::wallets_backend & backend_a, std::shared_ptr<nano::wallet::wallet_table> table_a, unsigned fanout_a) :
 	password (0, fanout_a),
 	wallet_key_mem (0, fanout_a),
 	kdf (kdf_a),
 	backend{ backend_a },
-	table{ nano::wallet::wallet_table::open_or_create (backend_a, transaction_a, wallet_a) }
+	table{ std::move (table_a) }
 {
-	try
+	// A table without them holds no wallet
+	auto const complete = std::ranges::all_of (required_specials, [this, &transaction_a] (auto const & special) {
+		return backend.entry_exists (transaction_a, handle (transaction_a), special);
+	});
+	if (!complete)
 	{
-		release_assert (!backend.entry_exists (transaction_a, handle (transaction_a), version_special), "wallet already exists before import");
-		boost::property_tree::ptree wallet_l;
-		std::stringstream istream (json_a);
-		try
-		{
-			boost::property_tree::read_json (istream, wallet_l);
-		}
-		catch (boost::property_tree::json_parser_error const &)
-		{
-			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to parse wallet JSON");
-		}
-		for (auto i (wallet_l.begin ()), n (wallet_l.end ()); i != n; ++i)
-		{
-			nano::account key;
-			if (key.decode_hex (i->first))
-			{
-				throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet key hex");
-			}
-			nano::raw_key value;
-			if (value.decode_hex (wallet_l.get<std::string> (i->first)))
-			{
-				throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet value hex");
-			}
-			entry_put_raw (transaction_a, key, nano::wallet::wallet_value (value, 0));
-		}
-		bool missing = false;
-		missing |= !backend.entry_exists (transaction_a, handle (transaction_a), version_special);
-		missing |= !backend.entry_exists (transaction_a, handle (transaction_a), wallet_key_special);
-		missing |= !backend.entry_exists (transaction_a, handle (transaction_a), salt_special);
-		missing |= !backend.entry_exists (transaction_a, handle (transaction_a), check_special);
-		missing |= !backend.entry_exists (transaction_a, handle (transaction_a), representative_special);
-		if (missing)
-		{
-			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Wallet is missing required entries");
-		}
-		nano::raw_key key;
-		key.clear ();
-		password.value_set (key);
-		key = entry_get_raw (transaction_a, wallet_store::wallet_key_special).key;
-		wallet_key_mem.value_set (key);
-		// A wallet with a password of its own stays locked until that password is entered
-		std::ignore = attempt_password (transaction_a, default_password);
+		throw std::runtime_error ("Wallet is missing required entries");
 	}
-	catch (...)
-	{
-		destroy (transaction_a);
-		throw;
-	}
+
+	wallet_key_mem.value_set (entry_get_raw (transaction_a, wallet_store::wallet_key_special).key);
+	// A wallet with a password of its own stays locked until that password is entered
+	std::ignore = attempt_password (transaction_a, default_password);
 }
 
-wallet_store::wallet_store (nano::kdf & kdf_a, nano::wallet::write_transaction & transaction_a, nano::wallet::wallets_backend & backend_a, nano::account representative_a, unsigned fanout_a, std::string const & wallet_a) :
-	password (0, fanout_a),
-	wallet_key_mem (0, fanout_a),
-	kdf (kdf_a),
-	backend{ backend_a },
-	table{ nano::wallet::wallet_table::open_or_create (backend_a, transaction_a, wallet_a) }
+auto wallet_store::generate (nano::kdf & kdf, nano::account const & representative) -> std::deque<entry>
 {
+	// Salt of the password key, which also gives the encryption its initialization vectors
+	nano::raw_key salt;
+	random_pool::generate_block (salt.bytes.data (), salt.bytes.size ());
+
+	// Wallet key is a fixed random key that encrypts all entries
+	nano::raw_key wallet_key;
+	random_pool::generate_block (wallet_key.bytes.data (), wallet_key.bytes.size ());
+
+	// Wallet key is encrypted by the user's password, which starts out empty
+	nano::raw_key password_key;
+	kdf.phs (password_key, default_password, salt);
+	nano::raw_key sealed_wallet_key;
+	sealed_wallet_key.encrypt (wallet_key, password_key, salt.owords[0]);
+
+	// Only the right wallet key encrypts zero to the check value
+	nano::raw_key zero;
+	zero.clear ();
+	nano::raw_key check;
+	check.encrypt (zero, wallet_key, salt.owords[check_iv_index]);
+
+	// Representative of the accounts the wallet opens
+	nano::raw_key rep;
+	rep.bytes = representative.bytes;
+
+	// Seed of the wallet's deterministic accounts, none of which exists yet
+	nano::raw_key seed;
+	random_pool::generate_block (seed.bytes.data (), seed.bytes.size ());
+	nano::raw_key sealed_seed;
+	sealed_seed.encrypt (seed, wallet_key, salt.owords[seed_iv_index]);
+
+	return {
+		{ version_special, value{ nano::raw_key{ version_current }, 0 } },
+		{ salt_special, value{ salt, 0 } },
+		{ wallet_key_special, value{ sealed_wallet_key, 0 } },
+		{ check_special, value{ check, 0 } },
+		{ representative_special, value{ rep, 0 } },
+		{ seed_special, value{ sealed_seed, 0 } },
+		{ deterministic_index_special, value{ nano::raw_key{ 0 }, 0 } },
+	};
+}
+
+auto wallet_store::parse_json (std::string const & json) -> std::deque<entry>
+{
+	boost::property_tree::ptree wallet_l;
+	std::stringstream istream (json);
 	try
 	{
-		if (!backend.entry_exists (transaction_a, handle (transaction_a), version_special))
-		{
-			version_put (transaction_a, version_current);
-			nano::raw_key salt_l;
-			random_pool::generate_block (salt_l.bytes.data (), salt_l.bytes.size ());
-			entry_put_raw (transaction_a, wallet_store::salt_special, nano::wallet::wallet_value (salt_l, 0));
-			// Wallet key is a fixed random key that encrypts all entries
-			nano::raw_key wallet_key;
-			random_pool::generate_block (wallet_key.bytes.data (), sizeof (wallet_key.bytes));
-			auto password_l = derive_key (transaction_a, default_password);
-			password.value_set (password_l);
-			// Wallet key is encrypted by the user's password
-			nano::raw_key encrypted;
-			encrypted.encrypt (wallet_key, password_l, salt_l.owords[0]);
-			entry_put_raw (transaction_a, wallet_store::wallet_key_special, nano::wallet::wallet_value (encrypted, 0));
-			nano::raw_key wallet_key_enc;
-			wallet_key_enc = encrypted;
-			wallet_key_mem.value_set (wallet_key_enc);
-			nano::raw_key zero;
-			zero.clear ();
-			nano::raw_key check;
-			check.encrypt (zero, wallet_key, salt_l.owords[check_iv_index]);
-			entry_put_raw (transaction_a, wallet_store::check_special, nano::wallet::wallet_value (check, 0));
-			nano::raw_key rep;
-			rep.bytes = representative_a.bytes;
-			entry_put_raw (transaction_a, wallet_store::representative_special, nano::wallet::wallet_value (rep, 0));
-			nano::raw_key seed;
-			random_pool::generate_block (seed.bytes.data (), seed.bytes.size ());
-			// The freshly generated wallet key needs no unlock to be known valid
-			seed_set (transaction_a, nano::wallet::wallet_cipher{ *this, wallet_key }, seed);
-			entry_put_raw (transaction_a, wallet_store::deterministic_index_special, nano::wallet::wallet_value (0, 0));
-		}
-		nano::raw_key key;
-		key = entry_get_raw (transaction_a, wallet_store::wallet_key_special).key;
-		wallet_key_mem.value_set (key);
-		// A wallet with a password of its own stays locked until that password is entered
-		std::ignore = attempt_password (transaction_a, default_password);
+		boost::property_tree::read_json (istream, wallet_l);
 	}
-	catch (...)
+	catch (boost::property_tree::json_parser_error const &)
 	{
-		destroy (transaction_a);
-		throw;
+		throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to parse wallet JSON");
 	}
+
+	std::deque<entry> entries;
+	for (auto i (wallet_l.begin ()), n (wallet_l.end ()); i != n; ++i)
+	{
+		nano::account key;
+		if (key.decode_hex (i->first))
+		{
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet key hex");
+		}
+		nano::raw_key value;
+		if (value.decode_hex (wallet_l.get<std::string> (i->first)))
+		{
+			throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Failed to decode wallet value hex");
+		}
+		entries.emplace_back (key, nano::wallet::wallet_value (value, 0));
+	}
+
+	auto const complete = std::ranges::all_of (required_specials, [&entries] (auto const & special) {
+		return std::ranges::any_of (entries, [&special] (auto const & entry) { return entry.first == special; });
+	});
+	if (!complete)
+	{
+		throw std::system_error (make_error_code (nano::error_wallet::wallet_import_failed), "Wallet is missing required entries");
+	}
+	return entries;
 }
 
 auto wallet_store::tx_begin_read () const -> result<nano::wallet::read_transaction>
@@ -921,17 +907,9 @@ auto wallet_store::entries (nano::wallet::transaction const & transaction) const
  * wallet
  */
 
-wallet::wallet (nano::wallet::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, std::string const & wallet_a) :
+wallet::wallet (nano::wallet::transaction const & transaction_a, nano::wallet::wallets & wallets_a, std::shared_ptr<nano::wallet::wallet_table> table_a) :
 	lock_observer ([] (bool, bool) {}),
-	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.random_representative (), wallets_a.config.password_fanout, wallet_a),
-	wallets (wallets_a),
-	logger (wallets_a.logger)
-{
-}
-
-wallet::wallet (nano::wallet::write_transaction & transaction_a, nano::wallet::wallets & wallets_a, std::string const & wallet_a, std::string const & json) :
-	lock_observer ([] (bool, bool) {}),
-	store (wallets_a.kdf, transaction_a, wallets_a.backend, wallets_a.config.password_fanout, wallet_a, json),
+	store (wallets_a.kdf, transaction_a, wallets_a.backend, std::move (table_a), wallets_a.config.password_fanout),
 	wallets (wallets_a),
 	logger (wallets_a.logger)
 {
@@ -1213,14 +1191,20 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 	auto reason = nano::error_wallet::wallet_import_failed;
 	try
 	{
-		// The export is opened as a wallet of its own for as long as its entries are taken over
-		auto temp = std::make_unique<wallet_store> (wallets.kdf, wallet_txn.value (), wallets.backend, 1, id.to_string (), json);
-		auto imported = temp->attempt_password (wallet_txn.value (), password);
+		// The export is stored as a wallet of its own for as long as its entries are taken over, and dropped again however that ends
+		auto const entries = wallet_store::parse_json (json);
+		auto const table = nano::wallet::wallet_table::create (wallets.backend, wallet_txn.value (), id.to_string (), entries);
+		boost::scope::defer_guard const drop_on_exit{ [&table, &wallet_txn] () {
+			table->drop (wallet_txn.value ());
+		} };
+
+		// Its entries are taken over once the password has unlocked it
+		wallet_store temp{ wallets.kdf, wallet_txn.value (), wallets.backend, table, /* fanout */ 1 };
+		auto imported = temp.attempt_password (wallet_txn.value (), password);
 		if (imported)
 		{
-			imported = store.import (wallet_txn.value (), *temp);
+			imported = store.import (wallet_txn.value (), temp);
 		}
-		temp->destroy (wallet_txn.value ());
 		return imported;
 	}
 	catch (std::exception const & ex)
@@ -2258,7 +2242,8 @@ nano::logger & logger_a) :
 			release_assert (!items.lock ()->contains (*id));
 			try
 			{
-				auto wallet_l = std::make_shared<wallet> (transaction, *this, text);
+				auto const table = nano::wallet::wallet_table::open (backend, transaction, text);
+				auto wallet_l = std::make_shared<wallet> (transaction, *this, table);
 				items.lock ()->insert_or_assign (*id, wallet_l);
 			}
 			catch (std::exception const & ex)
@@ -2389,7 +2374,8 @@ std::shared_ptr<wallet> wallets::open (nano::wallet_id const & id)
 auto wallets::create (nano::wallet_id const & id) -> result<std::shared_ptr<wallet>>
 {
 	return create_impl (id, [this, &id] (nano::wallet::write_transaction & transaction) {
-		auto created = std::make_shared<wallet> (transaction, *this, id.to_string ());
+		auto const entries = wallet_store::generate (kdf, config.random_representative ());
+		auto created = std::make_shared<wallet> (transaction, *this, nano::wallet::wallet_table::create (backend, transaction, id.to_string (), entries));
 		debug_assert (created->store.valid_password (transaction));
 		return created;
 	});
@@ -2398,7 +2384,8 @@ auto wallets::create (nano::wallet_id const & id) -> result<std::shared_ptr<wall
 auto wallets::create_from_json (nano::wallet_id const & id, std::string const & json) -> result<std::shared_ptr<wallet>>
 {
 	return create_impl (id, [this, &id, &json] (nano::wallet::write_transaction & transaction) {
-		return std::make_shared<wallet> (transaction, *this, id.to_string (), json);
+		auto const entries = wallet_store::parse_json (json);
+		return std::make_shared<wallet> (transaction, *this, nano::wallet::wallet_table::create (backend, transaction, id.to_string (), entries));
 	});
 }
 
@@ -2509,7 +2496,8 @@ void wallets::reload ()
 		{
 			try
 			{
-				auto wallet_l = std::make_shared<wallet> (transaction, *this, text);
+				auto const table = nano::wallet::wallet_table::open (backend, transaction, text);
+				auto wallet_l = std::make_shared<wallet> (transaction, *this, table);
 				items.lock ()->insert_or_assign (*id, wallet_l);
 			}
 			catch (std::exception const & ex)

@@ -168,13 +168,22 @@ nano::store::write_transaction nano::test::hooked_wallets_backend::tx_begin_writ
 	return nano::store::write_transaction{ std::make_unique<hooked_write_transaction_impl> (*this, inner.tx_begin_write ()) };
 }
 
-nano::wallet::wallet_handle nano::test::hooked_wallets_backend::wallet_open_or_create (nano::store::write_transaction const & txn, std::string const & wallet_id_hex)
+nano::wallet::wallet_handle nano::test::hooked_wallets_backend::wallet_open (nano::store::write_transaction const & txn, std::string const & wallet_id_hex)
 {
 	if (before_open)
 	{
 		before_open ();
 	}
-	return inner.wallet_open_or_create (txn, wallet_id_hex);
+	return inner.wallet_open (txn, wallet_id_hex);
+}
+
+nano::wallet::wallet_handle nano::test::hooked_wallets_backend::wallet_create (nano::store::write_transaction const & txn, std::string const & wallet_id_hex)
+{
+	if (before_open)
+	{
+		before_open ();
+	}
+	return inner.wallet_create (txn, wallet_id_hex);
 }
 
 void nano::test::hooked_wallets_backend::wallet_drop (nano::store::write_transaction const & txn, nano::wallet::wallet_handle & handle)

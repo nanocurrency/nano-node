@@ -16,7 +16,8 @@ public:
 	nano::store::read_transaction tx_begin_read () const override;
 	nano::store::write_transaction tx_begin_write () override;
 
-	wallet_handle wallet_open_or_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) override;
+	wallet_handle wallet_open (nano::store::write_transaction const &, std::string const & wallet_id_hex) override;
+	wallet_handle wallet_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) override;
 	void wallet_drop (nano::store::write_transaction const &, wallet_handle &) override;
 
 	std::optional<nano::store::db_val> entry_get (nano::store::transaction const &, wallet_handle const &, nano::store::db_val const & key) const override;
@@ -44,7 +45,15 @@ public:
 private:
 	static constexpr std::string_view send_action_ids_name{ "send_action_ids" };
 
+	// LMDB's handle of a wallet's table, which must not be empty
 	static MDB_dbi handle_for (wallet_handle const &);
+
+	// Whether the store has the wallet's table, by its index and not by what LMDB has open, or throws the error for the status LMDB refused the lookup with
+	bool table_exists (nano::store::transaction const &, std::string const & wallet_id_hex) const;
+	// Opens the wallet's table with the flags for mdb_dbi_open, or throws the error for the status LMDB refused it with
+	wallet_handle table_open (nano::store::write_transaction const &, std::string const & wallet_id_hex, unsigned flags);
+	// Throws the error for a status LMDB refused a wallet's table with: one holding wallet_lmdb_max_dbs for a full list of tables, a plain std::runtime_error for any other
+	[[noreturn]] static void throw_refused (int status, std::string const & wallet_id_hex);
 
 	nano::store::lmdb::env environment;
 

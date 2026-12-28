@@ -12,6 +12,7 @@
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
 #include <nano/secure/ledger_set_any.hpp>
+#include <nano/store/db_val_templ.hpp>
 #include <nano/store/iterator.hpp>
 #include <nano/store/lmdb/lmdb_env.hpp>
 #include <nano/store/versioning.hpp>
@@ -3269,4 +3270,89 @@ TEST (wallets, password_outcomes_in_order)
 	EXPECT_TRUE (right.get ());
 	EXPECT_FALSE (wallet->is_locked ());
 	EXPECT_EQ ((std::vector<bool>{ true, false }), *outcomes.lock ());
+}
+
+/*
+ * A wallet whose table has lost its version entry is not taken for a new wallet: it is left out when the wallets are loaded or reloaded, and stays in the store as it is
+ * Its id stays taken meanwhile. Once the entry is back the wallet is opened with the key and the seed it held
+ */
+TEST (wallets, load_without_version)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// A wallet that holds a key
+	auto const id = nano::random_wallet_id ();
+	nano::keypair key;
+	nano::raw_key seed;
+	{
+		auto wallets = make_wallets (node);
+		auto const wallet = wallets.create (id).value ();
+		ASSERT_TRUE (wallet->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+		seed = wallet->get_seed ().value ();
+	}
+
+	// Its version entry goes missing
+	{
+		auto txn = node.wallets_backend.tx_begin_write ();
+		auto const handle = node.wallets_backend.wallet_open (txn, id.to_string ());
+		ASSERT_TRUE (node.wallets_backend.entry_del (txn, handle, nano::wallet::wallet_store::version_special));
+	}
+
+	// It is neither loaded nor opened by a reload, and no new wallet takes its id
+	{
+		auto wallets = make_wallets (node);
+		ASSERT_EQ (nullptr, wallets.open (id));
+		wallets.reload ();
+		ASSERT_EQ (nullptr, wallets.open (id));
+		ASSERT_EQ (nano::error_wallet::wallet_already_exists, wallets.create (id).error ());
+	}
+
+	// With the entry back it is the wallet it was
+	{
+		auto txn = node.wallets_backend.tx_begin_write ();
+		auto const handle = node.wallets_backend.wallet_open (txn, id.to_string ());
+		node.wallets_backend.entry_put (txn, handle, nano::wallet::wallet_store::version_special, nano::wallet::wallet_value{ nano::raw_key{ nano::wallet::wallet_store::version_current }, 0 });
+	}
+	auto wallets = make_wallets (node);
+	auto const wallet = wallets.open (id);
+	ASSERT_NE (nullptr, wallet);
+	ASSERT_EQ (key.prv, wallet->fetch_prv (key.pub).value ());
+	ASSERT_EQ (seed, wallet->get_seed ().value ());
+}
+
+/*
+ * A wallet that fails to open, as when a read of its entries throws, stays in the store with what it holds, and the next reload opens it
+ */
+TEST (wallets, reload_open_fails)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that can be made to throw, loaded before another set of wallets creates a wallet with a key
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto creator = make_wallets (node);
+	auto const id = nano::random_wallet_id ();
+	nano::keypair key;
+	ASSERT_TRUE (creator.create (id).value ()->insert_adhoc (key.prv, nano::wallet::next_work::on_demand));
+	ASSERT_EQ (nullptr, wallets.open (id));
+
+	// The reload that finds the wallet fails at the first read of its entries, and does not list it
+	backend.before_read = [first = std::make_shared<std::atomic<bool>> (true)] () {
+		if (first->exchange (false))
+		{
+			throw std::runtime_error ("read failed");
+		}
+	};
+	wallets.reload ();
+	ASSERT_EQ (nullptr, wallets.open (id));
+
+	// The next reload opens it, with its key
+	wallets.reload ();
+	auto const wallet = wallets.open (id);
+	ASSERT_NE (nullptr, wallet);
+	ASSERT_EQ (key.prv, wallet->fetch_prv (key.pub).value ());
 }

@@ -28,13 +28,14 @@ public:
 	std::function<void ()> before_begin_write;
 	// Runs on the calling thread right after it has committed a write transaction begun here, also one that commits because it goes out of scope
 	std::function<void ()> after_commit;
-	// Runs on the calling thread before wallet_open_or_create reaches the wrapped backend, which it does not when this throws
+	// Runs on the calling thread before wallet_open and wallet_create reach the wrapped backend, which they do not when this throws
 	std::function<void ()> before_open;
 
 public: // nano::wallet::wallets_backend
 	nano::store::read_transaction tx_begin_read () const override;
 	nano::store::write_transaction tx_begin_write () override;
-	nano::wallet::wallet_handle wallet_open_or_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) override;
+	nano::wallet::wallet_handle wallet_open (nano::store::write_transaction const &, std::string const & wallet_id_hex) override;
+	nano::wallet::wallet_handle wallet_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) override;
 	void wallet_drop (nano::store::write_transaction const &, nano::wallet::wallet_handle &) override;
 	std::optional<nano::store::db_val> entry_get (nano::store::transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key) const override;
 	void entry_put (nano::store::write_transaction const &, nano::wallet::wallet_handle const &, nano::store::db_val const & key, nano::store::db_val const & value) override;

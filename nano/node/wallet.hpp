@@ -17,6 +17,7 @@
 #include <nano/wallet/wallet_value.hpp>
 #include <nano/wallet/wallets_backend.hpp>
 
+#include <array>
 #include <atomic>
 #include <deque>
 #include <mutex>
@@ -71,7 +72,7 @@ public:
 	using value = nano::wallet::wallet_value;
 
 	// An account or a special slot together with what the store holds for it
-	using entry = std::pair<nano::account, value>;
+	using entry = nano::wallet::wallet_entry;
 
 	// Steps through the store's entries in account order
 	using iterator = store::typed_iterator<nano::account, value>;
@@ -91,10 +92,13 @@ public:
 	};
 
 public:
-	// Opens the wallet at the path, making it when there is none, or throws what the backend threw for its table
-	wallet_store (nano::kdf &, nano::wallet::write_transaction &, nano::wallet::wallets_backend &, nano::account representative, unsigned fanout, std::string const & wallet_path);
-	// Makes the wallet at the path from its JSON export, or throws: what the backend threw for its table, or a std::system_error holding wallet_import_failed when the export cannot be read as a wallet
-	wallet_store (nano::kdf &, nano::wallet::write_transaction &, nano::wallet::wallets_backend &, unsigned fanout, std::string const & wallet_path, std::string const & json);
+	// Opens the wallet in the table, which it only reads, or throws a std::runtime_error when the table lacks one of required_specials
+	wallet_store (nano::kdf &, nano::wallet::transaction const &, nano::wallet::wallets_backend &, std::shared_ptr<nano::wallet::wallet_table>, unsigned fanout);
+
+	// Entries a new wallet starts out with: a random seed under a random wallet key, which the empty password unlocks
+	static auto generate (nano::kdf &, nano::account const & representative) -> std::deque<entry>;
+	// Entries of a wallet's JSON export, or throws a std::system_error holding wallet_import_failed when the text cannot be read as a wallet
+	static auto parse_json (std::string const & json) -> std::deque<entry>;
 
 	// Begins a transaction on the wallet, refused with wallet_not_found once the store is closed
 	[[nodiscard]] auto tx_begin_read () const -> result<nano::wallet::read_transaction>;
@@ -248,22 +252,23 @@ private:
 	std::shared_ptr<nano::wallet::wallet_table> const table;
 
 public:
-	static unsigned const version_1 = 1;
-	static unsigned const version_2 = 2;
-	static unsigned const version_3 = 3;
-	static unsigned const version_4 = 4;
-	static unsigned constexpr version_current = version_4;
-	static nano::account const version_special;
-	static nano::account const wallet_key_special;
-	static nano::account const salt_special;
-	static nano::account const check_special;
-	static nano::account const representative_special;
-	static nano::account const seed_special;
-	static nano::account const deterministic_index_special;
-	static std::size_t const check_iv_index;
-	static std::size_t const seed_iv_index;
-	static int const special_count;
-	static std::string const default_password;
+	static unsigned const version_1 = 1; // Earlier version of the stored format, no longer supported
+	static unsigned const version_2 = 2; // Earlier version of the stored format, no longer supported
+	static unsigned const version_3 = 3; // Earlier version of the stored format, no longer supported
+	static unsigned const version_4 = 4; // Current version of the stored format
+	static unsigned constexpr version_current = version_4; // Version new wallets are stored in, the only one that is supported
+	static nano::account const version_special; // Slot that holds the version of the format the wallet is stored in
+	static nano::account const wallet_key_special; // Slot that holds the wallet key, which encrypts the account keys and the seed and is itself encrypted by the password
+	static nano::account const salt_special; // Slot that holds the random salt the password key is derived with, which also gives the initialization vectors of the wallet key, the check value and the seed
+	static nano::account const check_special; // Slot that holds the check value, zero encrypted by the wallet key, which tells whether a password is the right one
+	static nano::account const representative_special; // Slot that holds the representative the wallet opens new accounts with
+	static nano::account const seed_special; // Slot that holds the seed the deterministic accounts are derived from, encrypted by the wallet key
+	static nano::account const deterministic_index_special; // Slot that holds the seed index the wallet creates its next account at
+	static std::size_t const check_iv_index; // Half of the salt that is the initialization vector of the check value
+	static std::size_t const seed_iv_index; // Half of the salt that is the initialization vector of the seed
+	static int const special_count; // Number of special slots, whose keys are the numbers below it and so no accounts
+	static std::array<nano::account, 5> const required_specials; // Special slots a table or an export has to hold to be a wallet
+	static std::string const default_password; // Password a new wallet is made with, the empty one
 
 	friend class wallets;
 };
@@ -333,8 +338,8 @@ public:
 	using send_callback = std::function<void (result<send_result> const &)>;
 
 public:
-	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path);
-	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
+	// Opens the wallet in the table, which it only reads, or throws what its store throws for a table that holds no wallet
+	wallet (nano::wallet::transaction const &, wallets &, std::shared_ptr<nano::wallet::wallet_table>);
 
 	// Password and lock management
 	// Unlocks a wallet that still has the empty password it was created with

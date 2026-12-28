@@ -2,9 +2,11 @@
 
 #include <nano/wallet/transaction.hpp>
 #include <nano/wallet/wallet_result.hpp>
+#include <nano/wallet/wallet_value.hpp>
 #include <nano/wallet/wallets_backend.hpp>
 
 #include <atomic>
+#include <deque>
 #include <memory>
 #include <shared_mutex>
 #include <string>
@@ -19,10 +21,12 @@ namespace nano::wallet
 class wallet_table final : public std::enable_shared_from_this<wallet_table>
 {
 public:
-	// Opens the wallet's table, making it when the store has none. It is pending until the transaction is committed, whether it is new or was there before
-	static std::shared_ptr<wallet_table> open_or_create (wallets_backend &, write_transaction &, std::string const & wallet_id_hex);
+	// Opens the wallet's table, which the store has to hold, and writes nothing. It is pending until the transaction is committed. Throws what the backend throws for a table it does not open
+	static std::shared_ptr<wallet_table> open (wallets_backend &, write_transaction &, std::string const & wallet_id_hex);
+	// Makes the wallet's table and puts the entries into it. It is pending until the transaction is committed. Throws what the backend throws for a table it does not make, with the store as it was
+	static std::shared_ptr<wallet_table> create (wallets_backend &, write_transaction &, std::string const & wallet_id_hex, std::deque<wallet_entry> const & entries);
 
-	// For open_or_create (), a table made in any other way stays pending
+	// For open () and create (), a table made in any other way stays pending
 	wallet_table (wallets_backend &, wallet_handle);
 	wallet_table (wallet_table const &) = delete;
 	wallet_table & operator= (wallet_table const &) = delete;

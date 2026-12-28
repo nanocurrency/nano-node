@@ -31,25 +31,23 @@ nano::store::write_transaction wallets_backend_lmdb::tx_begin_write ()
 	return environment.tx_begin_write ();
 }
 
-wallet_handle wallets_backend_lmdb::wallet_open_or_create (nano::store::write_transaction const & wallet_txn, std::string const & wallet_id_hex)
+wallet_handle wallets_backend_lmdb::wallet_open (nano::store::write_transaction const & wallet_txn, std::string const & wallet_id_hex)
 {
-	MDB_dbi dbi{};
-	auto status = mdb_dbi_open (environment.tx (wallet_txn), wallet_id_hex.c_str (), MDB_CREATE, &dbi);
-	if (!nano::store::lmdb::success (status))
+	if (!table_exists (wallet_txn, wallet_id_hex))
 	{
-		auto const detail = "Failed to open wallet database '" + wallet_id_hex + "': " + nano::store::lmdb::error_string (status);
-		if (status == MDB_DBS_FULL)
-		{
-			// The environment has as many tables open as its max_databases setting allows
-			throw std::system_error (make_error_code (nano::error_wallet::wallet_lmdb_max_dbs), detail);
-		}
-		else
-		{
-			// Any other refusal has no reason of its own
-			throw std::runtime_error (detail);
-		}
+		throw std::system_error (make_error_code (nano::error_wallet::wallet_not_found), "Wallet database '" + wallet_id_hex + "' not found");
 	}
-	return wallet_handle{ dbi };
+	return table_open (wallet_txn, wallet_id_hex, /* flags */ 0);
+}
+
+wallet_handle wallets_backend_lmdb::wallet_create (nano::store::write_transaction const & wallet_txn, std::string const & wallet_id_hex)
+{
+	// Told to make a table that is there already, LMDB would open it
+	if (table_exists (wallet_txn, wallet_id_hex))
+	{
+		throw std::system_error (make_error_code (nano::error_wallet::wallet_already_exists), "Wallet database '" + wallet_id_hex + "' already exists");
+	}
+	return table_open (wallet_txn, wallet_id_hex, MDB_CREATE);
 }
 
 void wallets_backend_lmdb::wallet_drop (nano::store::write_transaction const & wallet_txn, wallet_handle & handle)
@@ -178,5 +176,43 @@ MDB_dbi wallets_backend_lmdb::handle_for (wallet_handle const & handle)
 {
 	release_assert (handle.valid (), "empty wallet handle");
 	return static_cast<MDB_dbi> (handle.opaque ());
+}
+
+bool wallets_backend_lmdb::table_exists (nano::store::transaction const & wallet_txn, std::string const & wallet_id_hex) const
+{
+	auto name = nano::store::lmdb::to_mdb_val (nano::store::db_val{ wallet_id_hex });
+	MDB_val record{};
+	auto status = mdb_get (environment.tx (wallet_txn), wallet_index_dbi, &name, &record);
+	if (!nano::store::lmdb::success (status) && !nano::store::lmdb::not_found (status))
+	{
+		throw_refused (status, wallet_id_hex);
+	}
+	return nano::store::lmdb::success (status);
+}
+
+wallet_handle wallets_backend_lmdb::table_open (nano::store::write_transaction const & wallet_txn, std::string const & wallet_id_hex, unsigned flags)
+{
+	MDB_dbi dbi{};
+	auto status = mdb_dbi_open (environment.tx (wallet_txn), wallet_id_hex.c_str (), flags, &dbi);
+	if (!nano::store::lmdb::success (status))
+	{
+		throw_refused (status, wallet_id_hex);
+	}
+	return wallet_handle{ dbi };
+}
+
+void wallets_backend_lmdb::throw_refused (int status, std::string const & wallet_id_hex)
+{
+	auto const detail = "Failed to open wallet database '" + wallet_id_hex + "': " + nano::store::lmdb::error_string (status);
+	if (status == MDB_DBS_FULL)
+	{
+		// The environment has as many tables open as its max_databases setting allows
+		throw std::system_error (make_error_code (nano::error_wallet::wallet_lmdb_max_dbs), detail);
+	}
+	else
+	{
+		// Any other refusal has no reason of its own
+		throw std::runtime_error (detail);
+	}
 }
 }

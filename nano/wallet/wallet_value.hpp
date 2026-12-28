@@ -3,6 +3,8 @@
 #include <nano/lib/numbers.hpp>
 #include <nano/store/db_val.hpp>
 
+#include <utility>
+
 namespace nano::wallet
 {
 class wallet_value
@@ -19,4 +21,7 @@ public:
 	nano::raw_key key;
 	uint64_t work;
 };
+
+// An account or a special slot together with what a wallet holds for it
+using wallet_entry = std::pair<nano::account, wallet_value>;
 }

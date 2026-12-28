@@ -24,8 +24,10 @@ public:
 	virtual nano::store::write_transaction tx_begin_write () = 0;
 
 	// Per-wallet sub-tables
-	// Opens the wallet's table, making it when there is none, or throws: a std::system_error holding wallet_lmdb_max_dbs when there is no room for another table, a plain std::runtime_error otherwise
-	virtual wallet_handle wallet_open_or_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) = 0;
+	// Opens the wallet's table and writes nothing, or throws: a std::system_error holding wallet_not_found when the store has no such table, one holding wallet_lmdb_max_dbs when there is no room for another table, a plain std::runtime_error otherwise
+	virtual wallet_handle wallet_open (nano::store::write_transaction const &, std::string const & wallet_id_hex) = 0;
+	// Makes the wallet's table, or throws with the store as it was: a std::system_error holding wallet_already_exists when the store has the table, one holding wallet_lmdb_max_dbs when there is no room for another table, a plain std::runtime_error otherwise
+	virtual wallet_handle wallet_create (nano::store::write_transaction const &, std::string const & wallet_id_hex) = 0;
 	// Deletes the wallet's table with every entry in it and empties the handle
 	virtual void wallet_drop (nano::store::write_transaction const &, wallet_handle &) = 0;
 

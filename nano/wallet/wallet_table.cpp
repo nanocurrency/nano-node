@@ -1,4 +1,5 @@
 #include <nano/lib/assert.hpp>
+#include <nano/store/db_val_templ.hpp>
 #include <nano/wallet/wallet_table.hpp>
 
 #include <mutex>
@@ -7,10 +8,21 @@
 
 namespace nano::wallet
 {
-std::shared_ptr<wallet_table> wallet_table::open_or_create (wallets_backend & backend, write_transaction & transaction, std::string const & wallet_id_hex)
+std::shared_ptr<wallet_table> wallet_table::open (wallets_backend & backend, write_transaction & transaction, std::string const & wallet_id_hex)
 {
-	auto table = std::make_shared<wallet_table> (backend, backend.wallet_open_or_create (transaction, wallet_id_hex));
+	auto table = std::make_shared<wallet_table> (backend, backend.wallet_open (transaction, wallet_id_hex));
 	transaction.add_pending (table);
+	return table;
+}
+
+std::shared_ptr<wallet_table> wallet_table::create (wallets_backend & backend, write_transaction & transaction, std::string const & wallet_id_hex, std::deque<wallet_entry> const & entries)
+{
+	auto table = std::make_shared<wallet_table> (backend, backend.wallet_create (transaction, wallet_id_hex));
+	transaction.add_pending (table);
+	for (auto const & [key, value] : entries)
+	{
+		backend.entry_put (transaction, table->handle, key, value);
+	}
 	return table;
 }
 
