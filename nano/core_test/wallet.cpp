@@ -3,6 +3,7 @@
 #include <nano/lib/blocks.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/lmdbconfig.hpp>
+#include <nano/lib/utility.hpp>
 #include <nano/lib/work_version.hpp>
 #include <nano/node/active_elections.hpp>
 #include <nano/node/backlog_scan.hpp>
@@ -22,7 +23,9 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <future>
+#include <memory>
 #include <stdexcept>
 #include <system_error>
 #include <tuple>
@@ -3195,4 +3198,65 @@ TEST (wallet, enter_password_during_write)
 	EXPECT_EQ (std::future_status::ready, attempts.wait_for (5s));
 	write_txn.commit ();
 	attempts.get ();
+}
+
+/*
+ * An import that fails partway, as when a read of the store throws, leaves nothing of the wallet its export was stored as
+ * Wherever it fails, the store has the tables it had before and no other, so a reload finds no wallet that was not there
+ */
+TEST (wallet, import_fails_partway)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Wallets on a backend that can be made to throw, and the export of a wallet that holds a key
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	std::string json;
+	{
+		auto const exported_id = nano::random_wallet_id ();
+		auto const exported = wallets.create (exported_id).value ();
+		ASSERT_TRUE (exported->insert_adhoc (nano::keypair{}.prv, nano::wallet::next_work::on_demand));
+		exported->serialize_json (json);
+		ASSERT_TRUE (wallets.destroy (exported_id));
+	}
+
+	// An import that goes through reads the store this many times
+	auto const reads = std::make_shared<std::atomic<int>> (0);
+	auto const complete = wallets.create (nano::random_wallet_id ()).value ();
+	backend.before_read = [reads] () { ++*reads; };
+	ASSERT_TRUE (complete->import (json, ""));
+	auto const total = reads->load ();
+	ASSERT_LT (0, total);
+
+	// Names of the tables in the store
+	auto const stored_tables = [&backend] () {
+		std::vector<std::string> names;
+		auto const transaction = backend.tx_begin_read ();
+		for (auto it = backend.index_begin (transaction), end = backend.index_end (transaction); it != end; ++it)
+		{
+			names.push_back (nano::bytes_to_string (it->first));
+		}
+		return names;
+	};
+
+	for (auto failing = 1; failing <= total; ++failing)
+	{
+		// The import fails at one of those reads
+		auto const wallet = wallets.create (nano::random_wallet_id ()).value ();
+		auto const tables = stored_tables ();
+		*reads = 0;
+		backend.before_read = [reads, failing] () {
+			if (++*reads == failing)
+			{
+				throw std::runtime_error ("read failed");
+			}
+		};
+		ASSERT_EQ (nano::error_wallet::wallet_import_failed, wallet->import (json, "").error ()) << failing;
+		backend.before_read = nullptr;
+
+		// The store has the same tables as before
+		ASSERT_EQ (tables, stored_tables ()) << failing;
+	}
 }

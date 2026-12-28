@@ -26,6 +26,7 @@
 
 #include <boost/format.hpp>
 #include <boost/property_tree/json_parser.hpp>
+#include <boost/scope/defer.hpp>
 
 #include <algorithm>
 #include <exception>
@@ -1213,14 +1214,18 @@ auto wallet::import (std::string const & json, std::string const & password) -> 
 	auto reason = nano::error_wallet::wallet_import_failed;
 	try
 	{
-		// The export is opened as a wallet of its own for as long as its entries are taken over
+		// The export is opened as a wallet of its own for as long as its entries are taken over, and dropped again however that ends
 		auto temp = std::make_unique<wallet_store> (wallets.kdf, wallet_txn.value (), wallets.backend, 1, id.to_string (), json);
+		boost::scope::defer_guard const drop_on_exit{ [&temp, &wallet_txn] () {
+			temp->destroy (wallet_txn.value ());
+		} };
+
+		// Its entries are taken over once the password has unlocked it
 		auto imported = temp->attempt_password (wallet_txn.value (), password);
 		if (imported)
 		{
 			imported = store.import (wallet_txn.value (), *temp);
 		}
-		temp->destroy (wallet_txn.value ());
 		return imported;
 	}
 	catch (std::exception const & ex)
