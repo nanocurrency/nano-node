@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <unordered_map>
+#include <variant>
 
 #include <rocksdb/db.h>
 #include <rocksdb/options.h>
@@ -65,6 +66,11 @@ protected:
 
 private:
 	void open_db (std::filesystem::path const & path, nano::store::open_mode mode, ::rocksdb::Options const & options, std::vector<::rocksdb::ColumnFamilyDescriptor> column_families);
+
+	// Asserts that the transaction was begun on this backend
+	void check_issuer (nano::store::transaction const &) const;
+	// RocksDB's own handle of the transaction, which must have been begun on this backend
+	auto tx (nano::store::transaction const &) const -> std::variant<::rocksdb::Transaction *, ::rocksdb::ReadOptions *>;
 
 	// Resolves the table to its column family handle, release_asserts when the table is not open
 	::rocksdb::ColumnFamilyHandle * table_to_column_family (nano::store::table) const;

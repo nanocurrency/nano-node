@@ -62,8 +62,6 @@ add_library(
   rocksdb/iterator.cpp
   rocksdb/transaction_rocksdb.hpp
   rocksdb/transaction_rocksdb.cpp
-  rocksdb/utility.hpp
-  rocksdb/utility.cpp
   common.hpp
   tables.hpp
   tables.cpp
