@@ -3,11 +3,14 @@
 #include <nano/lib/files.hpp>
 #include <nano/lib/keypair.hpp>
 #include <nano/lib/logging.hpp>
+#include <nano/lib/numbers.hpp>
 #include <nano/node/node_id.hpp>
 
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 
 nano::result<nano::keypair> nano::read_node_id (std::filesystem::path const & path)
 {
@@ -17,15 +20,37 @@ nano::result<nano::keypair> nano::read_node_id (std::filesystem::path const & pa
 		return file.error ();
 	}
 
+	// A save that was cut short can leave an empty file, which counts as a missing one
+	std::error_code ec;
+	if (std::filesystem::is_empty (path, ec))
+	{
+		return nano::error{ std::make_error_code (std::errc::no_such_file_or_directory) }.set_message ("No node ID key in " + path.string ());
+	}
+
+	// The key has to be the only word in the file
 	std::string private_key;
-	file.value () >> private_key;
-	release_assert (private_key.size () == 64);
-	return nano::keypair{ private_key };
+	std::string trailing;
+	file.value () >> private_key >> trailing;
+
+	auto prv = nano::try_parse_raw_key (private_key);
+	if (!prv || !trailing.empty ())
+	{
+		// What the file holds stays out of the message, since most of it can be a private key
+		return nano::error{ nano::error_common::bad_private_key }.set_message ("Invalid node ID key in " + path.string () + ": expected exactly 64 hex digits. Correct it, or delete the file to generate a new node ID");
+	}
+	return nano::keypair{ std::move (prv.value ()) };
 }
 
 nano::result<void> nano::write_node_id (std::filesystem::path const & path, nano::keypair const & node_id)
 {
 	std::ofstream file{ path, std::ofstream::trunc };
+	if (file)
+	{
+		// Only the owner may read the key, whatever permissions the file came with
+		std::error_code ec; // Ignored, since not every filesystem has permissions
+		nano::set_secure_perm_file (path, ec);
+	}
+
 	file << node_id.prv.to_string () << std::endl;
 	file.close ();
 	if (!file)
@@ -47,7 +72,14 @@ nano::keypair nano::load_or_create_node_id (std::filesystem::path const & applic
 		return loaded.value ();
 	}
 
+	// A file that holds something else than a key is left alone, since only the operator can correct it
 	nano::keypair const node_id;
+	if (loaded.error () == nano::error_common::bad_private_key)
+	{
+		logger.warn (nano::log::type::init, "WARNING: {}. Using a temporary node ID until the next restart: {}", loaded.error ().get_message (), node_id.pub.to_node_id ());
+		return node_id;
+	}
+
 	auto const saved = nano::write_node_id (path, node_id);
 	release_assert (saved);
 	logger.info (nano::log::type::init, "Generated new local node ID: {}", node_id.pub.to_node_id ());
