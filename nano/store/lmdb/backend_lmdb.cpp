@@ -2,8 +2,8 @@
 #include <nano/lib/common.hpp>
 #include <nano/store/lmdb/backend_lmdb.hpp>
 #include <nano/store/lmdb/common.hpp>
+#include <nano/store/lmdb/db_val.hpp>
 #include <nano/store/lmdb/iterator.hpp>
-#include <nano/store/lmdb/utility.hpp>
 
 #include <boost/format.hpp>
 #include <boost/property_tree/ptree.hpp>

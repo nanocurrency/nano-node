@@ -55,7 +55,6 @@ add_library(
   lmdb/lmdb_env.cpp
   lmdb/transaction_lmdb.hpp
   lmdb/transaction_lmdb.cpp
-  lmdb/utility.hpp
   rocksdb/backend_rocksdb.hpp
   rocksdb/backend_rocksdb.cpp
   rocksdb/db_val.hpp
