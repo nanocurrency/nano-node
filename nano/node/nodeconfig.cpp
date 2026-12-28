@@ -67,6 +67,10 @@ nano::node_config nano::apply_flag_overrides (nano::node_config config, nano::no
 	{
 		config.bounded_backlog->enable = false;
 	}
+	if (flags.disable_search_pending)
+	{
+		config.wallets->receivable_scan.enable = false;
+	}
 	if (flags.enable_voting)
 	{
 		config.enable_voting = true;

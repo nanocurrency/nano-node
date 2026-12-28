@@ -697,3 +697,21 @@ boost::program_options::variables_map cli_options (std::vector<std::pair<std::st
 	return vm;
 }
 }
+
+/*
+ * The reload of the wallets is on unless the command line turns it off
+ */
+TEST (cli, disable_wallet_reload_flag)
+{
+	boost::program_options::options_description description;
+	nano::add_node_flag_options (description);
+	ASSERT_FALSE (nano::node_flags{}.disable_wallet_reload);
+
+	char const * argv[] = { "nano_node", "--disable_wallet_reload" };
+	boost::program_options::variables_map vm;
+	boost::program_options::store (boost::program_options::parse_command_line (2, argv, description), vm);
+	boost::program_options::notify (vm);
+	nano::node_flags flags;
+	nano::update_flags (flags, vm);
+	ASSERT_TRUE (flags.disable_wallet_reload);
+}

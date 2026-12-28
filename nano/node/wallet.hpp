@@ -9,6 +9,7 @@
 #include <nano/lib/work.hpp>
 #include <nano/node/fwd.hpp>
 #include <nano/node/openclwork.hpp>
+#include <nano/node/wallet/receivable_scan.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/store/typed_iterator.hpp>
 #include <nano/wallet/transaction.hpp>
@@ -327,14 +328,23 @@ public:
 		uint32_t count; // Accounts restored from the seed, as counted by the transaction that restored them
 	};
 
+	// What a search for receivables needs to know of the wallet
+	struct signing_accounts_result
+	{
+		std::deque<nano::account> accounts; // Accounts the wallet can sign for, in ascending order
+		nano::account representative; // Representative the wallet opens new accounts with
+		std::optional<nano::account> next; // Where to read on, none when there are no more entries
+		std::size_t scanned{ 0 }; // Entries read, the watch-only ones included
+	};
+
 	// Called with the block a queued action made, or the reason it made none
 	using block_callback = std::function<void (result<std::shared_ptr<nano::block>> const &)>;
 	// Called with the send a queued send made, or the reason it made none
 	using send_callback = std::function<void (result<send_result> const &)>;
 
 public:
-	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path);
-	wallet (nano::wallet::write_transaction &, wallets &, std::string const & wallet_path, std::string const & json);
+	wallet (nano::wallet::write_transaction &, wallets &, nano::wallet_id const & id);
+	wallet (nano::wallet::write_transaction &, wallets &, nano::wallet_id const & id, std::string const & json);
 
 	// Password and lock management
 	// Unlocks a wallet that still has the empty password it was created with
@@ -365,6 +375,8 @@ public:
 	[[nodiscard]] result<void> remove_account (nano::account const & account);
 	// Accounts the wallet holds, the watch-only ones included
 	std::vector<nano::account> accounts () const;
+	// Reads up to max_count entries from start on and returns the accounts among them that the wallet can sign for, which a locked wallet refuses
+	[[nodiscard]] auto signing_accounts (nano::account const & start, std::size_t max_count) const -> result<signing_accounts_result>;
 	// Copies every entry out of the store, the special ones included, wallet_not_found once the wallet is destroyed
 	[[nodiscard]] auto entries () const -> result<std::deque<nano::wallet::wallet_store::entry>>;
 	// Whether the wallet holds the account, with a key or watch-only
@@ -423,10 +435,6 @@ public:
 	// Caches work for an account the wallet holds a key for, refusing one it only watches or does not hold
 	[[nodiscard]] result<void> set_work (nano::public_key const & pub, uint64_t work);
 
-	// Receivable
-	// Receives confirmed receivables above the receive minimum and starts elections for unconfirmed ones, which a locked wallet refuses
-	[[nodiscard]] result<void> search_receivable ();
-
 	// Import/export
 	// Takes over the entries of a wallet exported as JSON, which password has to unlock, and needs room in the store to open the export as one more wallet
 	[[nodiscard]] result<void> import (std::string const & json, std::string const & password);
@@ -436,6 +444,9 @@ public:
 	void write_backup (std::filesystem::path const & path);
 
 public:
+	// Id the wallet is listed under
+	nano::wallet_id const id;
+
 	// Told the outcome of every password attempt, in the order of the attempts: whether the wallet is locked, and whether the password was empty
 	// Runs within the attempt, so it must not enter a password or lock the wallet itself
 	std::function<void (bool, bool)> lock_observer;
@@ -465,7 +476,7 @@ private: // Internal implementation methods (accept transactions for batching sc
 	void queue_action (nano::account const & account, nano::uint128_t const & priority, std::function<void (wallet &)> run, std::function<void (nano::error_wallet)> fail);
 	// Derives the key of a password for this wallet with no transaction open, as that is slow and one derivation waits for another
 	result<nano::raw_key> derive_key (std::string const & password) const;
-	// Attempts to unlock with the password and queues a receivable search on success
+	// Attempts to unlock with the password and requests a receivable search on success
 	result<void> enter_password_impl (std::string const & password);
 	// Inserts the account at the stored deterministic index and advances it
 	nano::public_key insert_deterministic_impl (nano::wallet::write_transaction const &, nano::wallet::wallet_cipher const &, next_work next = next_work::precache);
@@ -548,6 +559,8 @@ public:
 public:
 	bool work_precache{ true }; // Generate work ahead of a wallet account's next block
 	std::chrono::seconds work_precache_delay{ 10 }; // How long a block must stay its account's frontier before work for the next block is generated
+
+	receivable_scan_config receivable_scan;
 };
 
 /**
@@ -605,10 +618,6 @@ public:
 	bool exists_any (nano::account const &, nano::account const &);
 
 	// Receivable
-	// Searches the wallet with the id for receivables, refusing an id no wallet has and a locked wallet
-	[[nodiscard]] result<void> search_receivable (nano::wallet_id const &);
-	// Searches every wallet that is unlocked
-	void search_receivable_all ();
 	// Receives a cemented send into every local wallet that holds its destination
 	void receive_cemented_send (nano::block_hash const & send_hash, nano::account const & destination);
 	// Receive minimum, the smallest amount the wallets receive on their own
@@ -664,18 +673,19 @@ public:
 	// Guards actions, taken last: nothing is locked or begun while it is held
 	mutable nano::mutex action_mutex;
 
-	// Held by the scan threads from checking stopped until they wait, so that stop () does not slip in between
+	// Held by the scan for local representatives from checking stopped until it waits, so that stop () does not slip in between
 	nano::mutex scan_mutex;
 
 	nano::condition_variable condition;
 	nano::condition_variable reps_condition;
-	nano::condition_variable receivable_condition;
 	std::atomic<bool> stopped{ false };
 	std::thread thread;
 	std::thread reps_thread;
-	std::thread receivable_thread;
 
 	nano::thread_pool workers;
+
+	// Finds the sends the wallets have not received yet
+	nano::wallet::receivable_scan receivable_scan;
 
 	static nano::uint128_t const generate_priority;
 	static nano::uint128_t const high_priority;
@@ -696,12 +706,13 @@ private:
 	// Begins one read transaction on every wallet that is open, for a lookup or a scan that sees them all as of the same moment
 	auto tx_begin_read_all () const -> open_wallets;
 
+	// Reloads the wallets each time the reload interval has passed
+	void schedule_reload ();
 	// Rescans the local representatives periodically, logging the ones the first scan finds
 	void run_reps_scan ();
 	// Logs the local representatives found so far
 	void log_reps () const;
 
-	void run_receivable_scan ();
 	bool check_rep_impl (wallet_representatives &, nano::account const &, nano::uint128_t const & half_principal_weight);
 	// Rebuilds the local representatives from the accounts in the wallets, returns the accounts it found
 	std::unordered_set<nano::account> refresh_rep_index ();

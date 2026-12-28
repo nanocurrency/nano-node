@@ -1287,58 +1287,6 @@ TEST (wallet, epoch_2_receive_unopened)
 	ASSERT_LT (tries, max_tries);
 }
 
-TEST (wallet, search_receivable)
-{
-	nano::test::system system;
-	nano::node_config config = system.default_config ();
-	config.enable_voting = false;
-	config.backlog_scan->enable = false;
-	nano::node_flags flags;
-	flags.disable_search_pending = true;
-	auto & node (*system.add_node (config, flags));
-	auto & wallet (*system.wallet (0));
-
-	wallet.insert_adhoc (nano::dev::genesis_key.prv);
-	nano::block_builder builder;
-	auto send = builder.state ()
-				.account (nano::dev::genesis_key.pub)
-				.previous (nano::dev::genesis->hash ())
-				.representative (nano::dev::genesis_key.pub)
-				.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-				.link (nano::dev::genesis_key.pub)
-				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
-				.work (*system.work.generate (nano::dev::genesis->hash ()))
-				.build ();
-	ASSERT_EQ (nano::block_status::progress, node.process (send));
-
-	// Pending search should start an election
-	ASSERT_TRUE (node.active.empty ());
-	ASSERT_TRUE (wallet.search_receivable ());
-	std::shared_ptr<nano::election> election;
-	ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
-
-	// Erase the key so the confirmation does not trigger an automatic receive
-	ASSERT_TRUE (wallet.remove_account (nano::dev::genesis_key.pub));
-
-	// Now confirm the election
-	election->force_confirm ();
-
-	ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()) && node.active.empty ());
-
-	// Re-insert the key
-	wallet.insert_adhoc (nano::dev::genesis_key.prv);
-
-	// Pending search should create the receive block
-	ASSERT_EQ (2, node.ledger.block_count ());
-	ASSERT_TRUE (wallet.search_receivable ());
-	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
-	auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
-	auto receive = node.block (receive_hash);
-	ASSERT_NE (nullptr, receive);
-	ASSERT_EQ (receive->sideband ().height, 3);
-	ASSERT_EQ (send->hash (), receive->source ());
-}
-
 TEST (wallet, receive_pruned)
 {
 	nano::test::system system;
@@ -2459,22 +2407,6 @@ TEST (wallet_store, fetch_unavailable)
 }
 
 /*
- * A locked wallet refuses to search for receivables and names the lock as the reason
- */
-TEST (wallet, search_receivable_locked)
-{
-	nano::test::system system (1);
-	auto wallet = system.wallet (0);
-
-	// Unlocked, the wallet searches
-	ASSERT_TRUE (wallet->search_receivable ());
-
-	// Locked, it does not
-	wallet->lock ();
-	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->search_receivable ().error ());
-}
-
-/*
  * A locked wallet restores no accounts from its seed and names the lock as the reason
  */
 TEST (wallet, deterministic_restore_locked)
@@ -3195,4 +3127,60 @@ TEST (wallet, enter_password_during_write)
 	EXPECT_EQ (std::future_status::ready, attempts.wait_for (5s));
 	write_txn.commit ();
 	attempts.get ();
+}
+
+/*
+ * The accounts a wallet can sign for are read in portions of any size, which together are all of them in ascending order
+ * Watch-only accounts are left out, but count for a portion's size, and a locked wallet refuses
+ */
+TEST (wallet, signing_accounts)
+{
+	nano::test::system system (1);
+	auto wallet = system.wallet (0);
+
+	// Keys of both kinds and accounts that are only watched
+	std::deque<nano::account> expected;
+	for (auto i = 0; i < 3; ++i)
+	{
+		expected.push_back (wallet->insert_adhoc (nano::keypair ().prv, nano::wallet::next_work::on_demand).value ());
+		expected.push_back (wallet->insert_deterministic (nano::wallet::next_work::on_demand).value ());
+		ASSERT_TRUE (wallet->insert_watch (nano::keypair ().pub));
+	}
+	std::ranges::sort (expected);
+	auto const entries = wallet->accounts ().size ();
+	ASSERT_EQ (9, entries);
+
+	// Portions from one entry up to all of them, the last of which knows that it is
+	for (std::size_t max_count = 1; max_count <= entries; ++max_count)
+	{
+		SCOPED_TRACE (max_count);
+		std::deque<nano::account> accounts;
+		std::size_t portions = 0;
+		std::size_t scanned = 0;
+		std::optional<nano::account> next = nano::account{ 0 };
+		while (next)
+		{
+			auto const portion = wallet->signing_accounts (next.value (), max_count).value ();
+			ASSERT_LE (portion.accounts.size (), max_count);
+			ASSERT_EQ (wallet->get_representative (), portion.representative);
+			std::ranges::copy (portion.accounts, std::back_inserter (accounts));
+			scanned += portion.scanned;
+			++portions;
+			next = portion.next;
+		}
+		ASSERT_EQ (expected, accounts);
+		ASSERT_EQ ((entries + max_count - 1) / max_count, portions);
+
+		// The entries read include the watch-only ones
+		ASSERT_EQ (entries, scanned);
+	}
+
+	// Reading can start at any account, whether or not the wallet holds it
+	auto const from_second = wallet->signing_accounts (expected[1], /* max_count */ 1000).value ();
+	ASSERT_EQ (std::deque<nano::account> (expected.begin () + 1, expected.end ()), from_second.accounts);
+	auto const after_first = wallet->signing_accounts (nano::account{ expected[0].number () + 1 }, /* max_count */ 1000).value ();
+	ASSERT_EQ (from_second.accounts, after_first.accounts);
+
+	wallet->lock ();
+	ASSERT_EQ (nano::error_wallet::wallet_locked, wallet->signing_accounts (/* start */ 0, /* max_count */ 1000).error ());
 }

@@ -4,10 +4,8 @@
 #include <nano/lib/files.hpp>
 #include <nano/lib/lmdbconfig.hpp>
 #include <nano/lib/result.hpp>
+#include <nano/lib/thread_roles.hpp>
 #include <nano/lib/walletconfig.hpp>
-#include <nano/node/active_elections.hpp>
-#include <nano/node/backlog_scan.hpp>
-#include <nano/node/election.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/wallet.hpp>
 #include <nano/secure/ledger.hpp>
@@ -308,79 +306,6 @@ TEST (wallets, exists)
 	ASSERT_TRUE (node.wallets.exists (key2.pub));
 }
 
-TEST (wallets, search_receivable)
-{
-	for (auto search_all : { false, true })
-	{
-		nano::test::system system;
-		nano::node_config config = system.default_config ();
-		config.enable_voting = false;
-		config.backlog_scan->enable = false;
-		nano::node_flags flags;
-		flags.disable_search_pending = true;
-		auto & node (*system.add_node (config, flags));
-
-		auto wallets = node.wallets.all_wallets ();
-		ASSERT_EQ (1, wallets.size ());
-		auto wallet_id = wallets.begin ()->first;
-		auto wallet = wallets.begin ()->second;
-
-		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-		nano::block_builder builder;
-		auto send = builder.state ()
-					.account (nano::dev::genesis_key.pub)
-					.previous (nano::dev::genesis->hash ())
-					.representative (nano::dev::genesis_key.pub)
-					.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-					.link (nano::dev::genesis_key.pub)
-					.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
-					.work (*system.work.generate (nano::dev::genesis->hash ()))
-					.build ();
-		ASSERT_EQ (nano::block_status::progress, node.process (send));
-
-		// Pending search should start an election
-		ASSERT_TRUE (node.active.empty ());
-		if (search_all)
-		{
-			node.wallets.search_receivable_all ();
-		}
-		else
-		{
-			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
-		}
-		std::shared_ptr<nano::election> election;
-		ASSERT_TIMELY (5s, election = node.active.election (send->qualified_root ()));
-
-		// Erase the key so the confirmation does not trigger an automatic receive
-		ASSERT_TRUE (wallet->remove_account (nano::dev::genesis_key.pub));
-
-		// Now confirm the election
-		election->force_confirm ();
-
-		ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()) && node.active.empty ());
-
-		// Re-insert the key
-		ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-
-		// Pending search should create the receive block
-		ASSERT_EQ (2, node.ledger.block_count ());
-		if (search_all)
-		{
-			node.wallets.search_receivable_all ();
-		}
-		else
-		{
-			ASSERT_TRUE (node.wallets.search_receivable (wallet_id));
-		}
-		ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
-		auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
-		auto receive = node.block (receive_hash);
-		ASSERT_NE (nullptr, receive);
-		ASSERT_EQ (receive->sideband ().height, 3);
-		ASSERT_EQ (send->hash (), receive->source ());
-	}
-}
-
 // Test that the background reps scanning thread automatically detects new representatives
 TEST (wallets, rep_scan)
 {
@@ -436,52 +361,6 @@ TEST (wallets, rep_scan)
 	ASSERT_TRUE (reps.exists (key.pub));
 }
 
-// Test that the background receivable scanning thread automatically processes receivables
-TEST (wallets, receivable_scan)
-{
-	nano::test::system system;
-	nano::node_config config = system.default_config ();
-	config.backlog_scan->enable = false;
-	auto & node = *system.add_node (config);
-
-	auto wallet = system.wallet (0);
-	ASSERT_TRUE (wallet->insert_adhoc (nano::dev::genesis_key.prv));
-
-	// Create a send block to self (creates a receivable)
-	nano::block_builder builder;
-	auto send = builder
-				.state ()
-				.account (nano::dev::genesis_key.pub)
-				.previous (nano::dev::genesis->hash ())
-				.representative (nano::dev::genesis_key.pub)
-				.balance (nano::dev::constants.genesis_amount - node.config.receive_minimum.number ())
-				.link (nano::dev::genesis_key.pub)
-				.sign (nano::dev::genesis_key.prv, nano::dev::genesis_key.pub)
-				.work (*system.work.generate (nano::dev::genesis->hash ()))
-				.build ();
-	ASSERT_EQ (nano::block_status::progress, node.process (send));
-
-	// Confirm the send block (receivable scan only processes confirmed blocks)
-	ASSERT_TIMELY (5s, node.block_confirmed (send->hash ()));
-
-	// Clear stats and wait for the receivable scan loop to run
-	node.stats.clear ();
-	ASSERT_TIMELY (5s, node.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_receivable) > 1);
-
-	// Verify the background scan automatically created the receive block
-	ASSERT_TIMELY_EQ (5s, node.balance (nano::dev::genesis_key.pub), nano::dev::constants.genesis_amount);
-
-	// Verify the receive block exists
-	auto receive_hash = node.ledger.any.account_head (node.ledger.tx_begin_read (), nano::dev::genesis_key.pub);
-	auto receive = node.block (receive_hash);
-	ASSERT_NE (nullptr, receive);
-	ASSERT_EQ (receive->sideband ().height, 3);
-	ASSERT_EQ (send->hash (), receive->source ());
-}
-
-/*
- * Signer with no representatives should not invoke the callback
- */
 TEST (wallets, signer_none)
 {
 	nano::test::system system (1);
@@ -1711,9 +1590,9 @@ TEST (wallets, destroyed_wallet_reads)
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->get_work (key.pub).error ());
 	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->entries ().error ());
 
-	// The receivable search is refused for the same reason, asked of the wallet and asked for by its id
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->search_receivable ().error ());
-	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.search_receivable (id).error ());
+	// The accounts to search for receivables are refused for the same reason, and so is the search
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallet->signing_accounts (/* start */ 0, /* max_count */ 1000).error ());
+	EXPECT_EQ (nano::error_wallet::wallet_not_found, wallets.receivable_scan.trigger (*wallet).error ());
 
 	// Exports produce nothing
 	std::string json;
@@ -1978,7 +1857,7 @@ TEST (wallets, destroy_waits_for_reads)
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.fetch_prv (key.pub); },
 		[key] (nano::wallet::wallet & wallet) { std::ignore = wallet.get_work (key.pub); },
 		[] (nano::wallet::wallet & wallet) { wallet.deterministic_check (/* index */ 0); },
-		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.search_receivable (); },
+		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.signing_accounts (/* start */ 0, /* max_count */ 1000); },
 		[] (nano::wallet::wallet & wallet) { std::ignore = wallet.entries (); },
 		[json = std::string{}] (nano::wallet::wallet & wallet) mutable { wallet.serialize_json (json); },
 		[backup_path] (nano::wallet::wallet & wallet) { wallet.write_backup (backup_path); },
@@ -2397,7 +2276,7 @@ TEST (wallets, actions_refused_when_requested)
 
 	EXPECT_TRUE (wallets.actions.empty ());
 
-	// Unlocked, it refuses an account it does not hold and one it only watches; unlocking queued a receivable search
+	// Unlocked, it refuses an account it does not hold and one it only watches
 	ASSERT_TRUE (wallet->enter_password (""));
 	auto const queued = wallets.actions.size ();
 	EXPECT_EQ (reasons (3, nano::error_wallet::account_not_found), request (absent.pub));
@@ -2542,7 +2421,7 @@ TEST (configured_wallet, create_failed)
 }
 
 /*
- * A receive minimum that is set replaces the configured one in every check the wallets make: of a send that was just cemented, in a receivable search, and in the receive action itself
+ * A receive minimum that is set replaces the configured one in the checks the wallets make: of a send that was just cemented, and in the receive action itself
  */
 TEST (wallets, set_receive_minimum)
 {
@@ -2564,20 +2443,16 @@ TEST (wallets, set_receive_minimum)
 	nano::test::confirm (node.ledger, send);
 	nano::wallet::receive_params const receive{ .account = source.pub, .send_hash = send->hash (), .amount = amount, .representative = source.pub };
 
-	// None of the three checks lets it through
+	// Neither of the checks lets it through
 	wallets.receive_cemented_send (send->hash (), source.pub);
-	EXPECT_EQ (0, wallets.actions.size ());
-	ASSERT_TRUE (wallet->search_receivable ());
 	EXPECT_EQ (0, wallets.actions.size ());
 	EXPECT_EQ (nano::error_wallet::amount_below_minimum, wallet->receive_action (receive, nano::wallet::next_work::on_demand).error ());
 
-	// With the minimum set to the send's amount all three do
+	// With the minimum set to the send's amount both do
 	wallets.set_receive_minimum (amount);
 	ASSERT_EQ (nano::amount{ amount }, wallets.get_receive_minimum ());
 	wallets.receive_cemented_send (send->hash (), source.pub);
 	EXPECT_EQ (1, wallets.actions.size ());
-	ASSERT_TRUE (wallet->search_receivable ());
-	EXPECT_EQ (2, wallets.actions.size ());
 	EXPECT_TRUE (wallet->receive_action (receive, nano::wallet::next_work::on_demand));
 }
 
@@ -3269,4 +3144,139 @@ TEST (wallets, password_outcomes_in_order)
 	EXPECT_TRUE (right.get ());
 	EXPECT_FALSE (wallet->is_locked ());
 	EXPECT_EQ ((std::vector<bool>{ true, false }), *outcomes.lock ());
+}
+
+/*
+ * Once the wallets stop, no queued action begins any more, even while a search for receivables has yet to finish its batch
+ */
+TEST (wallets, stop_during_search)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+	nano::test::hooked_wallets_backend backend{ node.wallets_backend };
+	nano::wallet::wallets wallets{ node, backend, node.ledger, node.config, node.network_params, node.online_reps, node.network, node.stats, node.logger };
+	auto wallet = wallets.open (wallets.wallet_ids ().front ());
+	auto const & source = nano::dev::genesis_key;
+	ASSERT_TRUE (wallet->insert_adhoc (source.prv, nano::wallet::next_work::on_demand));
+
+	// The first search is held in its batch, and every action right before it runs
+	nano::test::shared_gate search;
+	backend.after_begin_read = [search] () {
+		if (nano::thread_role::get () == nano::thread_role::name::wallet_receivable)
+		{
+			EXPECT_TRUE (search.wait ());
+		}
+	};
+	nano::test::shared_gate action;
+	wallets.observer = [action] (bool active) {
+		if (active)
+		{
+			EXPECT_TRUE (action.wait ());
+		}
+	};
+	wallets.start ();
+	ASSERT_TIMELY_EQ (5s, 1, search.waiting ());
+
+	// One send runs and another one waits behind it
+	using sent_result = nano::test::shared_result<nano::wallet::wallet_result<nano::wallet::wallet::send_result>>;
+	auto const request_send = [&wallet, &source] (sent_result const & sent) {
+		wallet->send_async (
+		{ .source = source.pub, .destination = source.pub, .amount = 1 }, [sent] (auto const & result) { sent.set (result); },
+		nano::wallet::next_work::on_demand);
+	};
+	sent_result running;
+	sent_result waiting;
+	request_send (running);
+	ASSERT_TIMELY_EQ (5s, 1, action.waiting ());
+	request_send (waiting);
+
+	// The wallets stop, from when on a send is refused at once
+	auto stopped = std::async (std::launch::async, [&wallets] () { wallets.stop (); });
+	auto const refused = [&request_send] () {
+		sent_result sent;
+		request_send (sent);
+		return sent.is_set ();
+	};
+	ASSERT_TIMELY (5s, refused ());
+
+	// The running send is made and the waiting one is cancelled, all while the search is held
+	action.open ();
+	ASSERT_TIMELY (5s, running.is_set () && waiting.is_set ());
+	auto const [made] = running.get ();
+	EXPECT_TRUE (made);
+	auto const [cancelled] = waiting.get ();
+	EXPECT_EQ (nano::error_wallet::action_cancelled, cancelled.error ());
+	EXPECT_EQ (1, search.waiting ());
+
+	search.open ();
+	EXPECT_EQ (std::future_status::ready, stopped.wait_for (5s));
+}
+
+/*
+ * A wallet that another process adds to the store is opened within the reload interval, without anyone asking for it
+ * That does not depend on the receivable scan, which this node does not run
+ */
+TEST (wallets, reload_periodically)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_search_pending = true;
+	auto & node = *system.add_node (system.default_config (), flags);
+
+	// A second instance on the same store stands in for the other process
+	auto wallets = make_wallets (node);
+	auto const id = nano::random_wallet_id ();
+	ASSERT_TRUE (wallets.create (id));
+
+	// The node opens the wallet by itself
+	ASSERT_TIMELY (5s, node.wallets.open (id) != nullptr);
+}
+
+/*
+ * A node started with the flag for it does not reload its wallets, while one without it that started later has already done so twice
+ */
+TEST (wallets, reload_disabled)
+{
+	nano::test::system system;
+	nano::node_flags flags;
+	flags.disable_wallet_reload = true;
+	auto & node = *system.add_node (flags);
+	auto & reloading = *system.add_node ();
+
+	ASSERT_TIMELY (10s, reloading.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_reload) >= 2);
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::wallet, nano::stat::detail::loop_reload));
+}
+
+/*
+ * A wallet knows the id it is listed under, whichever way it came to be: created, made from an export, loaded with the store or found by a reload
+ */
+TEST (wallets, wallet_knows_id)
+{
+	nano::test::system system (1);
+	auto & node = *system.nodes[0];
+	node.wallets.stop (); // Stop node wallets to avoid race condition with local wallets sharing same LMDB environment
+
+	// Two wallets made through the first instance, one of them from the export of the other
+	auto wallets1 = make_wallets (node);
+	auto const created = wallets1.create (nano::random_wallet_id ()).value ();
+	std::string json;
+	created->serialize_json (json);
+	ASSERT_TRUE (wallets1.create_from_json (nano::random_wallet_id (), json));
+
+	// The second instance loads these two, and the first one finds another that is made through the second
+	auto wallets2 = make_wallets (node);
+	ASSERT_TRUE (wallets2.create (nano::random_wallet_id ()));
+	wallets1.reload ();
+
+	// Both list the same four wallets, the default one included
+	for (auto const * wallets : { &wallets1, &wallets2 })
+	{
+		auto const listed = wallets->all_wallets ();
+		ASSERT_EQ (4, listed.size ());
+		for (auto const & [id, wallet] : listed)
+		{
+			ASSERT_EQ (id, wallet->id);
+		}
+	}
 }

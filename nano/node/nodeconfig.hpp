@@ -155,6 +155,7 @@ public:
 	bool disable_max_peers_per_subnetwork{ false };
 	bool disable_non_loopback_peers{ false }; // Reject all non-loopback peer addresses
 	bool disable_search_pending{ false };
+	bool disable_wallet_reload{ false }; // Wallets that another process adds or removes go unnoticed until the node restarts
 	bool disable_work_precache{ false }; // Wallets generate work only when a block needs it, never ahead of an account's next block
 	bool disable_bounded_backlog{ false };
 	bool enable_pruning{ false };
