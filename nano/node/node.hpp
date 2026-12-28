@@ -149,6 +149,8 @@ public:
 	nano::message_processor & message_processor;
 	std::unique_ptr<nano::peer_blocklist> peer_blocklist_impl;
 	nano::peer_blocklist & peer_blocklist;
+	std::unique_ptr<nano::peer_penalties> peer_penalties_impl;
+	nano::peer_penalties & peer_penalties;
 	std::unique_ptr<nano::network> network_impl;
 	nano::network & network;
 	std::unique_ptr<nano::network_reachout> network_reachout_impl;

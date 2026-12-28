@@ -48,8 +48,6 @@ public:
 	// Admits a channel for a socket whose handshake completed unless the peer is invalid, blocklisted, already connected from the same IP or its endpoint is already registered, and clears its reachout attempt
 	create_result create (std::shared_ptr<nano::transport::tcp_socket> const &, std::shared_ptr<nano::transport::tcp_server> const &, nano::transport::peer_info const &);
 
-	// Closes and removes the channel at the endpoint, with its socket and server
-	void erase (nano::tcp_endpoint const &);
 	std::size_t size () const;
 	// The channel to the remote endpoint, or null
 	std::shared_ptr<nano::transport::tcp_channel> find_channel (nano::tcp_endpoint const &) const;

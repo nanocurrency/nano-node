@@ -64,7 +64,7 @@ public:
 class block_processor final
 {
 public:
-	block_processor (nano::node_config const &, nano::ledger &, nano::ledger_notifications &, nano::unchecked_map &, nano::stats &, nano::logger &);
+	block_processor (nano::node_config const &, nano::ledger &, nano::ledger_notifications &, nano::unchecked_map &, nano::peer_penalties &, nano::stats &, nano::logger &);
 	~block_processor ();
 
 	void start ();
@@ -119,6 +119,7 @@ private: // Dependencies
 	nano::ledger & ledger;
 	nano::ledger_notifications & ledger_notifications;
 	nano::unchecked_map & unchecked;
+	nano::peer_penalties & peer_penalties;
 	nano::stats & stats;
 	nano::logger & logger;
 
@@ -139,8 +140,8 @@ private:
 	/// Rolls back the ledger block occupying the same qualified root, together with its dependents
 	void rollback_competitor (secure::write_transaction &, nano::block const & block);
 
-	/// Pushes a block context onto the queue and notifies the processing thread, returns false on overfill or once the processor is stopped
-	bool add_impl (nano::block_context, std::shared_ptr<nano::transport::channel> const & channel = nullptr);
+	/// Pushes a block context onto the queue under its source and channel and notifies the processing thread, returns false on overfill or once the processor is stopped
+	bool add_impl (nano::block_context);
 
 	/// Throttles processing when the ledger backlog exceeds the configured threshold
 	void wait_backlog (nano::unique_lock<nano::mutex> &);

@@ -92,8 +92,6 @@ bool nano::telemetry::verify (const nano::messages::telemetry_ack & telemetry, c
 
 	if (telemetry.data.genesis_block != network_params.ledger.genesis->hash ())
 	{
-		network.exclude (channel);
-
 		stats.inc (nano::stat::type::telemetry, nano::stat::detail::genesis_mismatch);
 		return false;
 	}

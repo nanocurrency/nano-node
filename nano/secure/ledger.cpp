@@ -942,6 +942,16 @@ std::optional<nano::account> nano::ledger::block_signer (secure::transaction con
 	}
 }
 
+bool nano::ledger::could_be_epoch (nano::block const & block)
+{
+	// Epoch blocks are always state blocks
+	if (block.type () != nano::block_type::state)
+	{
+		return false;
+	}
+	return nano::epochs::could_be_epoch_link (block.link_field ().value ());
+}
+
 nano::link nano::ledger::epoch_link (nano::epoch epoch) const
 {
 	return constants.epochs.link (epoch);

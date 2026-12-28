@@ -138,7 +138,11 @@ public:
 	std::optional<nano::account> linked_account (secure::transaction const &, nano::block const &);
 	/// Account that must have signed the block, nullopt when the ledger lacks the predecessor needed to tell
 	std::optional<nano::account> block_signer (secure::transaction const &, nano::block const &) const;
+	/// Whether the block could be an epoch block, judged by the block alone: a state block whose link reads like an epoch link, of an epoch this node knows or not
+	static bool could_be_epoch (nano::block const &);
+	/// Account that signs the epoch blocks carrying the link, which must be exactly the link of a released epoch, see is_epoch_link ()
 	nano::account epoch_signer (nano::link const &) const;
+	/// Link carried by the epoch blocks that upgrade accounts to the epoch, which must be a released one above epoch 0
 	nano::link epoch_link (nano::epoch) const;
 	bool bootstrap_height_reached () const;
 

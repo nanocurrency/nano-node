@@ -1,3 +1,4 @@
+#include <nano/lib/blocks.hpp>
 #include <nano/lib/epoch.hpp>
 #include <nano/secure/common.hpp>
 #include <nano/secure/network_params.hpp>
@@ -40,4 +41,34 @@ TEST (epochs, is_sequential)
 	ASSERT_FALSE (nano::epochs::is_sequential (nano::epoch::epoch_1, nano::epoch::epoch_0));
 	ASSERT_FALSE (nano::epochs::is_sequential (nano::epoch::epoch_2, nano::epoch::epoch_0));
 	ASSERT_FALSE (nano::epochs::is_sequential (nano::epoch::epoch_2, nano::epoch::epoch_2));
+}
+
+/*
+ * Every released epoch's link reads like an epoch link, and so does one of an epoch this node does not know, while accounts, block hashes and other texts do not
+ */
+TEST (epochs, could_be_epoch_link)
+{
+	auto const & epochs = nano::dev::constants.epochs;
+
+	// The links of all released epochs
+	auto const first = static_cast<std::underlying_type_t<nano::epoch>> (nano::epoch::epoch_1);
+	auto const last = static_cast<std::underlying_type_t<nano::epoch>> (nano::epoch::max);
+	for (auto value = first; value <= last; ++value)
+	{
+		ASSERT_TRUE (nano::epochs::could_be_epoch_link (epochs.link (static_cast<nano::epoch> (value))));
+	}
+
+	// The link of an epoch still to come is not known, but reads like the others
+	nano::link const next{ "epoch v99 block" };
+	ASSERT_FALSE (epochs.is_epoch_link (next));
+	ASSERT_TRUE (nano::epochs::could_be_epoch_link (next));
+
+	// A link is an account in a send, a block hash in a receive and zero in a change
+	ASSERT_FALSE (nano::epochs::could_be_epoch_link (nano::dev::genesis_key.pub));
+	ASSERT_FALSE (nano::epochs::could_be_epoch_link (nano::dev::genesis->hash ()));
+	ASSERT_FALSE (nano::epochs::could_be_epoch_link (0));
+
+	// The text has to start the link and to name a version
+	ASSERT_FALSE (nano::epochs::could_be_epoch_link (nano::link{ "epoch" }));
+	ASSERT_FALSE (nano::epochs::could_be_epoch_link (nano::link{ " epoch v1 block" }));
 }

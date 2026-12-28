@@ -509,24 +509,6 @@ bool nano::network::empty () const
 	return size () == 0;
 }
 
-void nano::network::erase (nano::transport::channel const & channel_a)
-{
-	auto const channel_type = channel_a.get_type ();
-	if (channel_type == nano::transport::transport_type::tcp)
-	{
-		tcp_channels.erase (channel_a.get_remote_endpoint ());
-	}
-}
-
-void nano::network::exclude (std::shared_ptr<nano::transport::channel> const & channel)
-{
-	// Add to peer exclusion list
-	excluded_peers.add (channel->get_remote_endpoint ());
-
-	// Disconnect
-	erase (*channel);
-}
-
 auto nano::network::check_handshake_response (nano::messages::node_id_handshake::response_payload const & response, std::optional<nano::uint256_union> const & cookie) -> handshake_verdict
 {
 	// Prevent connection with ourselves
@@ -615,7 +597,6 @@ nano::container_info nano::network::container_info () const
 {
 	nano::container_info info;
 	info.add ("tcp_channels", tcp_channels.container_info ());
-	info.add ("excluded_peers", excluded_peers.container_info ());
 	return info;
 }
 

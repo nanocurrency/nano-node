@@ -29,6 +29,8 @@ public:
 	 *    epoch blocks are not signed by the account key, they are signed either by genesis or by special epoch keys
 	 */
 	bool is_epoch_link (nano::link const & link_a) const;
+	// Whether the link reads like an epoch link, of a released epoch or of one this node does not know: they all start with the ascii text "epoch v"
+	static bool could_be_epoch_link (nano::link const & link);
 	nano::link const & link (nano::epoch epoch_a) const;
 	nano::public_key const & signer (nano::epoch epoch_a) const;
 	nano::epoch epoch (nano::link const & link_a) const;

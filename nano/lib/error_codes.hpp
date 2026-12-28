@@ -189,7 +189,7 @@ enum class error_network
 {
 	generic = 1, // Unknown error
 	connection_rejected_locally, // This node refused the connection for no more specific reason, such as having stopped
-	peer_excluded, // The peer is on the exclusion list
+	peer_banned, // The peer's address is banned for misbehavior
 	peer_blocklisted, // The peer is blocklisted
 	max_connections_per_ip, // Too many connections with the IP
 	max_connections_per_subnetwork, // Too many connections with the subnetwork

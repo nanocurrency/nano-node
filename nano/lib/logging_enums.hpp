@@ -86,6 +86,7 @@ enum class type
 	thread_runner,
 	signal_manager,
 	peer_history,
+	peer_penalties,
 	message_processor,
 	online_reps,
 	local_block_broadcaster,

@@ -12066,3 +12066,48 @@ TEST (ledger, cemented_blocks_counted)
 	ASSERT_TRUE (ledger.cement (transaction, send2->hash ()).empty ());
 	ASSERT_EQ (2, stats.count (nano::stat::type::ledger, nano::stat::detail::cemented));
 }
+
+/*
+ * ledger::could_be_epoch judges a block by itself alone: a state block could be an epoch block when its link reads like an epoch link, whatever its other fields say
+ * A state block with any other link never is one, nor is a block of another type
+ */
+TEST (ledger, could_be_epoch)
+{
+	nano::keypair key;
+	nano::block_builder builder;
+	auto const epoch_link = nano::dev::constants.epochs.link (nano::epoch::epoch_1);
+
+	// A state block with the given link, on a block nobody has
+	auto const state = [&builder, &key] (nano::link const & link) {
+		return builder
+		.state ()
+		.account (key.pub)
+		.previous (1)
+		.representative (key.pub)
+		.balance (1)
+		.link (link)
+		.sign (key.prv, key.pub)
+		.work (0)
+		.build ();
+	};
+
+	// The link of a released epoch and one that reads like it
+	ASSERT_TRUE (nano::ledger::could_be_epoch (*state (epoch_link)));
+	ASSERT_TRUE (nano::ledger::could_be_epoch (*state (nano::link{ "epoch v99 block" })));
+
+	// A send, a receive and a change carry an account, a block hash and nothing in their link
+	ASSERT_FALSE (nano::ledger::could_be_epoch (*state (key.pub)));
+	ASSERT_FALSE (nano::ledger::could_be_epoch (*state (nano::dev::genesis->hash ())));
+	ASSERT_FALSE (nano::ledger::could_be_epoch (*state (0)));
+
+	// A legacy send is not one even when it goes to the account that an epoch link spells
+	auto const send = builder
+					  .send ()
+					  .previous (1)
+					  .destination (epoch_link.as_account ())
+					  .balance (1)
+					  .sign (key.prv, key.pub)
+					  .work (0)
+					  .build ();
+	ASSERT_FALSE (nano::ledger::could_be_epoch (*send));
+}

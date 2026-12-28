@@ -45,6 +45,7 @@
 #include <nano/node/online_reps.hpp>
 #include <nano/node/peer_blocklist.hpp>
 #include <nano/node/peer_history.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/portmapping.hpp>
 #include <nano/node/pruning.hpp>
 #include <nano/node/rep_tiers.hpp>
@@ -159,6 +160,8 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	message_processor{ *message_processor_impl },
 	peer_blocklist_impl{ std::make_unique<nano::peer_blocklist> (*config.peer_blocklist) },
 	peer_blocklist{ *peer_blocklist_impl },
+	peer_penalties_impl{ std::make_unique<nano::peer_penalties> (*config.peer_penalties, network_params.peer_penalties, stats, logger) },
+	peer_penalties{ *peer_penalties_impl },
 	// empty `config.peering_port` means the user made no port choice at all;
 	// otherwise, any value is considered, with `0` having the special meaning of 'let the OS pick a port instead'
 	//
@@ -180,7 +183,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	tcp_listener{ *tcp_listener_impl },
 	port_mapping_impl{ std::make_unique<nano::port_mapping> (*this) },
 	port_mapping{ *port_mapping_impl },
-	block_processor_impl{ std::make_unique<nano::block_processor> (config, ledger, ledger_notifications, unchecked, stats, logger) },
+	block_processor_impl{ std::make_unique<nano::block_processor> (config, ledger, ledger_notifications, unchecked, peer_penalties, stats, logger) },
 	block_processor{ *block_processor_impl },
 	fork_cache_impl{ std::make_unique<nano::fork_cache> (config.fork_cache, stats) },
 	fork_cache{ *fork_cache_impl },
@@ -208,7 +211,7 @@ nano::node::node (std::filesystem::path const & application_path_a, nano::node_c
 	vote_classifier{ *vote_classifier_impl },
 	vote_router_impl{ std::make_unique<nano::vote_router> (vote_cache, active.recently_confirmed, vote_classifier) },
 	vote_router{ *vote_router_impl },
-	vote_processor_impl{ std::make_unique<nano::vote_processor> (config.vote_processor, vote_router, vote_classifier, observers, stats, logger) },
+	vote_processor_impl{ std::make_unique<nano::vote_processor> (config.vote_processor, vote_router, vote_classifier, peer_penalties, observers, stats, logger) },
 	vote_processor{ *vote_processor_impl },
 	vote_cache_processor_impl{ std::make_unique<nano::vote_cache_processor> (config.vote_cache_processor, vote_router, vote_cache, stats, logger) },
 	vote_cache_processor{ *vote_cache_processor_impl },
@@ -967,6 +970,7 @@ nano::container_info nano::node::container_info () const
 	info.add ("tcp_listener", tcp_listener.container_info ());
 	info.add ("network", network.container_info ());
 	info.add ("peer_blocklist", peer_blocklist.container_info ());
+	info.add ("peer_penalties", peer_penalties.container_info ());
 	info.add ("telemetry", telemetry.container_info ());
 	info.add ("workers", workers.container_info ());
 	info.add ("bootstrap_workers", bootstrap_workers.container_info ());

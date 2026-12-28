@@ -10,6 +10,7 @@
 #include <nano/node/node_observers.hpp>
 #include <nano/node/nodeconfig.hpp>
 #include <nano/node/peer_blocklist.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/transport/tcp_listener.hpp>
 #include <nano/node/transport/tcp_server.hpp>
 #include <nano/node/transport/transport.hpp>
@@ -319,7 +320,7 @@ auto nano::transport::tcp_listener::check_attempt (asio::ip::address const & ip)
 		return to_accept_result (result);
 	}
 
-	// Blocklist, exclusions and the connection limits the new connection would count against
+	// Blocklist, bans and the connection limits the new connection would count against
 	if (auto result = check_limits (ip, connection_type::outbound); result != accept_result::accepted)
 	{
 		stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_rejected, nano::stat::dir::out);
@@ -611,12 +612,12 @@ auto nano::transport::tcp_listener::check_limits (asio::ip::address const & ip, 
 		return accept_result::rejected_blocklisted;
 	}
 
-	if (node.network.excluded_peers.check (ip)) // true => error
+	if (node.peer_penalties.banned (ip))
 	{
-		stats.inc (nano::stat::type::tcp_listener_rejected, nano::stat::detail::excluded, to_stat_dir (type));
-		logger.debug (nano::log::type::tcp_listener, "Rejected connection from excluded peer: {} ({})", ip, type);
+		stats.inc (nano::stat::type::tcp_listener_rejected, nano::stat::detail::banned, to_stat_dir (type));
+		logger.debug (nano::log::type::tcp_listener, "Rejected connection with banned peer: {} ({})", ip, type);
 
-		return accept_result::rejected_excluded;
+		return accept_result::rejected_banned;
 	}
 
 	if (type == connection_type::inbound)
@@ -784,8 +785,8 @@ std::error_code nano::transport::to_error_code (nano::transport::tcp_listener::a
 	using accept_result = nano::transport::tcp_listener::accept_result;
 	switch (result)
 	{
-		case accept_result::rejected_excluded:
-			return nano::error_network::peer_excluded;
+		case accept_result::rejected_banned:
+			return nano::error_network::peer_banned;
 		case accept_result::rejected_blocklisted:
 			return nano::error_network::peer_blocklisted;
 		case accept_result::rejected_max_per_ip:

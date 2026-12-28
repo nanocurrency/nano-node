@@ -143,6 +143,8 @@ enum class type
 	block_rebroadcaster,
 	rep_tiers,
 	peer_history,
+	peer_penalties,
+	peer_penalties_offense,
 	port_mapping,
 	message_processor,
 	message_processor_overfill,
@@ -267,6 +269,7 @@ enum class detail
 	cooldown_backlog,
 	signature_checked,
 	signer_unresolved,
+	could_be_epoch,
 	forced_rollback,
 	forced_rollback_failed,
 
@@ -451,7 +454,6 @@ enum class detail
 	max_attempts_per_ip,
 	max_inbound,
 	max_outbound,
-	excluded,
 	blocklisted,
 	erase_dead,
 	connect_initiate,
@@ -809,6 +811,14 @@ enum class detail
 
 	// fork_cache
 	overfill_entry,
+
+	// peer_penalties
+	disabled,
+	repeated,
+	warned,
+	banned,
+	vote_signature,
+	block_signature,
 
 	_last // Must be the last enum
 };

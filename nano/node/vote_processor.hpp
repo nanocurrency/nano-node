@@ -36,7 +36,7 @@ public:
 class vote_processor final
 {
 public:
-	vote_processor (vote_processor_config const &, nano::vote_router &, nano::vote_classifier const &, nano::node_observers &, nano::stats &, nano::logger &);
+	vote_processor (vote_processor_config const &, nano::vote_router &, nano::vote_classifier const &, nano::peer_penalties &, nano::node_observers &, nano::stats &, nano::logger &);
 	~vote_processor ();
 
 	void start ();
@@ -61,6 +61,7 @@ private: // Dependencies
 	vote_processor_config const & config;
 	nano::vote_router & vote_router;
 	nano::vote_classifier const & vote_classifier;
+	nano::peer_penalties & peer_penalties;
 	nano::node_observers & observers;
 	nano::stats & stats;
 	nano::logger & logger;

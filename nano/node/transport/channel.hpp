@@ -93,6 +93,9 @@ public:
 	void set_last_keepalive (nano::messages::keepalive const &);
 	std::optional<nano::messages::keepalive> pop_last_keepalive ();
 
+	// Marks the connection as penalized for the peer's misbehavior, false if it was marked before
+	bool mark_penalized ();
+
 	// The node this channel belongs to
 	std::shared_ptr<nano::node> owner () const;
 
@@ -123,6 +126,7 @@ private:
 	std::chrono::steady_clock::time_point last_packet_received{ std::chrono::steady_clock::now () };
 	std::chrono::steady_clock::time_point last_packet_sent{ std::chrono::steady_clock::now () };
 	std::optional<nano::messages::keepalive> last_keepalive{};
+	std::atomic<bool> penalized{ false };
 	nano::enum_array<nano::transport::traffic_type, std::atomic<bool>> saturation{};
 
 public: // Logging

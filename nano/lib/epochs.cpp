@@ -2,6 +2,7 @@
 #include <nano/lib/utility.hpp>
 
 #include <algorithm>
+#include <string_view>
 
 nano::link const & nano::epochs::link (nano::epoch epoch_a) const
 {
@@ -11,6 +12,12 @@ nano::link const & nano::epochs::link (nano::epoch epoch_a) const
 bool nano::epochs::is_epoch_link (nano::link const & link_a) const
 {
 	return std::any_of (epochs_m.begin (), epochs_m.end (), [&link_a] (auto const & item_a) { return item_a.second.link == link_a; });
+}
+
+bool nano::epochs::could_be_epoch_link (nano::link const & link)
+{
+	std::string_view const text{ reinterpret_cast<char const *> (link.bytes.data ()), link.bytes.size () };
+	return text.starts_with ("epoch v");
 }
 
 nano::public_key const & nano::epochs::signer (nano::epoch epoch_a) const

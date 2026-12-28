@@ -6,7 +6,6 @@
 #include <nano/messages/fwd.hpp>
 #include <nano/messages/node_id_handshake.hpp>
 #include <nano/node/endpoint.hpp>
-#include <nano/node/peer_exclusion.hpp>
 #include <nano/node/transport/common.hpp>
 #include <nano/node/transport/fwd.hpp>
 #include <nano/node/transport/message_filter.hpp>
@@ -170,10 +169,6 @@ public:
 	float size_log () const;
 	// Whether no peer is connected
 	bool empty () const;
-	// Closes and removes a TCP channel by its remote endpoint
-	void erase (nano::transport::channel const &);
-	// Adds the channel's peer to the exclusion list and disconnects it
-	void exclude (std::shared_ptr<nano::transport::channel> const & channel);
 
 	nano::container_info container_info () const;
 
@@ -212,7 +207,6 @@ private: // Dependencies
 public:
 	nano::network_type const id;
 	boost::asio::ip::tcp::resolver resolver;
-	nano::peer_exclusion excluded_peers;
 	nano::transport::message_filter filter;
 	nano::transport::tcp_channels tcp_channels;
 	std::atomic<uint16_t> port{ 0 };

@@ -11,6 +11,7 @@
 #include <nano/node/ledger_notifications.hpp>
 #include <nano/node/node.hpp>
 #include <nano/node/nodeconfig.hpp>
+#include <nano/node/peer_penalties.hpp>
 #include <nano/node/transport/formatting.hpp>
 #include <nano/node/unchecked_map.hpp>
 #include <nano/secure/ledger.hpp>
@@ -23,13 +24,14 @@
  * block_processor
  */
 
-nano::block_processor::block_processor (nano::node_config const & node_config_a, nano::ledger & ledger_a, nano::ledger_notifications & ledger_notifications_a, nano::unchecked_map & unchecked_a, nano::stats & stats_a, nano::logger & logger_a) :
+nano::block_processor::block_processor (nano::node_config const & node_config_a, nano::ledger & ledger_a, nano::ledger_notifications & ledger_notifications_a, nano::unchecked_map & unchecked_a, nano::peer_penalties & peer_penalties_a, nano::stats & stats_a, nano::logger & logger_a) :
 	config{ *node_config_a.block_processor },
 	node_config{ node_config_a },
 	network_params{ node_config.network_params },
 	ledger{ ledger_a },
 	ledger_notifications{ ledger_notifications_a },
 	unchecked{ unchecked_a },
+	peer_penalties{ peer_penalties_a },
 	stats{ stats_a },
 	logger{ logger_a },
 	verifier{ config.verification_threads }
@@ -137,7 +139,7 @@ bool nano::block_processor::add (std::shared_ptr<nano::block> const & block, blo
 
 	logger.debug (nano::log::type::block_processor, "Processing block (async): {} (source: {} {})", block->hash (), source, channel);
 
-	bool added = add_impl ({ block, source, std::move (callback), std::move (tag) }, channel);
+	bool added = add_impl ({ block, source, channel, std::move (callback), std::move (tag) });
 	if (added)
 	{
 		stats.inc (nano::stat::type::block_processor, nano::stat::detail::process);
@@ -165,7 +167,7 @@ auto nano::block_processor::add_many (std::deque<std::shared_ptr<nano::block>> c
 		else
 		{
 			// Copy, not move: the same tag is applied to every block in the batch
-			contexts.emplace_back (block, source, nullptr, tag);
+			contexts.emplace_back (block, source, channel, /* callback */ nullptr, tag);
 		}
 	}
 
@@ -224,7 +226,7 @@ std::optional<nano::block_status> nano::block_processor::add_blocking (std::shar
 {
 	logger.debug (nano::log::type::block_processor, "Processing block (blocking): {} (source: {})", block->hash (), source);
 
-	nano::block_context ctx{ block, source, nullptr, std::move (tag) };
+	nano::block_context ctx{ block, source, /* channel */ nullptr, /* callback */ nullptr, std::move (tag) };
 	auto future = ctx.get_future ();
 	bool added = add_impl (std::move (ctx));
 	if (added)
@@ -262,9 +264,10 @@ void nano::block_processor::force (std::shared_ptr<nano::block> const & block)
 	}
 }
 
-bool nano::block_processor::add_impl (nano::block_context ctx, std::shared_ptr<nano::transport::channel> const & channel)
+bool nano::block_processor::add_impl (nano::block_context ctx)
 {
 	auto const source = ctx.source;
+	auto const channel = ctx.channel;
 	bool added = false;
 	{
 		nano::lock_guard<nano::mutex> guard{ mutex };
@@ -594,6 +597,16 @@ nano::block_status nano::block_processor::process_one (secure::write_transaction
 		case nano::block_status::bad_signature:
 		{
 			logger.debug (nano::log::type::block_processor, "Block signature is invalid: {}", hash);
+
+			// A block of an epoch this node does not know reads as a badly signed state block, so a block that could be one is not held against its peer
+			if (ledger.could_be_epoch (*block))
+			{
+				stats.inc (nano::stat::type::block_processor, nano::stat::detail::could_be_epoch);
+			}
+			else
+			{
+				peer_penalties.report (context.channel, nano::peer_offense::block_signature);
+			}
 			break;
 		}
 		case nano::block_status::negative_spend:
