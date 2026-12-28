@@ -19,6 +19,7 @@ public:
 	void reset () override;
 	void renew () override;
 	void * get_handle () const override;
+	void const * issuer () const override;
 
 private:
 	::rocksdb::DB * db;
@@ -36,6 +37,7 @@ public:
 	void commit () override;
 	void renew () override;
 	void * get_handle () const override;
+	void const * issuer () const override;
 	bool contains (nano::store::table) const override;
 
 private:

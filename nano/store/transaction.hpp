@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/id_dispenser.hpp>
 #include <nano/store/tables.hpp>
 
 #include <chrono>
@@ -11,20 +10,18 @@ namespace nano::store
 class transaction_impl
 {
 public:
-	explicit transaction_impl (nano::id_dispenser::id_t store_id);
+	transaction_impl ();
 	virtual ~transaction_impl () = default;
 
+	// The database engine's own transaction, of a type that only the store it was begun on knows
 	virtual void * get_handle () const = 0;
-
-public:
-	nano::id_dispenser::id_t const store_id;
+	// Address of the store the transaction was begun on
+	virtual void const * issuer () const = 0;
 };
 
 class read_transaction_impl : public transaction_impl
 {
 public:
-	explicit read_transaction_impl (nano::id_dispenser::id_t store_id = 0);
-
 	virtual void reset () = 0;
 	virtual void renew () = 0;
 };
@@ -32,8 +29,6 @@ public:
 class write_transaction_impl : public transaction_impl
 {
 public:
-	explicit write_transaction_impl (nano::id_dispenser::id_t store_id = 0);
-
 	virtual void commit () = 0;
 	virtual void renew () = 0;
 	virtual bool contains (nano::store::table) const = 0;
@@ -47,8 +42,11 @@ public:
 public:
 	virtual ~transaction () = default;
 
+	// The database engine's own transaction, of a type that only the store it was begun on knows
 	virtual void * get_handle () const = 0;
-	virtual nano::id_dispenser::id_t store_id () const = 0;
+	// Address of the store the transaction was begun on
+	virtual void const * issuer () const = 0;
+	// Ends the transaction and begins a new one on the store as it is by then
 	virtual void refresh () = 0;
 
 	epoch_t epoch () const;
@@ -69,7 +67,7 @@ public:
 	explicit read_transaction (std::unique_ptr<read_transaction_impl> read_transaction_impl);
 
 	void * get_handle () const override;
-	nano::id_dispenser::id_t store_id () const override;
+	void const * issuer () const override;
 
 	void reset ();
 	void renew ();
@@ -90,7 +88,7 @@ public:
 	explicit write_transaction (std::unique_ptr<write_transaction_impl> write_transaction_impl);
 
 	void * get_handle () const override;
-	nano::id_dispenser::id_t store_id () const override;
+	void const * issuer () const override;
 
 	void commit ();
 	void renew ();

@@ -6,28 +6,9 @@
  * transaction_impl
  */
 
-nano::store::transaction_impl::transaction_impl (nano::id_dispenser::id_t const store_id_a) :
-	store_id{ store_id_a }
+nano::store::transaction_impl::transaction_impl ()
 {
 	debug_assert (!nano::thread_role::is_network_io (), "database operations are not allowed to run on network IO threads");
-}
-
-/*
- * read_transaction_impl
- */
-
-nano::store::read_transaction_impl::read_transaction_impl (nano::id_dispenser::id_t const store_id_a) :
-	transaction_impl (store_id_a)
-{
-}
-
-/*
- * write_transaction_impl
- */
-
-nano::store::write_transaction_impl::write_transaction_impl (nano::id_dispenser::id_t const store_id_a) :
-	transaction_impl (store_id_a)
-{
 }
 
 /*
@@ -59,9 +40,9 @@ void * nano::store::read_transaction::get_handle () const
 	return impl->get_handle ();
 }
 
-nano::id_dispenser::id_t nano::store::read_transaction::store_id () const
+void const * nano::store::read_transaction::issuer () const
 {
-	return impl->store_id;
+	return impl->issuer ();
 }
 
 void nano::store::read_transaction::reset ()
@@ -114,9 +95,9 @@ void * nano::store::write_transaction::get_handle () const
 	return impl->get_handle ();
 }
 
-nano::id_dispenser::id_t nano::store::write_transaction::store_id () const
+void const * nano::store::write_transaction::issuer () const
 {
-	return impl->store_id;
+	return impl->issuer ();
 }
 
 void nano::store::write_transaction::commit ()

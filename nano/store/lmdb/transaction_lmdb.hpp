@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/id_dispenser.hpp>
 #include <nano/store/transaction.hpp>
 #include <nano/store/txn_tracking.hpp>
 
@@ -19,6 +18,7 @@ public:
 	void reset () override;
 	void renew () override;
 	void * get_handle () const override;
+	void const * issuer () const override;
 
 private:
 	nano::store::lmdb::env const & env;
@@ -36,6 +36,7 @@ public:
 	void commit () override;
 	void renew () override;
 	void * get_handle () const override;
+	void const * issuer () const override;
 	bool contains (nano::store::table) const override;
 
 private:

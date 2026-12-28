@@ -12,6 +12,7 @@ public:
 	~hooked_read_transaction_impl () override;
 
 	void * get_handle () const override;
+	void const * issuer () const override;
 	void reset () override;
 	void renew () override;
 
@@ -28,6 +29,7 @@ public:
 	~hooked_write_transaction_impl () override;
 
 	void * get_handle () const override;
+	void const * issuer () const override;
 	void commit () override;
 	void renew () override;
 	bool contains (nano::store::table) const override;
@@ -44,7 +46,6 @@ private:
  */
 
 hooked_read_transaction_impl::hooked_read_transaction_impl (nano::test::hooked_wallets_backend const & backend_a, nano::store::read_transaction inner_a) :
-	nano::store::read_transaction_impl{ inner_a.store_id () },
 	backend{ backend_a },
 	inner{ std::move (inner_a) }
 {
@@ -66,6 +67,11 @@ void * hooked_read_transaction_impl::get_handle () const
 	return inner->get_handle ();
 }
 
+void const * hooked_read_transaction_impl::issuer () const
+{
+	return inner->issuer ();
+}
+
 void hooked_read_transaction_impl::reset ()
 {
 	inner->reset ();
@@ -81,7 +87,6 @@ void hooked_read_transaction_impl::renew ()
  */
 
 hooked_write_transaction_impl::hooked_write_transaction_impl (nano::test::hooked_wallets_backend const & backend_a, nano::store::write_transaction inner_a) :
-	nano::store::write_transaction_impl{ inner_a.store_id () },
 	backend{ backend_a },
 	inner{ std::move (inner_a) }
 {
@@ -95,6 +100,11 @@ hooked_write_transaction_impl::~hooked_write_transaction_impl ()
 void * hooked_write_transaction_impl::get_handle () const
 {
 	return inner.get_handle ();
+}
+
+void const * hooked_write_transaction_impl::issuer () const
+{
+	return inner.issuer ();
 }
 
 void hooked_write_transaction_impl::commit ()

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <nano/lib/id_dispenser.hpp>
 #include <nano/lib/lmdbconfig.hpp>
 #include <nano/store/lmdb/transaction_lmdb.hpp>
 
@@ -72,12 +71,12 @@ public:
 	operator MDB_env * () const;
 	store::read_transaction tx_begin_read (nano::store::txn_callbacks callbacks = {}) const;
 	store::write_transaction tx_begin_write (nano::store::txn_callbacks callbacks = {}) const;
-	MDB_txn * tx (store::transaction const & transaction_a) const;
+	// LMDB's own handle of the transaction, which must have been begun on this environment
+	MDB_txn * tx (store::transaction const & transaction) const;
 	void create_backup_file (std::filesystem::path const & filepath, nano::logger & logger) const;
 
 public:
 	std::unique_ptr<MDB_env, decltype (&mdb_env_close)> environment{ nullptr, mdb_env_close };
-	nano::id_t const store_id{ nano::next_id () };
 	std::filesystem::path const database_path;
 
 	using table_handle = MDB_dbi;
