@@ -14,10 +14,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <deque>
 #include <future>
 #include <latch>
 #include <memory>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -38,7 +40,7 @@ std::unique_ptr<nano::wallet::wallets_backend> make_backend ()
 std::shared_ptr<nano::wallet::wallet_table> make_table (nano::wallet::wallets_backend & backend)
 {
 	nano::wallet::write_transaction transaction{ backend };
-	return nano::wallet::wallet_table::open_or_create (backend, transaction, nano::random_wallet_id ().to_string ());
+	return nano::wallet::wallet_table::create (backend, transaction, nano::random_wallet_id ().to_string (), {});
 }
 
 // Tables of all the wallets in the store
@@ -65,7 +67,7 @@ TEST (wallet_table, create)
 {
 	auto backend = make_backend ();
 	nano::wallet::write_transaction creating{ *backend };
-	auto table = nano::wallet::wallet_table::open_or_create (*backend, creating, nano::random_wallet_id ().to_string ());
+	auto table = nano::wallet::wallet_table::create (*backend, creating, nano::random_wallet_id ().to_string (), {});
 
 	// The creating transaction holds the wallet and writes to it
 	ASSERT_TRUE (creating.holds (*table));
@@ -115,7 +117,7 @@ TEST (wallet_table, create_many)
 		nano::wallet::write_transaction creating{ *backend };
 		for (auto i = 0; i < count; ++i)
 		{
-			tables.push_back (nano::wallet::wallet_table::open_or_create (*backend, creating, nano::random_wallet_id ().to_string ()));
+			tables.push_back (nano::wallet::wallet_table::create (*backend, creating, nano::random_wallet_id ().to_string (), {}));
 		}
 
 		// Every one of them can be used, not only the last
@@ -139,7 +141,7 @@ TEST (wallet_table, create_many)
 }
 
 /*
- * A table that is in the store already is opened in the same way as a new one, as when the node loads its wallets
+ * A table that is in the store already is opened as it is, as when the node loads its wallets
  * It can be used by the transaction it is opened in, and by everyone else once that is committed
  */
 TEST (wallet_table, open_existing)
@@ -150,13 +152,13 @@ TEST (wallet_table, open_existing)
 	auto const id = nano::random_wallet_id ().to_string ();
 	{
 		nano::wallet::write_transaction creating{ *backend };
-		auto const table = nano::wallet::wallet_table::open_or_create (*backend, creating, id);
+		auto const table = nano::wallet::wallet_table::create (*backend, creating, id, {});
 		backend->entry_put (creating, table->handle_for (creating), account, nano::wallet::wallet_value{ nano::raw_key{ 42 }, 0 });
 	}
 
 	// Opened again, it has the entry for the transaction, and no other transaction begins on it yet
 	nano::wallet::write_transaction opening{ *backend };
-	auto const table = nano::wallet::wallet_table::open_or_create (*backend, opening, id);
+	auto const table = nano::wallet::wallet_table::open (*backend, opening, id);
 	ASSERT_TRUE (backend->entry_exists (opening, table->handle_for (opening), account));
 	ASSERT_FALSE (table->is_open ());
 
@@ -177,7 +179,7 @@ TEST (wallet_table, drop_created)
 	std::shared_ptr<nano::wallet::wallet_table> table;
 	{
 		nano::wallet::write_transaction creating{ *backend };
-		table = nano::wallet::wallet_table::open_or_create (*backend, creating, nano::random_wallet_id ().to_string ());
+		table = nano::wallet::wallet_table::create (*backend, creating, nano::random_wallet_id ().to_string (), {});
 		table->drop (creating);
 	}
 
@@ -357,7 +359,7 @@ TEST (wallet_table, begin_many)
 	ASSERT_TRUE (closed->close ());
 	auto unrelated = make_table (*backend);
 	nano::wallet::write_transaction creating{ *backend };
-	auto created = nano::wallet::wallet_table::open_or_create (*backend, creating, nano::random_wallet_id ().to_string ());
+	auto created = nano::wallet::wallet_table::create (*backend, creating, nano::random_wallet_id ().to_string (), {});
 
 	// The first of the open ones is given twice
 	auto given = open;
@@ -403,7 +405,7 @@ TEST (wallet_table, begin_many_during_create)
 
 	// Begin on a wallet that is open and on one that is being created
 	nano::wallet::write_transaction creating{ *backend };
-	auto created_table = nano::wallet::wallet_table::open_or_create (*backend, creating, nano::random_wallet_id ().to_string ());
+	auto created_table = nano::wallet::wallet_table::create (*backend, creating, nano::random_wallet_id ().to_string (), {});
 	auto reading = std::async (std::launch::async, [&] () {
 		auto const transaction = nano::wallet::wallet_table::tx_begin_read (*backend, { table, created_table });
 		EXPECT_TRUE (transaction.holds (*table));
@@ -530,7 +532,7 @@ TEST (wallet_table, close_during_commit)
 	// Closed between the commit in the store and the end of the transaction, the table was not open yet
 	backend.after_commit = [&table] () { EXPECT_FALSE (table->close ()); };
 	nano::wallet::write_transaction creating{ backend };
-	table = nano::wallet::wallet_table::open_or_create (backend, creating, nano::random_wallet_id ().to_string ());
+	table = nano::wallet::wallet_table::create (backend, creating, nano::random_wallet_id ().to_string (), {});
 	creating.commit ();
 	backend.after_commit = nullptr;
 
@@ -586,7 +588,7 @@ TEST (wallet_table, transaction_outlives_owner)
 	// The transaction that created it
 	{
 		nano::wallet::write_transaction transaction{ *backend };
-		auto created = nano::wallet::wallet_table::open_or_create (*backend, transaction, nano::random_wallet_id ().to_string ());
+		auto created = nano::wallet::wallet_table::create (*backend, transaction, nano::random_wallet_id ().to_string (), {});
 		created.reset ();
 	}
 	ASSERT_EQ (2, stored_tables (*backend));
@@ -641,4 +643,97 @@ TEST (wallet_table_DeathTest, commit_twice)
 	ASSERT_TRUE (transaction);
 	transaction.value ().commit ();
 	ASSERT_DEATH_IF_SUPPORTED (transaction.value ().commit (), "wallet transaction has ended");
+}
+
+/*
+ * A table is created with its entries in it: the creating transaction finds them, and so does a later one once that is committed
+ */
+TEST (wallet_table, create_with_entries)
+{
+	auto backend = make_backend ();
+	std::deque<nano::wallet::wallet_entry> const entries{
+		{ nano::account{ 7 }, nano::wallet::wallet_value{ nano::raw_key{ 42 }, 1 } },
+		{ nano::account{ 8 }, nano::wallet::wallet_value{ nano::raw_key{ 43 }, 2 } },
+	};
+
+	// The creating transaction reads each of them back
+	nano::wallet::write_transaction creating{ *backend };
+	auto const table = nano::wallet::wallet_table::create (*backend, creating, nano::random_wallet_id ().to_string (), entries);
+	ASSERT_EQ (entries.size (), backend->entry_count (creating, table->handle_for (creating)));
+	for (auto const & [key, value] : entries)
+	{
+		auto const stored = backend->entry_get (creating, table->handle_for (creating), key);
+		ASSERT_TRUE (stored);
+		ASSERT_EQ (value.key, nano::wallet::wallet_value{ stored.value () }.key);
+		ASSERT_EQ (value.work, nano::wallet::wallet_value{ stored.value () }.work);
+	}
+
+	// A later transaction finds as many
+	creating.commit ();
+	auto const reading = table->tx_begin_read ();
+	ASSERT_TRUE (reading);
+	ASSERT_EQ (entries.size (), backend->entry_count (reading.value (), table->handle_for (reading.value ())));
+}
+
+/*
+ * A table that the store holds is not created again: that is refused with the reason, and the stored table keeps the entry it was made with
+ */
+TEST (wallet_table, create_stored)
+{
+	auto backend = make_backend ();
+	auto const id = nano::random_wallet_id ().to_string ();
+
+	// A wallet with an entry is in the store
+	std::shared_ptr<nano::wallet::wallet_table> stored;
+	{
+		nano::wallet::write_transaction creating{ *backend };
+		stored = nano::wallet::wallet_table::create (*backend, creating, id, { { account, nano::wallet::wallet_value{ nano::raw_key{ 42 }, 0 } } });
+	}
+
+	// Creating it again with another entry is refused
+	{
+		nano::wallet::write_transaction creating{ *backend };
+		try
+		{
+			nano::wallet::wallet_table::create (*backend, creating, id, { { account, nano::wallet::wallet_value{ nano::raw_key{ 43 }, 0 } } });
+			FAIL () << "a stored table was created again";
+		}
+		catch (std::system_error const & error)
+		{
+			ASSERT_EQ (nano::error_wallet::wallet_already_exists, error.code ());
+		}
+	}
+
+	// The stored one is the only table and holds its first entry
+	ASSERT_EQ (1, stored_tables (*backend));
+	auto const reading = stored->tx_begin_read ();
+	ASSERT_TRUE (reading);
+	auto const value = backend->entry_get (reading.value (), stored->handle_for (reading.value ()), account);
+	ASSERT_TRUE (value);
+	ASSERT_EQ (nano::raw_key{ 42 }, nano::wallet::wallet_value{ value.value () }.key);
+}
+
+/*
+ * Opening a table that the store does not hold is refused with the reason, and the store holds none afterwards
+ */
+TEST (wallet_table, open_missing)
+{
+	auto backend = make_backend ();
+
+	// The table is not opened
+	{
+		nano::wallet::write_transaction opening{ *backend };
+		try
+		{
+			nano::wallet::wallet_table::open (*backend, opening, nano::random_wallet_id ().to_string ());
+			FAIL () << "a table that is not stored was opened";
+		}
+		catch (std::system_error const & error)
+		{
+			ASSERT_EQ (nano::error_wallet::wallet_not_found, error.code ());
+		}
+	}
+
+	// Nor was one made
+	ASSERT_EQ (0, stored_tables (*backend));
 }

@@ -106,28 +106,28 @@ TEST (wallets_backend, tx_single_writer)
  * Wallet sub-table lifecycle
  */
 
-TEST (wallets_backend, wallet_open_or_create_creates_and_is_idempotent)
+TEST (wallets_backend, wallet_open_returns_created_handle)
 {
 	auto backend = make_wallets_backend ();
 	auto id = nano::random_wallet_id ().to_string ();
 	auto wallet_txn = backend->tx_begin_write ();
 
-	auto handle1 = backend->wallet_open_or_create (wallet_txn, id);
+	auto handle1 = backend->wallet_create (wallet_txn, id);
 	ASSERT_TRUE (handle1.valid ());
 
-	// Reopening the same wallet returns an equivalent handle (LMDB caches DBIs).
-	auto handle2 = backend->wallet_open_or_create (wallet_txn, id);
+	// Opening the wallet returns an equivalent handle (LMDB caches DBIs).
+	auto handle2 = backend->wallet_open (wallet_txn, id);
 	ASSERT_TRUE (handle2.valid ());
 	ASSERT_EQ (handle1, handle2);
 }
 
-TEST (wallets_backend, wallet_open_or_create_distinct_ids_distinct_handles)
+TEST (wallets_backend, wallet_create_distinct_ids_distinct_handles)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
 
-	auto handle_a = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
-	auto handle_b = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_a = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_b = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	ASSERT_TRUE (handle_a.valid ());
 	ASSERT_TRUE (handle_b.valid ());
@@ -140,7 +140,7 @@ TEST (wallets_backend, wallet_drop_clears_handle_and_data)
 	auto id = nano::random_wallet_id ().to_string ();
 	{
 		auto wallet_txn = backend->tx_begin_write ();
-		auto handle = backend->wallet_open_or_create (wallet_txn, id);
+		auto handle = backend->wallet_create (wallet_txn, id);
 		backend->entry_put (wallet_txn, handle, nano::account{ 7 }, make_value (42));
 		ASSERT_TRUE (backend->entry_exists (wallet_txn, handle, nano::account{ 7 }));
 
@@ -151,7 +151,7 @@ TEST (wallets_backend, wallet_drop_clears_handle_and_data)
 	{
 		// Reopening the same wallet id after a drop yields a fresh empty sub-table.
 		auto wallet_txn = backend->tx_begin_write ();
-		auto handle = backend->wallet_open_or_create (wallet_txn, id);
+		auto handle = backend->wallet_create (wallet_txn, id);
 		ASSERT_TRUE (handle.valid ());
 		ASSERT_FALSE (backend->entry_exists (wallet_txn, handle, nano::account{ 7 }));
 	}
@@ -175,7 +175,7 @@ TEST (wallets_backend, entry_get_missing_returns_nullopt)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 	auto value = backend->entry_get (wallet_txn, handle, nano::account{ 1 });
 	ASSERT_FALSE (value.has_value ());
 }
@@ -184,7 +184,7 @@ TEST (wallets_backend, entry_put_get_roundtrip)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	auto original = make_value (123);
 	backend->entry_put (wallet_txn, handle, nano::account{ 9 }, original);
@@ -200,7 +200,7 @@ TEST (wallets_backend, entry_put_overwrites)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	backend->entry_put (wallet_txn, handle, nano::account{ 1 }, make_value (10));
 	backend->entry_put (wallet_txn, handle, nano::account{ 1 }, make_value (20));
@@ -214,7 +214,7 @@ TEST (wallets_backend, entry_del_removes)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	backend->entry_put (wallet_txn, handle, nano::account{ 5 }, make_value (1));
 	ASSERT_TRUE (backend->entry_exists (wallet_txn, handle, nano::account{ 5 }));
@@ -228,7 +228,7 @@ TEST (wallets_backend, entry_exists_distinguishes_present_and_missing)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	ASSERT_FALSE (backend->entry_exists (wallet_txn, handle, nano::account{ 99 }));
 	backend->entry_put (wallet_txn, handle, nano::account{ 99 }, make_value (1));
@@ -240,8 +240,8 @@ TEST (wallets_backend, entries_isolated_per_wallet)
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
 
-	auto handle_a = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
-	auto handle_b = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_a = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_b = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	backend->entry_put (wallet_txn, handle_a, nano::account{ 1 }, make_value (100));
 	backend->entry_put (wallet_txn, handle_b, nano::account{ 1 }, make_value (200));
@@ -260,11 +260,11 @@ TEST (wallets_backend, entries_visible_in_read_txn_after_write_commit)
 	auto id = nano::random_wallet_id ().to_string ();
 	{
 		auto wallet_txn = backend->tx_begin_write ();
-		auto handle = backend->wallet_open_or_create (wallet_txn, id);
+		auto handle = backend->wallet_create (wallet_txn, id);
 		backend->entry_put (wallet_txn, handle, nano::account{ 11 }, make_value (1));
 	}
 	auto wallet_txn = backend->tx_begin_read ();
-	auto handle = backend->wallet_open_or_create (backend->tx_begin_write (), id);
+	auto handle = backend->wallet_open (backend->tx_begin_write (), id);
 	auto value = backend->entry_get (wallet_txn, handle, nano::account{ 11 });
 	ASSERT_TRUE (value.has_value ());
 	ASSERT_EQ (nano::wallet::wallet_value{ *value }.work, 1);
@@ -278,7 +278,7 @@ TEST (wallets_backend, entries_iterate_empty)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	auto entries = collect_accounts (backend->entries_begin (wallet_txn, handle), backend->entries_end (wallet_txn, handle));
 	ASSERT_TRUE (entries.empty ());
@@ -288,7 +288,7 @@ TEST (wallets_backend, entries_iterate_sorted)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	// Insert in scrambled order.
 	std::vector<uint64_t> const seeds{ 7, 2, 99, 1 };
@@ -326,7 +326,7 @@ TEST (wallets_backend, entries_iterate_lower_bound)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	for (uint64_t i : { 1, 5, 10, 20, 30 })
 	{
@@ -360,7 +360,7 @@ TEST (wallets_backend, entries_iterate_lower_bound_past_end)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	backend->entry_put (wallet_txn, handle, nano::account{ 1 }, make_value (1));
 	backend->entry_put (wallet_txn, handle, nano::account{ 2 }, make_value (2));
@@ -385,7 +385,7 @@ TEST (wallets_backend, index_iterate_lists_created_wallets)
 		{
 			auto id = nano::random_wallet_id ().to_string ();
 			created.insert (id);
-			backend->wallet_open_or_create (wallet_txn, id);
+			backend->wallet_create (wallet_txn, id);
 		}
 	}
 
@@ -409,8 +409,8 @@ TEST (wallets_backend, index_iterate_after_drop)
 
 	{
 		auto wallet_txn = backend->tx_begin_write ();
-		backend->wallet_open_or_create (wallet_txn, kept);
-		auto handle = backend->wallet_open_or_create (wallet_txn, dropped);
+		backend->wallet_create (wallet_txn, kept);
+		auto handle = backend->wallet_create (wallet_txn, dropped);
 		backend->wallet_drop (wallet_txn, handle);
 	}
 
@@ -431,9 +431,9 @@ TEST (wallets_backend, index_iterate_lower_bound)
 	std::string const id_high (64, 'F');
 	{
 		auto wallet_txn = backend->tx_begin_write ();
-		backend->wallet_open_or_create (wallet_txn, id_low);
-		backend->wallet_open_or_create (wallet_txn, id_mid);
-		backend->wallet_open_or_create (wallet_txn, id_high);
+		backend->wallet_create (wallet_txn, id_low);
+		backend->wallet_create (wallet_txn, id_mid);
+		backend->wallet_create (wallet_txn, id_high);
 	}
 
 	auto wallet_txn = backend->tx_begin_read ();
@@ -528,14 +528,14 @@ TEST (wallets_backend, data_persists_across_backend_reopen)
 	{
 		auto backend = make_wallets_backend (path);
 		auto wallet_txn = backend->tx_begin_write ();
-		auto handle = backend->wallet_open_or_create (wallet_txn, id);
+		auto handle = backend->wallet_create (wallet_txn, id);
 		backend->entry_put (wallet_txn, handle, nano::account{ 42 }, make_value (777));
 		backend->send_action_id_put (wallet_txn, "id-x", nano::block_hash{ 0xfeedface });
 	}
 	{
 		auto backend = make_wallets_backend (path);
 		auto wallet_txn = backend->tx_begin_write ();
-		auto handle = backend->wallet_open_or_create (wallet_txn, id);
+		auto handle = backend->wallet_open (wallet_txn, id);
 
 		auto entry = backend->entry_get (wallet_txn, handle, nano::account{ 42 });
 		ASSERT_TRUE (entry.has_value ());
@@ -594,7 +594,7 @@ TEST (wallets_backend, backup_is_openable_copy_of_database)
 	auto backend = make_wallets_backend (path);
 	{
 		auto wallet_txn = backend->tx_begin_write ();
-		auto handle = backend->wallet_open_or_create (wallet_txn, id);
+		auto handle = backend->wallet_create (wallet_txn, id);
 		backend->entry_put (wallet_txn, handle, nano::account{ 42 }, make_value (777));
 	}
 
@@ -607,7 +607,7 @@ TEST (wallets_backend, backup_is_openable_copy_of_database)
 	// The backup must be a self-contained database holding the same data.
 	auto restored = make_wallets_backend (backups.front ());
 	auto wallet_txn = restored->tx_begin_write ();
-	auto handle = restored->wallet_open_or_create (wallet_txn, id);
+	auto handle = restored->wallet_open (wallet_txn, id);
 	auto entry = restored->entry_get (wallet_txn, handle, nano::account{ 42 });
 	ASSERT_TRUE (entry.has_value ());
 	ASSERT_EQ (nano::wallet::wallet_value{ *entry }.work, 777);
@@ -620,7 +620,7 @@ TEST (wallets_backend, entry_del_missing)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 	backend->entry_put (wallet_txn, handle, nano::account{ 5 }, make_value (1));
 
 	// Nothing is stored under the key
@@ -639,8 +639,8 @@ TEST (wallets_backend, entry_count)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
-	auto handle_a = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
-	auto handle_b = backend->wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_a = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle_b = backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	// A new wallet holds nothing
 	ASSERT_EQ (0, backend->entry_count (wallet_txn, handle_a));
@@ -671,20 +671,20 @@ TEST (wallets_backend, entry_count)
  * The backend opens as many tables as its max_databases setting allows, one of them its own
  * A wallet's table past that limit is refused with the reason, which leaves the open tables usable, and fits once another one is dropped
  */
-TEST (wallets_backend, wallet_open_or_create_table_limit)
+TEST (wallets_backend, wallet_table_limit)
 {
 	// Room for the tables of two wallets
 	nano::wallet::lmdb::wallets_backend_lmdb backend{ nano::unique_path () / "wallet.ldb", nano::lmdb_config{ .max_databases = 3 } };
 	auto wallet_txn = backend.tx_begin_write ();
 	auto const id = nano::random_wallet_id ().to_string ();
-	auto handle = backend.wallet_open_or_create (wallet_txn, id);
-	auto dropped = backend.wallet_open_or_create (wallet_txn, nano::random_wallet_id ().to_string ());
+	auto handle = backend.wallet_create (wallet_txn, id);
+	auto dropped = backend.wallet_create (wallet_txn, nano::random_wallet_id ().to_string ());
 
 	// The table of a third one is refused
 	auto const refused = nano::random_wallet_id ().to_string ();
 	try
 	{
-		backend.wallet_open_or_create (wallet_txn, refused);
+		backend.wallet_create (wallet_txn, refused);
 		FAIL () << "a table past the limit was opened";
 	}
 	catch (std::system_error const & error)
@@ -693,29 +693,137 @@ TEST (wallets_backend, wallet_open_or_create_table_limit)
 	}
 
 	// Opening a table that is open already takes no more room
-	ASSERT_EQ (handle, backend.wallet_open_or_create (wallet_txn, id));
+	ASSERT_EQ (handle, backend.wallet_open (wallet_txn, id));
+
+	// One that is not in the store is reported as missing, not as past the limit
+	try
+	{
+		backend.wallet_open (wallet_txn, refused);
+		FAIL () << "a table that is not stored was opened";
+	}
+	catch (std::system_error const & error)
+	{
+		ASSERT_EQ (nano::error_wallet::wallet_not_found, error.code ());
+	}
 
 	// A dropped table leaves its room to the one refused before
 	backend.wallet_drop (wallet_txn, dropped);
-	ASSERT_TRUE (backend.wallet_open_or_create (wallet_txn, refused).valid ());
+	ASSERT_TRUE (backend.wallet_create (wallet_txn, refused).valid ());
 }
 
 /*
  * A table that LMDB refuses for anything but the limit fails with an error that holds no reason, so that nobody is told to raise the limit
+ * That goes for a name it refuses when the table is made and for one it refuses when its index is asked for it, and the transaction is good for more afterwards
  */
-TEST (wallets_backend, wallet_open_or_create_refused)
+TEST (wallets_backend, wallet_create_refused)
+{
+	auto backend = make_wallets_backend ();
+	auto wallet_txn = backend->tx_begin_write ();
+
+	// LMDB makes no table under a name of this length, and looks up no empty one
+	for (auto const & name : { std::string (1024, '0'), std::string{} })
+	{
+		try
+		{
+			backend->wallet_create (wallet_txn, name);
+			FAIL () << "a table was made under a name of " << name.size () << " characters";
+		}
+		catch (std::runtime_error const & error)
+		{
+			// An error with a reason would be a std::system_error
+			ASSERT_EQ (nullptr, dynamic_cast<std::system_error const *> (&error)) << error.what ();
+		}
+	}
+
+	// The same transaction makes a table under a name LMDB takes
+	ASSERT_TRUE (backend->wallet_create (wallet_txn, nano::random_wallet_id ().to_string ()).valid ());
+}
+
+/*
+ * A table that the store holds is not made again, whether it was committed earlier or is new in the same transaction
+ * Making it is refused with the reason, and the table keeps its entry
+ */
+TEST (wallets_backend, wallet_create_stored)
+{
+	auto backend = make_wallets_backend ();
+	auto const committed = nano::random_wallet_id ().to_string ();
+	auto const pending = nano::random_wallet_id ().to_string ();
+
+	// A table with an entry that is committed, and one that is new in the transaction below
+	{
+		auto wallet_txn = backend->tx_begin_write ();
+		auto handle = backend->wallet_create (wallet_txn, committed);
+		backend->entry_put (wallet_txn, handle, nano::account{ 7 }, make_value (42));
+	}
+	auto wallet_txn = backend->tx_begin_write ();
+	auto handle = backend->wallet_create (wallet_txn, pending);
+	backend->entry_put (wallet_txn, handle, nano::account{ 7 }, make_value (42));
+
+	// Neither is made again
+	for (auto const & id : { committed, pending })
+	{
+		try
+		{
+			backend->wallet_create (wallet_txn, id);
+			FAIL () << "a stored table was made again";
+		}
+		catch (std::system_error const & error)
+		{
+			ASSERT_EQ (nano::error_wallet::wallet_already_exists, error.code ());
+		}
+	}
+
+	// Both hold their entry
+	for (auto const & id : { committed, pending })
+	{
+		ASSERT_TRUE (backend->entry_exists (wallet_txn, backend->wallet_open (wallet_txn, id), nano::account{ 7 }));
+	}
+}
+
+/*
+ * Opening a table that the store does not hold is refused with the reason, and no table is made for it
+ */
+TEST (wallets_backend, wallet_open_missing)
+{
+	auto backend = make_wallets_backend ();
+	auto const id = nano::random_wallet_id ().to_string ();
+
+	// The table is not opened
+	{
+		auto wallet_txn = backend->tx_begin_write ();
+		try
+		{
+			backend->wallet_open (wallet_txn, id);
+			FAIL () << "a table that is not stored was opened";
+		}
+		catch (std::system_error const & error)
+		{
+			ASSERT_EQ (nano::error_wallet::wallet_not_found, error.code ());
+		}
+	}
+
+	// The store holds none under the id afterwards
+	auto wallet_txn = backend->tx_begin_read ();
+	auto const keys = collect_keys (backend->index_begin (wallet_txn), backend->index_end (wallet_txn));
+	ASSERT_EQ (keys.end (), std::find (keys.begin (), keys.end (), id));
+}
+
+/*
+ * Opening a table under a name that LMDB does not look up fails with an error that holds no reason: the table is not reported as missing
+ */
+TEST (wallets_backend, wallet_open_refused)
 {
 	auto backend = make_wallets_backend ();
 	auto wallet_txn = backend->tx_begin_write ();
 	try
 	{
-		// LMDB takes no table name of this length
-		backend->wallet_open_or_create (wallet_txn, std::string (1024, '0'));
-		FAIL () << "a table with an overlong name was opened";
+		// LMDB looks up no empty name
+		backend->wallet_open (wallet_txn, std::string{});
+		FAIL () << "a table was opened under an empty name";
 	}
 	catch (std::runtime_error const & error)
 	{
-		// An error with a reason would be a std::system_error
+		// A missing table would be a std::system_error holding wallet_not_found
 		ASSERT_EQ (nullptr, dynamic_cast<std::system_error const *> (&error)) << error.what ();
 	}
 }

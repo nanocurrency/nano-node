@@ -64,7 +64,7 @@ private:
 	nano::store::read_transaction txn;
 };
 
-// Writes to the wallets it was begun on, see wallet_table::tx_begin_write (), and to pending ones, see wallet_table::open_or_create ()
+// Writes to the wallets it was begun on, see wallet_table::tx_begin_write (), and to pending ones, see wallet_table::open () and wallet_table::create ()
 class write_transaction final : public transaction
 {
 public:
