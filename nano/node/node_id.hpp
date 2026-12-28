@@ -20,7 +20,7 @@ namespace nano
 
 /*
  * Returns the node ID saved in the data directory, or saves a new one there if there is none.
- * The node ID is a temporary one if the file holds anything but exactly 64 hex digits.
+ * The node ID is a temporary one if its file cannot be read or written, or holds anything but exactly 64 hex digits.
  */
 nano::keypair load_or_create_node_id (std::filesystem::path const & application_path);
 }

@@ -1,4 +1,3 @@
-#include <nano/lib/assert.hpp>
 #include <nano/lib/error.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/keypair.hpp>
@@ -72,16 +71,17 @@ nano::keypair nano::load_or_create_node_id (std::filesystem::path const & applic
 		return loaded.value ();
 	}
 
-	// A file that holds something else than a key is left alone, since only the operator can correct it
+	// Save a new key where there is none, but not over a file that holds something else or cannot be read
 	nano::keypair const node_id;
-	if (loaded.error () == nano::error_common::bad_private_key)
+	bool const missing = loaded.error () == std::make_error_code (std::errc::no_such_file_or_directory);
+	auto const saved = missing ? nano::write_node_id (path, node_id) : nano::result<void>{ loaded.error () };
+	if (saved)
 	{
-		logger.warn (nano::log::type::init, "WARNING: {}. Using a temporary node ID until the next restart: {}", loaded.error ().get_message (), node_id.pub.to_node_id ());
-		return node_id;
+		logger.info (nano::log::type::init, "Generated new local node ID: {}", node_id.pub.to_node_id ());
 	}
-
-	auto const saved = nano::write_node_id (path, node_id);
-	release_assert (saved);
-	logger.info (nano::log::type::init, "Generated new local node ID: {}", node_id.pub.to_node_id ());
+	else
+	{
+		logger.warn (nano::log::type::init, "WARNING: {}. Using a temporary node ID until the next restart: {}", saved.error ().get_message (), node_id.pub.to_node_id ());
+	}
 	return node_id;
 }

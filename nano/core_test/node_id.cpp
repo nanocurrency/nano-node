@@ -282,3 +282,57 @@ TEST (node_id, load_or_create_malformed)
 	auto const corrected = nano::load_or_create_node_id (path);
 	ASSERT_EQ (nano::raw_key{ upper }, corrected.prv);
 }
+
+/*
+ * A node that cannot read its key file runs on a temporary ID instead of replacing the file, so its own ID is back once the file can be read again.
+ */
+TEST (node_id, load_or_create_unreadable)
+{
+	auto const path = nano::unique_path ();
+	auto const key_file = path / "node_id_private.key";
+
+	// A saved key that can no longer be read, though the file could still be written over
+	auto const saved = nano::load_or_create_node_id (path);
+	std::filesystem::permissions (key_file, std::filesystem::perms::owner_write);
+	if (std::ifstream{ key_file })
+	{
+		GTEST_SKIP () << "Permissions do not restrict reading here, as for root or on Windows";
+	}
+
+	// Each start gets a new ID
+	auto const first = nano::load_or_create_node_id (path);
+	auto const second = nano::load_or_create_node_id (path);
+	ASSERT_NE (saved.prv, first.prv);
+	ASSERT_NE (saved.prv, second.prv);
+	ASSERT_NE (first.prv, second.prv);
+
+	// The file still holds the saved key
+	std::filesystem::permissions (key_file, std::filesystem::perms::owner_all);
+	auto const restored = nano::load_or_create_node_id (path);
+	ASSERT_EQ (saved.prv, restored.prv);
+}
+
+/*
+ * A node that cannot save the key it generated runs on it all the same, and the next start generates another one.
+ */
+TEST (node_id, load_or_create_unsaved)
+{
+	// A data directory that does not exist, and one where a directory has the name of the key file
+	auto const missing = nano::unique_path () / "missing";
+	auto const blocked = nano::unique_path ();
+	std::filesystem::create_directories (blocked / "node_id_private.key");
+
+	// Each start gets a new ID
+	for (auto const & path : { missing, blocked })
+	{
+		SCOPED_TRACE (path.string ());
+
+		auto const first = nano::load_or_create_node_id (path);
+		auto const second = nano::load_or_create_node_id (path);
+		ASSERT_NE (first.prv, second.prv);
+	}
+
+	// Neither directory was changed to make room for the file
+	ASSERT_FALSE (std::filesystem::exists (missing));
+	ASSERT_TRUE (std::filesystem::is_directory (blocked / "node_id_private.key"));
+}
