@@ -280,7 +280,7 @@ void backend_rocksdb::open_db (std::filesystem::path const & path, nano::store::
 
 void backend_rocksdb::check_issuer (nano::store::transaction const & txn) const
 {
-	debug_assert (txn.issuer () == db.get (), "transaction of another store");
+	release_assert (txn.issuer () == db.get (), "transaction of another store");
 }
 
 auto backend_rocksdb::tx (nano::store::transaction const & txn) const -> std::variant<::rocksdb::Transaction *, ::rocksdb::ReadOptions *>

@@ -15,7 +15,7 @@ public:
 
 	// The database engine's own transaction, of a type that only the store it was begun on knows
 	virtual void * get_handle () const = 0;
-	// Address of the store the transaction was begun on
+	// Address of the store the transaction was begun on, a store refuses the transactions of any other
 	virtual void const * issuer () const = 0;
 };
 
@@ -44,7 +44,7 @@ public:
 
 	// The database engine's own transaction, of a type that only the store it was begun on knows
 	virtual void * get_handle () const = 0;
-	// Address of the store the transaction was begun on
+	// Address of the store the transaction was begun on, a store refuses the transactions of any other
 	virtual void const * issuer () const = 0;
 	// Ends the transaction and begins a new one on the store as it is by then
 	virtual void refresh () = 0;

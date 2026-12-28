@@ -123,7 +123,7 @@ nano::store::write_transaction nano::store::lmdb::env::tx_begin_write (nano::sto
 
 MDB_txn * nano::store::lmdb::env::tx (store::transaction const & transaction) const
 {
-	debug_assert (transaction.issuer () == this, "transaction of another store");
+	release_assert (transaction.issuer () == this, "transaction of another store");
 	return static_cast<MDB_txn *> (transaction.get_handle ());
 }
 
