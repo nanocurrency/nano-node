@@ -67,7 +67,7 @@ std::shared_ptr<nano::block> parse_block_from_genesis_data (std::string const & 
  * nano::dev constants
  */
 
-nano::keypair nano::dev::genesis_key{ dev_private_key_data };
+nano::keypair nano::dev::genesis_key{ nano::raw_key{ dev_private_key_data } };
 nano::network_params nano::dev::network_params{ nano::network_type::nano_dev_network };
 nano::ledger_constants & nano::dev::constants{ nano::dev::network_params.ledger };
 std::shared_ptr<nano::block> & nano::dev::genesis = nano::dev::constants.genesis;
@@ -131,7 +131,7 @@ nano::network_params::network_params (nano::network_type network_type) :
  */
 
 nano::ledger_constants::ledger_constants (nano::network_type network_type) :
-	zero_key{ "0" },
+	zero_key{ nano::raw_key{ 0 } },
 	nano_beta_account{ beta_public_key_data },
 	nano_live_account{ live_public_key_data },
 	nano_test_account{ test_public_key_data },
