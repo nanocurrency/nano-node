@@ -36,6 +36,8 @@ struct election_status final
 	unsigned block_count{ 0 }; // Held fork blocks
 	unsigned voter_count{ 0 }; // Representatives with a recorded vote
 
+	bool operator== (nano::election_status const &) const = default;
+
 	void operator() (nano::object_stream &) const;
 };
 

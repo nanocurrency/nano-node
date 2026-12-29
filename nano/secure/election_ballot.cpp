@@ -60,12 +60,10 @@ std::chrono::seconds nano::calculate_vote_cooldown (nano::rep_tier tier, nano::e
  * election_ballot
  */
 
-nano::election_ballot::election_ballot (std::shared_ptr<nano::block> const & initial, weight_fn weight_query_a, size_t max_blocks_a) :
-	weight_query{ std::move (weight_query_a) },
+nano::election_ballot::election_ballot (std::shared_ptr<nano::block> const & initial, size_t max_blocks_a) :
 	max_blocks{ max_blocks_a }
 {
 	release_assert (initial != nullptr);
-	release_assert (weight_query != nullptr);
 	release_assert (max_blocks > 0);
 
 	// The initial block seeds both slots; the winner always exists and is always held
@@ -126,7 +124,7 @@ bool nano::election_ballot::has_vote_for (nano::block_hash const & hash) const
  * Blocks
  */
 
-auto nano::election_ballot::insert (std::shared_ptr<nano::block> const & block, nano::uint128_t cached_tally) -> insert_result
+auto nano::election_ballot::insert (std::shared_ptr<nano::block> const & block, weight_fn const & weight_query, nano::uint128_t cached_tally) -> insert_result
 {
 	release_assert (block != nullptr);
 
@@ -147,7 +145,7 @@ auto nano::election_ballot::insert (std::shared_ptr<nano::block> const & block, 
 	}
 
 	// Find the weakest non-winner using a fresh tally of the recorded votes
-	auto const block_weights = compute_weights ();
+	auto const block_weights = compute_weights (weight_query);
 	std::optional<nano::tally_key> weakest;
 
 	for (auto const & [held_hash, held_block] : blocks_m)
@@ -218,8 +216,10 @@ nano::uint128_t nano::election_ballot::block_weights::final_weight (nano::block_
 }
 
 template <typename Visitor>
-void nano::election_ballot::for_each_weighted_vote (Visitor && visit) const
+void nano::election_ballot::for_each_weighted_vote (weight_fn const & weight_query, Visitor && visit) const
 {
+	release_assert (weight_query != nullptr);
+
 	// Reps and their weights side by side
 	boost::container::small_vector<nano::account, inline_reps> reps;
 	reps.reserve (votes_m.size ());
@@ -243,11 +243,11 @@ void nano::election_ballot::for_each_weighted_vote (Visitor && visit) const
 	release_assert (index == reps.size (), "votes changed during the weight query");
 }
 
-auto nano::election_ballot::compute_weights () const -> block_weights
+auto nano::election_ballot::compute_weights (weight_fn const & weight_query) const -> block_weights
 {
 	// Accumulate the weight behind every voted-for hash, including hashes not held; make_tally filters those out
 	block_weights result;
-	for_each_weighted_vote ([&result] (nano::account const &, nano::vote_info const & info, nano::uint128_t const & rep_weight) {
+	for_each_weighted_vote (weight_query, [&result] (nano::account const &, nano::vote_info const & info, nano::uint128_t const & rep_weight) {
 		auto & entry = result.weights[info.hash];
 		entry.weight += rep_weight;
 		// All weight in existence fits the type and every rep counts once, so a sum that wraps means the weights are not one snapshot
@@ -276,9 +276,9 @@ nano::tally_map nano::election_ballot::make_tally (block_weights const & block_w
 	return result;
 }
 
-auto nano::election_ballot::evaluate (nano::uint128_t quorum_threshold) -> round
+auto nano::election_ballot::evaluate (weight_fn const & weight_query, nano::uint128_t quorum_threshold) -> round
 {
-	auto const block_weights = compute_weights ();
+	auto const block_weights = compute_weights (weight_query);
 
 	// Participation is all recorded vote weight, held or unheld: it measures how much weight has spoken, not what it backs
 	nano::uint128_t total_weight{ 0 };
@@ -336,8 +336,8 @@ auto nano::election_ballot::evaluate (nano::uint128_t quorum_threshold) -> round
 
 	// Quorum requires the winner to lead the runner-up by the full threshold, not merely reach it in absolute weight, so a close race between heavy forks does not count as a decided election
 	// Below the evaluation threshold the stored winner can trail the runner-up; the first comparison rejects that case and guards the unsigned subtraction
-	result.quorum = result.winner_weight >= runner_up && result.winner_weight - runner_up >= quorum_threshold;
-	result.final_quorum = result.final_winner_weight >= quorum_threshold;
+	result.quorum.normal = result.winner_weight >= runner_up && result.winner_weight - runner_up >= quorum_threshold;
+	result.quorum.finalized = result.final_winner_weight >= quorum_threshold;
 
 	return result;
 }
@@ -373,14 +373,14 @@ bool nano::election_ballot::contains_block (nano::block_hash const & hash) const
 	return blocks_m.contains (hash);
 }
 
-nano::tally_map nano::election_ballot::tally () const
+nano::tally_map nano::election_ballot::tally (weight_fn const & weight_query) const
 {
-	return make_tally (compute_weights ());
+	return make_tally (compute_weights (weight_query));
 }
 
-nano::election_ballot::weight_map nano::election_ballot::weights () const
+nano::election_ballot::weight_map nano::election_ballot::weights (weight_fn const & weight_query) const
 {
-	return weights (votes_with_weight ());
+	return weights (votes_with_weight (weight_query));
 }
 
 nano::election_ballot::weight_map nano::election_ballot::weights (std::span<nano::vote_with_weight_info const> votes) const
@@ -416,11 +416,11 @@ nano::election_ballot::vote_map nano::election_ballot::votes () const
 	return votes_m;
 }
 
-std::vector<nano::vote_with_weight_info> nano::election_ballot::votes_with_weight () const
+std::vector<nano::vote_with_weight_info> nano::election_ballot::votes_with_weight (weight_fn const & weight_query) const
 {
 	std::vector<nano::vote_with_weight_info> result;
 	result.reserve (votes_m.size ());
-	for_each_weighted_vote ([&result] (nano::account const & rep, nano::vote_info const & info, nano::uint128_t const & rep_weight) {
+	for_each_weighted_vote (weight_query, [&result] (nano::account const & rep, nano::vote_info const & info, nano::uint128_t const & rep_weight) {
 		result.push_back ({ rep, info.arrival, info.timestamp, info.hash, rep_weight });
 	});
 

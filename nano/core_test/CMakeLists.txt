@@ -42,6 +42,7 @@ add_executable(
   ed25519.cpp
   election.cpp
   election_ballot.cpp
+  election_core.cpp
   election_pacing.cpp
   priority_scheduler.cpp
   enum_fair_queue.cpp

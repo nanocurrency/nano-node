@@ -77,7 +77,7 @@ TEST (election_pacing, flood_due_initially)
 	auto pacing = make_pacing ();
 	ASSERT_TRUE (pacing.due_flood (nano::block_hash{ 1 }, start_time ()));
 	ASSERT_TRUE (pacing.is_first_flood ());
-	ASSERT_FALSE (pacing.due_directed (nano::block_hash{ 1 }, start_time ()));
+	ASSERT_FALSE (pacing.due_broadcast (nano::block_hash{ 1 }, start_time ()));
 }
 
 /*
@@ -148,49 +148,49 @@ TEST (election_pacing, request_interval)
 /*
  * The directed broadcast follows the winner's flood after the block delay, then the block interval applies, and a new winner waits for its own flood
  */
-TEST (election_pacing, directed_after_flood)
+TEST (election_pacing, broadcast_after_flood)
 {
 	auto pacing = make_pacing ();
 	auto now = start_time ();
 
 	nano::block_hash winner{ 1 };
 	pacing.flood_sent (winner, now);
-	ASSERT_FALSE (pacing.due_directed (winner, now));
-	ASSERT_FALSE (pacing.due_directed (winner, now + block_delay / 2));
-	ASSERT_TRUE (pacing.due_directed (winner, now + block_delay));
+	ASSERT_FALSE (pacing.due_broadcast (winner, now));
+	ASSERT_FALSE (pacing.due_broadcast (winner, now + block_delay / 2));
+	ASSERT_TRUE (pacing.due_broadcast (winner, now + block_delay));
 
 	// Sent, the next one waits for the block interval
-	pacing.directed_sent (winner, now + block_delay);
-	ASSERT_FALSE (pacing.due_directed (winner, now + block_delay * 2));
-	ASSERT_TRUE (pacing.due_directed (winner, now + block_delay + block_interval * 2));
+	pacing.broadcast_sent (winner, now + block_delay);
+	ASSERT_FALSE (pacing.due_broadcast (winner, now + block_delay * 2));
+	ASSERT_TRUE (pacing.due_broadcast (winner, now + block_delay + block_interval * 2));
 
 	// A new winner is not sent to the reps before its own flood had the delay to spread
 	nano::block_hash winner2{ 2 };
-	ASSERT_FALSE (pacing.due_directed (winner2, now + block_delay * 2));
+	ASSERT_FALSE (pacing.due_broadcast (winner2, now + block_delay * 2));
 	pacing.flood_sent (winner2, now + block_delay * 2);
-	ASSERT_FALSE (pacing.due_directed (winner2, now + block_delay * 2));
-	ASSERT_TRUE (pacing.due_directed (winner2, now + block_delay * 3));
+	ASSERT_FALSE (pacing.due_broadcast (winner2, now + block_delay * 2));
+	ASSERT_TRUE (pacing.due_broadcast (winner2, now + block_delay * 3));
 }
 
 /*
  * Floods and directed broadcasts of the same winner repeat on their own intervals, whichever of the two is shorter
  */
-TEST (election_pacing, flood_directed_intervals_independent)
+TEST (election_pacing, flood_broadcast_intervals_independent)
 {
 	// One flood and one directed broadcast at the same times in each case, checked past the shorter interval and short of the longer one
 	nano::block_hash winner{ 1 };
 	auto const flood_time = start_time ();
-	auto const directed_time = flood_time + block_delay;
-	auto const check_time = directed_time + flood_interval * 2;
+	auto const broadcast_time = flood_time + block_delay;
+	auto const check_time = broadcast_time + flood_interval * 2;
 	ASSERT_LT (check_time, flood_time + block_interval);
 
 	// The flood interval is the shorter one, so the flood is due again while the directed broadcast still waits
 	{
 		auto pacing = make_pacing ();
 		pacing.flood_sent (winner, flood_time);
-		pacing.directed_sent (winner, directed_time);
+		pacing.broadcast_sent (winner, broadcast_time);
 		ASSERT_TRUE (pacing.due_flood (winner, check_time));
-		ASSERT_FALSE (pacing.due_directed (winner, check_time));
+		ASSERT_FALSE (pacing.due_broadcast (winner, check_time));
 	}
 
 	// With the two intervals swapped the directed broadcast is due again while the flood still waits
@@ -204,9 +204,9 @@ TEST (election_pacing, flood_directed_intervals_independent)
 		.request_interval = request_interval,
 		} };
 		pacing.flood_sent (winner, flood_time);
-		pacing.directed_sent (winner, directed_time);
+		pacing.broadcast_sent (winner, broadcast_time);
 		ASSERT_FALSE (pacing.due_flood (winner, check_time));
-		ASSERT_TRUE (pacing.due_directed (winner, check_time));
+		ASSERT_TRUE (pacing.due_broadcast (winner, check_time));
 	}
 }
 

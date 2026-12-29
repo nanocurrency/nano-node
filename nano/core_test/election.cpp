@@ -112,7 +112,7 @@ TEST (election, sealed_after_expiry)
 	ASSERT_EQ (0, election->voter_count ());
 }
 
-// A sealed election only ever moves from confirmed to expired confirmed: cancellation, activation and confirmation leave every sealed state as it is
+// A sealed election never moves again: cancellation, activation, confirmation and ticks leave every sealed state as it is
 TEST (election, sealed_state_transitions)
 {
 	nano::test::system system (1);
@@ -121,7 +121,7 @@ TEST (election, sealed_state_transitions)
 		return std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, 42);
 	};
 
-	// Confirmed only expires on its next tick
+	// Confirmed stays confirmed, a tick only asks for its cleanup
 	auto confirmed = make_election ();
 	confirmed->force_confirm ();
 	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
@@ -129,26 +129,20 @@ TEST (election, sealed_state_transitions)
 	ASSERT_EQ (nano::election_state::confirmed, transition.previous);
 	ASSERT_EQ (nano::election_state::confirmed, transition.current);
 	ASSERT_FALSE (confirmed->transition_active ());
-	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
 	ASSERT_TRUE (confirmed->tick (std::chrono::steady_clock::now ()).cleanup);
-	ASSERT_EQ (nano::election_state::expired_confirmed, confirmed->state ());
-	transition = confirmed->cancel ();
-	ASSERT_EQ (nano::election_state::expired_confirmed, transition.previous);
-	ASSERT_EQ (nano::election_state::expired_confirmed, transition.current);
-	ASSERT_FALSE (confirmed->transition_active ());
-	ASSERT_EQ (nano::election_state::expired_confirmed, confirmed->state ());
+	ASSERT_EQ (nano::election_state::confirmed, confirmed->state ());
 	ASSERT_TRUE (confirmed->confirmed ());
 
-	// Expired unconfirmed stays expired
+	// Expired stays expired
 	auto expired = make_election ();
 	ASSERT_TRUE (expired->tick (std::chrono::steady_clock::now () + 10min).cleanup);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, expired->state ());
+	ASSERT_EQ (nano::election_state::expired, expired->state ());
 	transition = expired->cancel ();
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, transition.previous);
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, transition.current);
+	ASSERT_EQ (nano::election_state::expired, transition.previous);
+	ASSERT_EQ (nano::election_state::expired, transition.current);
 	ASSERT_FALSE (expired->transition_active ());
 	expired->force_confirm ();
-	ASSERT_EQ (nano::election_state::expired_unconfirmed, expired->state ());
+	ASSERT_EQ (nano::election_state::expired, expired->state ());
 
 	// Cancelled stays cancelled
 	auto cancelled = make_election ();
@@ -1255,4 +1249,39 @@ TEST (election, first_quorum_vote_keeps_pace)
 	ASSERT_EQ (2, election->get_status ().vote_broadcast_count);
 	election->tick (paced + interval);
 	ASSERT_EQ (3, election->get_status ().vote_broadcast_count);
+}
+
+/*
+ * An election that outlived its time to live expires as soon as its paced vote is asked for, on a node that casts votes and on one that does not.
+ * No vote is cast for it, while an election within its time to live casts its vote.
+ */
+TEST (election, overdue_expires_on_broadcast_vote)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.network_params.election.time_to_live = 1s;
+	auto & node = *system.add_node (config);
+
+	// Nothing ticks these elections, both outlive their time to live
+	auto silent = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	auto overdue = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	ASSERT_TIMELY (5s, overdue->duration () > config.network_params.election.time_to_live);
+
+	// Without a representative the node casts no vote, the election expires all the same
+	ASSERT_FALSE (node.is_voting ());
+	silent->broadcast_vote ();
+	ASSERT_TRUE (silent->failed ());
+
+	// With a representative the election expires instead of casting the vote that is due
+	system.wallet (0)->insert_adhoc (nano::dev::genesis_key.prv);
+	ASSERT_TIMELY (5s, node.is_voting ());
+	overdue->broadcast_vote ();
+	ASSERT_TRUE (overdue->failed ());
+	ASSERT_EQ (0, overdue->get_status ().vote_broadcast_count);
+
+	// An election that just started stays open and casts its vote
+	auto current = std::make_shared<nano::election> (node, nano::dev::genesis, nano::election_behavior::priority, /* bucket */ 0);
+	current->broadcast_vote ();
+	ASSERT_FALSE (current->failed ());
+	ASSERT_EQ (1, current->get_status ().vote_broadcast_count);
 }

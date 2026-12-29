@@ -558,7 +558,7 @@ void nano::active_elections::tick_elections (nano::unique_lock<nano::mutex> & lo
 					election->flood_sent (snapshot->winner->hash ());
 				}
 			}
-			if (actions.directed_broadcast)
+			if (actions.broadcast_block)
 			{
 				if (round.broadcast_block (*snapshot))
 				{
@@ -938,10 +938,9 @@ nano::stat::type nano::to_stat_type (nano::election_state state)
 			return nano::stat::type::active_elections_dropped;
 			break;
 		case election_state::confirmed:
-		case election_state::expired_confirmed:
 			return nano::stat::type::active_elections_confirmed;
 			break;
-		case election_state::expired_unconfirmed:
+		case election_state::expired:
 			return nano::stat::type::active_elections_timeout;
 			break;
 		case election_state::cancelled:

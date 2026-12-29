@@ -50,20 +50,20 @@ bool nano::election_pacing::is_first_flood () const
 	return floods == 0;
 }
 
-bool nano::election_pacing::due_directed (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const
+bool nano::election_pacing::due_broadcast (nano::block_hash const & winner, std::chrono::steady_clock::time_point now) const
 {
 	// The winner's flood goes first, the reps that still lack a vote get it directly once the flood had time to spread
 	if (!last_flood || winner != last_flood_hash || now < *last_flood + params.block_broadcast_delay)
 	{
 		return false;
 	}
-	return !last_directed || *last_directed + params.block_broadcast_interval < now || winner != last_directed_hash;
+	return !last_broadcast || *last_broadcast + params.block_broadcast_interval < now || winner != last_broadcast_hash;
 }
 
-void nano::election_pacing::directed_sent (nano::block_hash const & winner, std::chrono::steady_clock::time_point now)
+void nano::election_pacing::broadcast_sent (nano::block_hash const & winner, std::chrono::steady_clock::time_point now)
 {
-	last_directed = now;
-	last_directed_hash = winner;
+	last_broadcast = now;
+	last_broadcast_hash = winner;
 }
 
 bool nano::election_pacing::due_request (std::chrono::steady_clock::time_point now) const

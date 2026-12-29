@@ -736,8 +736,7 @@ enum class detail
 	// election_state
 	passive,
 	active,
-	expired_confirmed,
-	expired_unconfirmed,
+	expired,
 	cancelled,
 
 	// confirmation_type
