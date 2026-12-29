@@ -27,7 +27,6 @@
 #include <chrono>
 #include <deque>
 #include <future>
-#include <latch>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -355,26 +354,45 @@ TEST (ipc, stop_while_accepting)
 	nano::test::system system;
 	auto & node = *system.add_node ();
 	node.config.ipc_config->transport_tcp.enabled = true;
-	nano::node_rpc_config node_rpc_config;
+	auto const request = nano::ipc::prepare_request (nano::ipc::payload_encoding::json_v1, R"({"action": "block_count"})").to_bytes ();
 
-	std::size_t constexpr client_count = 3;
-	std::size_t closed = 0;
 	for (std::size_t round = 0; round < 25; ++round)
 	{
+		// Handling a request holds the server's only io thread until the gate opens
+		nano::test::shared_gate gate;
+		nano::node_rpc_config node_rpc_config;
+		node_rpc_config.set_request_callback ([gate] (boost::property_tree::ptree const &) {
+			gate.wait ();
+		});
 		node.config.ipc_config->transport_tcp.port = system.get_available_port ();
 		nano::ipc::ipc_server ipc (node, node_rpc_config);
-		boost::asio::ip::tcp::endpoint const endpoint{ boost::asio::ip::address_v6::loopback (), ipc.listening_tcp_port ().value () };
+		auto const port = ipc.listening_tcp_port ().value ();
 
 		// Declared before the clients, so an early exit disconnects the clients before waiting for the stop to finish
 		std::future<bool> stop;
+		boost::asio::io_context client_ctx;
+
+		// One client's request holds the io thread
+		auto holding_client = connect_client (client_ctx, port);
+		boost::asio::write (holding_client, boost::asio::buffer (request));
+		ASSERT_TIMELY_EQ (5s, 1, gate.waiting ());
 
 		// Accepting a client takes the next session id, which shows when the server is in the middle of it
-		// The rounds take turns in stopping the server at its first, second and third client
+		// The rounds take turns in stopping the server at the first, second and third client
+		std::size_t const client_count = 3;
 		auto const stop_id = ipc.id_dispenser.load () + 1 + round % client_count;
-		std::latch watching{ 1 };
-		stop = std::async (std::launch::async, [&ipc, &watching, stop_id] () {
-			watching.count_down ();
-			auto const deadline = std::chrono::steady_clock::now () + 5s;
+
+		// Meanwhile more clients connect and wait to be accepted
+		std::deque<boost::asio::ip::tcp::socket> clients;
+		for (std::size_t i = 0; i < client_count; ++i)
+		{
+			clients.push_back (connect_client (client_ctx, port));
+		}
+
+		// The io thread is let go to accept the waiting clients, and the server is stopped in the middle of that
+		stop = std::async (std::launch::async, [&ipc, gate, stop_id] () {
+			gate.open ();
+			auto const deadline = std::chrono::steady_clock::now () + 5s * nano::test::deadline_scaling_factor ();
 			while (ipc.id_dispenser < stop_id && std::chrono::steady_clock::now () < deadline)
 			{
 			}
@@ -382,50 +400,20 @@ TEST (ipc, stop_while_accepting)
 			ipc.stop ();
 			return accepting;
 		});
-		watching.wait ();
 
-		// The clients connect right after one another, and one that comes too late is refused
-		boost::asio::io_context client_ctx;
-		std::deque<boost::asio::ip::tcp::socket> clients;
-		std::array<bool, client_count> connected{};
-		for (std::size_t i = 0; i < client_count; ++i)
-		{
-			clients.emplace_back (client_ctx).async_connect (endpoint, [&connected, i] (boost::system::error_code const & ec) {
-				connected[i] = !ec;
-			});
-		}
-
-		// The server stops in the middle of accepting, while the clients keep their connections
-		auto const deadline = std::chrono::steady_clock::now () + 5s;
-		while (stop.wait_for (0s) != std::future_status::ready && std::chrono::steady_clock::now () < deadline)
-		{
-			client_ctx.poll ();
-		}
-		ASSERT_TIMELY_EQ (5s, stop.wait_for (0s), std::future_status::ready);
+		// The server stops while the clients keep their connections
+		ASSERT_TIMELY_EQ (10s, stop.wait_for (0s), std::future_status::ready);
 		ASSERT_TRUE (stop.get ());
 
-		// Give up on the clients that did not get through, being refused can take seconds on Windows
-		for (std::size_t i = 0; i < client_count; ++i)
-		{
-			if (!connected[i])
-			{
-				clients[i].close ();
-			}
-		}
-
 		// None of the connections outlives the server
-		for (std::size_t i = 0; i < client_count; ++i)
+		for (auto & client : clients)
 		{
-			if (connected[i])
-			{
-				ASSERT_TRUE (await_close (client_ctx, clients[i]));
-				++closed;
-			}
+			// Linux can drop a connection without telling the client, which then gets the reset only once it sends something
+			boost::system::error_code ec_ignored;
+			boost::asio::write (client, boost::asio::buffer ("N", 1), ec_ignored);
+			ASSERT_TRUE (await_close (client_ctx, client));
 		}
 	}
-
-	// Some of the clients did get through
-	ASSERT_GT (closed, 0);
 }
 
 /*
