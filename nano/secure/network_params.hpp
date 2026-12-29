@@ -108,7 +108,10 @@ struct election_constants final
 	unsigned quorum_percent{ 67 }; // Percent of the online weight that confirms a block
 };
 
+// Work thresholds of the network with the given type
 nano::work_thresholds work_thresholds_for_network (nano::network_type);
+// Reads a genesis block from its JSON form, giving null when the text is not a block that names its account
+std::shared_ptr<nano::block> try_parse_genesis_block (std::string const & text);
 
 /** Constants whose value depends on the active network */
 class network_params

@@ -9486,3 +9486,23 @@ TEST (rpc, wallet_create_refused)
 	ASSERT_EQ (std::error_code (nano::error_wallet::wallet_create_failed).message (), response.get<std::string> ("error"));
 	ASSERT_EQ (0, response.count ("wallet"));
 }
+
+/*
+ * A wallet id is a hex number, which has no sign, so a request that gives a lone minus sign or a negative number as its wallet id is answered with a bad wallet number error
+ */
+TEST (rpc, wallet_id_sign)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node);
+
+	// Neither text reaches the wallet lookup, which would answer that the wallet is not found
+	for (std::string const text : { "-", "-5" })
+	{
+		boost::property_tree::ptree request;
+		request.put ("action", "wallet_info");
+		request.put ("wallet", text);
+		auto const response = wait_response (system, rpc_ctx, request);
+		ASSERT_EQ ("Bad wallet number", response.get<std::string> ("error", "")) << "\"" << text << "\"";
+	}
+}

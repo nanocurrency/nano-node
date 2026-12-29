@@ -5,6 +5,8 @@
 
 #include <boost/property_tree/json_parser.hpp>
 
+#include <cstdlib>
+#include <iostream>
 #include <limits>
 #include <sstream>
 
@@ -60,6 +62,20 @@ std::shared_ptr<nano::block> parse_block_from_genesis_data (std::string const & 
 	std::stringstream istream (genesis_data_a);
 	boost::property_tree::read_json (istream, tree);
 	return nano::deserialize_block_json (tree);
+}
+
+// Parses text that an environment variable can replace, or exits with an error that names the variable
+template <typename Parser>
+auto parse_or_exit (char const * variable, std::string const & text, Parser const & try_parse)
+{
+	auto value = try_parse (text);
+	if (!value)
+	{
+		// Runs before main, where logging is not set up yet and an exception may go unreported
+		std::cerr << "Invalid " << variable << ": " << text << std::endl;
+		std::exit (1);
+	}
+	return value;
 }
 }
 
@@ -134,11 +150,11 @@ nano::ledger_constants::ledger_constants (nano::network_type network_type) :
 	zero_key{ nano::raw_key{ 0 } },
 	nano_beta_account{ beta_public_key_data },
 	nano_live_account{ live_public_key_data },
-	nano_test_account{ test_public_key_data },
+	nano_test_account{ parse_or_exit ("NANO_TEST_GENESIS_PUB", test_public_key_data, nano::try_parse_public_key).value () },
 	nano_dev_genesis{ parse_block_from_genesis_data (dev_genesis_data) },
 	nano_beta_genesis{ parse_block_from_genesis_data (beta_genesis_data) },
 	nano_live_genesis{ parse_block_from_genesis_data (live_genesis_data) },
-	nano_test_genesis{ parse_block_from_genesis_data (test_genesis_data) },
+	nano_test_genesis{ parse_or_exit ("NANO_TEST_GENESIS_BLOCK", test_genesis_data, nano::try_parse_genesis_block) },
 	genesis_amount{ std::numeric_limits<nano::uint128_t>::max () },
 	burn_account{ nano::account{ 0 } }
 {
@@ -267,4 +283,27 @@ nano::bootstrap_constants::bootstrap_constants (nano::network_constants const & 
 	lazy_destinations_retry_limit = network_constants.is_dev_network () ? 1 : frontier_retry_limit / 4;
 	gap_cache_bootstrap_start_interval = network_constants.is_dev_network () ? std::chrono::milliseconds (5) : std::chrono::milliseconds (30 * 1000);
 	default_frontiers_age_seconds = network_constants.is_dev_network () ? 1 : 24 * 60 * 60; // 1 second for dev network, 24 hours for live/beta
+}
+
+/*
+ *
+ */
+
+std::shared_ptr<nano::block> nano::try_parse_genesis_block (std::string const & text)
+{
+	try
+	{
+		auto block = parse_block_from_genesis_data (text);
+
+		// The ledger starts with the account the block names
+		if (block->account_field ().has_value ())
+		{
+			return block;
+		}
+	}
+	catch (boost::property_tree::ptree_error const &)
+	{
+		// Not JSON, or not a block
+	}
+	return nullptr;
 }
