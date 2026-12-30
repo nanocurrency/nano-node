@@ -113,7 +113,12 @@ auto nano::transport::tcp_server::serve (nano::transport::connect_callback conne
 	} };
 
 	// The handshake comes first, and whoever started the connection hears how it ended before anything else happens on it
-	auto const handshake = co_await guarded (perform_handshake ());
+	// It gets a limited time, and running out of it is one more error that cuts it short
+	auto const handshake = co_await guarded (socket->with_deadline (node.config.tcp->handshake_timeout, perform_handshake ()));
+	if (!handshake && handshake.error () == asio::error::timed_out)
+	{
+		node.stats.inc (nano::stat::type::tcp_server, nano::stat::detail::handshake_timeout);
+	}
 	if (connect_callback)
 	{
 		connect_callback (get_remote_endpoint (), to_error_code (handshake));

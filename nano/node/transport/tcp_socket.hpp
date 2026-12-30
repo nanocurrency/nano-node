@@ -18,6 +18,7 @@ namespace nano::transport
 enum class socket_deadline
 {
 	connect, // The connect of a socket that starts out unconnected
+	phase, // A stretch of reads and writes run under `tcp_socket::with_deadline`
 	receive, // The read in progress
 	send, // The write in progress
 	receive_silence, // The time since data last arrived
@@ -51,13 +52,14 @@ public:
 	bool has_connected () const;
 	bool has_timed_out () const;
 
-	std::chrono::steady_clock::time_point get_time_connected () const;
-
 public:
 	// Reads `size` bytes into the buffer, failing unless all of them arrive; runs on the socket's strand
 	asio::awaitable<nano::io_result<void>> co_read (nano::shared_buffer, size_t size);
 	// Writes `size` bytes from the buffer, failing unless all of them are sent; runs on the socket's strand
 	asio::awaitable<nano::io_result<void>> co_write (nano::shared_buffer, size_t size);
+	// Runs a stretch of reads and writes with a time limit of its own: when it runs out the socket closes and the stretch ends with timed_out; runs on the socket's strand
+	template <typename Value>
+	asio::awaitable<nano::io_result<Value>> with_deadline (std::chrono::seconds timeout, asio::awaitable<nano::io_result<Value>> phase);
 
 	// Adapters for callback style code, an empty error code reports success
 	void async_connect (nano::endpoint endpoint, std::function<void (boost::system::error_code const &)> callback);
@@ -114,8 +116,6 @@ private:
 	std::atomic<bool> error{ false };
 	std::atomic<bool> timed_out{ false };
 
-	std::atomic<std::chrono::steady_clock::time_point> time_connected{};
-
 	// Guard against conflicting concurrent async operations
 	std::atomic<bool> connect_in_progress{ false };
 	std::atomic<bool> read_in_progress{ false };
@@ -129,4 +129,10 @@ public: // Logging
 
 // The stat a time limit that ran out is counted under
 nano::stat::detail to_stat_detail (nano::transport::socket_deadline);
+}
+
+template <typename Value>
+auto nano::transport::tcp_socket::with_deadline (std::chrono::seconds timeout, asio::awaitable<nano::io_result<Value>> phase) -> asio::awaitable<nano::io_result<Value>>
+{
+	return watchdog.timed (nano::transport::socket_deadline::phase, timeout, std::move (phase));
 }

@@ -437,6 +437,7 @@ enum class detail
 	timeout_send,
 	timeout_connect,
 	timeout_silence,
+	timeout_phase,
 
 	// tcp_listener
 	accept_success,

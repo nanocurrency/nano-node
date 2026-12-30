@@ -139,9 +139,9 @@ TEST (tcp_listener, handshake_timeout)
 	nano::test::peer peer{ node };
 	ASSERT_TIMELY_EQ (5s, 1, node.tcp_listener.connection_count ());
 
-	// The listener closes the connection for the timeout
+	// The node closes the connection for the timeout
 	ASSERT_TIMELY (10s, !peer.alive ());
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::handshake_timeout));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_server, nano::stat::detail::handshake_timeout));
 	ASSERT_TIMELY_EQ (5s, 0, node.tcp_listener.connection_count ());
 }
 
@@ -163,7 +163,7 @@ TEST (tcp_listener, handshake_timeout_after_query)
 
 	// The node waits for a response that never comes, until the timeout closes the connection
 	ASSERT_TIMELY (10s, !peer.alive ());
-	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::handshake_timeout));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_server, nano::stat::detail::handshake_timeout));
 	ASSERT_TIMELY_EQ (5s, 0, node.tcp_listener.connection_count ());
 }
 
@@ -812,4 +812,31 @@ TEST (tcp_listener, connect_callback_reports_late_refusal)
 	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::connect_success, nano::stat::dir::out));
 	ASSERT_EQ (1, node.tcp_listener.connection_count (nano::transport::connection_type::outbound));
 	ASSERT_EQ (1, reports.value ());
+}
+
+/*
+ * A handshake the peer never answers runs out of time, and the connect callback names the timeout once the connection is closed
+ */
+TEST (tcp_listener, connect_callback_reports_handshake_timeout)
+{
+	nano::test::system system;
+	// A handshake gets two seconds
+	nano::node_config node_config = system.default_config ();
+	node_config.tcp->handshake_timeout = 2s;
+	auto node = system.add_node (node_config);
+
+	// A listening peer nobody accepts from: the connection is made and the node's query stays unanswered
+	nano::test::peer_listener listener{ *node };
+	auto const target = listener.endpoint ();
+	nano::test::shared_result<std::error_code> result;
+	node->tcp_listener.connect (target.address (), target.port (), [result] (nano::tcp_endpoint const &, std::error_code ec) {
+		result.set (ec);
+	});
+
+	// The node gives up on the handshake and the callback hears why
+	ASSERT_TIMELY (10s, result.is_set ());
+	auto const [ec] = result.get ();
+	ASSERT_EQ (std::errc::timed_out, ec);
+	ASSERT_EQ (1, node->stats.count (nano::stat::type::tcp_server, nano::stat::detail::handshake_timeout));
+	ASSERT_EQ (0, node->network.size ());
 }

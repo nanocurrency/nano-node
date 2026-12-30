@@ -35,8 +35,7 @@ nano::transport::tcp_socket::tcp_socket (nano::node & node_a, asio::ip::tcp::soc
 	raw_socket{ std::move (raw_socket_a) },
 	remote_endpoint{ remote_endpoint_a },
 	endpoint_type{ endpoint_type_a },
-	connected{ true },
-	time_connected{ std::chrono::steady_clock::now () }
+	connected{ true }
 {
 	// Best effort, this side's endpoint does not depend on the peer still being there
 	boost::system::error_code ec_ignored;
@@ -187,8 +186,9 @@ void nano::transport::tcp_socket::on_deadline (nano::transport::socket_deadline 
 			node.stats.inc (nano::stat::type::tcp, nano::stat::detail::tcp_silent_connection_drop, nano::stat::dir::in);
 		}
 		break;
-		// A connect that ran out of time has no drop counter
+		// A connect and a phase that ran out of time have no drop counter
 		case socket_deadline::connect:
+		case socket_deadline::phase:
 			break;
 	}
 
@@ -229,7 +229,6 @@ auto nano::transport::tcp_socket::co_connect_impl (nano::endpoint endpoint) -> a
 	remote_endpoint = raw_socket.remote_endpoint (ec_ignored);
 
 	connected = true; // Mark as connected
-	time_connected = std::chrono::steady_clock::now ();
 
 	// From here on the connection has to carry traffic in both directions
 	watchdog.set (socket_deadline::receive_silence, node.config.tcp->silent_timeout);
@@ -396,11 +395,6 @@ bool nano::transport::tcp_socket::has_timed_out () const
 	return timed_out;
 }
 
-std::chrono::steady_clock::time_point nano::transport::tcp_socket::get_time_connected () const
-{
-	return time_connected;
-}
-
 void nano::transport::tcp_socket::operator() (nano::object_stream & obs) const
 {
 	obs.write ("remote_endpoint", remote_endpoint);
@@ -419,6 +413,8 @@ nano::stat::detail nano::transport::to_stat_detail (nano::transport::socket_dead
 	{
 		case socket_deadline::connect:
 			return nano::stat::detail::timeout_connect;
+		case socket_deadline::phase:
+			return nano::stat::detail::timeout_phase;
 		case socket_deadline::receive:
 			return nano::stat::detail::timeout_receive;
 		case socket_deadline::send:

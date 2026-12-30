@@ -237,7 +237,6 @@ void nano::transport::tcp_listener::timeout ()
 
 	auto const now = std::chrono::steady_clock::now ();
 	auto const connect_cutoff = now - config.connect_timeout;
-	auto const handshake_cutoff = now - config.handshake_timeout;
 
 	// Cancel timed out attempts
 	for (auto const & attempt : index.list_attempts ())
@@ -250,20 +249,6 @@ void nano::transport::tcp_listener::timeout ()
 			nano::log::seconds_delta (attempt.start));
 
 			attempt.task->cancel (); // Cancel is non-blocking and will return immediately, safe to call under lock
-		}
-	}
-
-	// Cancel too long handshakes
-	for (auto const & connection : index.list_connections ())
-	{
-		if (connection.socket->type () == nano::transport::socket_type::undefined && connection.socket->get_time_connected () < handshake_cutoff)
-		{
-			stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::handshake_timeout);
-			logger.debug (nano::log::type::tcp_listener, "Handshake timed out: {} (connected {}s ago)",
-			connection.endpoint,
-			nano::log::seconds_delta (connection.socket->get_time_connected ()));
-
-			connection.socket->async_close (); // Schedule socket close, this is non-blocking, safe to call under lock
 		}
 	}
 }
