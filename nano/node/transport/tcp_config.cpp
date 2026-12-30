@@ -14,7 +14,7 @@ nano::error nano::transport::tcp_config::serialize (nano::tomlconfig & toml) con
 	toml.put ("io_timeout", io_timeout.count (), "Timeout for TCP I/O operations in seconds. Use 0 to disable timeout. \ntype:seconds");
 	toml.put ("silent_timeout", silent_timeout.count (), "Timeout for silent TCP connections in seconds. Use 0 to disable timeout. \ntype:seconds");
 	toml.put ("reconnect_cooldown", reconnect_cooldown.count (), "Time a closed connection keeps counting toward the per IP and per subnetwork connection limits, in seconds. Use 0 to disable. \ntype:seconds");
-	toml.put ("checkup_interval", checkup_interval.count (), "Interval for checking health of TCP connections in seconds. \ntype:seconds");
+	toml.put ("checkup_interval", checkup_interval.count (), "Interval for checking the timeouts of TCP connections in seconds. Use 0 to never check them, which disables the handshake, I/O and silent timeouts. \ntype:seconds");
 
 	return toml.get_error ();
 }

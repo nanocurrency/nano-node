@@ -39,6 +39,6 @@ public:
 	std::chrono::seconds io_timeout{ 30 }; // How long a single read or write may stall, 0 disables
 	std::chrono::seconds silent_timeout{ 30 }; // How long a connection may carry no traffic at all, 0 disables
 	std::chrono::seconds reconnect_cooldown{ 60 }; // Time a closed connection keeps counting toward the per IP and per subnetwork limits, 0 disables
-	std::chrono::seconds checkup_interval{ 5 }; // How often a socket checks its timeouts
+	std::chrono::seconds checkup_interval{ 5 }; // How often a socket checks its timeouts, 0 never checks them
 };
 }

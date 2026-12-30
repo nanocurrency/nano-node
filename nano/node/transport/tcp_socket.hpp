@@ -2,6 +2,7 @@
 
 #include <nano/lib/asio.hpp>
 #include <nano/lib/async.hpp>
+#include <nano/lib/async_watchdog.hpp>
 #include <nano/lib/network_types.hpp>
 #include <nano/node/fwd.hpp>
 #include <nano/node/transport/common.hpp>
@@ -13,6 +14,16 @@
 
 namespace nano::transport
 {
+// What each time limit of a socket bounds; the socket closes when one of them runs out
+enum class socket_deadline
+{
+	connect, // The connect of a socket that starts out unconnected
+	receive, // The read in progress
+	send, // The write in progress
+	receive_silence, // The time since data last arrived
+	send_silence, // The time since data was last sent
+};
+
 class tcp_socket final : public std::enable_shared_from_this<tcp_socket>
 {
 public:
@@ -40,7 +51,6 @@ public:
 	bool has_connected () const;
 	bool has_timed_out () const;
 
-	std::chrono::steady_clock::time_point get_time_created () const;
 	std::chrono::steady_clock::time_point get_time_connected () const;
 
 public:
@@ -82,15 +92,17 @@ private:
 	// Closes the socket on its strand, failing only with the error of the close itself
 	nano::io_result<void> close_impl ();
 
+	// Runs the watchdog, and closes the socket however that ends, an exception included
 	asio::awaitable<void> ongoing_checkup ();
-	asio::awaitable<void> run_checkup ();
-	bool checkup ();
+	// Closes the socket for a time limit that ran out, and counts it
+	void on_deadline (nano::transport::socket_deadline);
 
 private:
 	nano::node & node;
 
 	nano::async::strand strand;
 	nano::async::task task;
+	nano::async::watchdog<nano::transport::socket_deadline> watchdog; // The socket's time limits, checked every `tcp_config::checkup_interval`
 	asio::ip::tcp::socket raw_socket;
 
 	nano::endpoint remote_endpoint;
@@ -102,7 +114,6 @@ private:
 	std::atomic<bool> error{ false };
 	std::atomic<bool> timed_out{ false };
 
-	std::chrono::steady_clock::time_point const time_created{ std::chrono::steady_clock::now () };
 	std::atomic<std::chrono::steady_clock::time_point> time_connected{};
 
 	// Guard against conflicting concurrent async operations
@@ -112,15 +123,10 @@ private:
 
 	std::atomic<nano::transport::socket_type> type_m{ nano::transport::socket_type::undefined };
 
-private: // Accessed only from strand
-	// Using a low-resolution clock to track timeouts to avoid system clock overhead
-	uint64_t timestamp{ 1 };
-	uint64_t read_timestamp{ 0 };
-	uint64_t write_timestamp{ 0 };
-	uint64_t last_send{ 0 };
-	uint64_t last_receive{ 0 };
-
 public: // Logging
 	void operator() (nano::object_stream &) const;
 };
+
+// The stat a time limit that ran out is counted under
+nano::stat::detail to_stat_detail (nano::transport::socket_deadline);
 }

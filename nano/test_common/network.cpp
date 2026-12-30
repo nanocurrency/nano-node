@@ -69,6 +69,32 @@ uint16_t nano::test::pick_free_port ()
 	return port;
 }
 
+std::optional<nano::endpoint> nano::test::unanswered_endpoint ()
+{
+	// A documentation address (RFC 5737), which no network assigns, so nothing can answer a connect to it
+	nano::endpoint const endpoint{ boost::asio::ip::make_address_v6 ("::ffff:192.0.2.1"), /* port */ 1234 };
+
+	// A network may still turn the connect down by itself, which shows within moments
+	boost::asio::io_context io_ctx;
+	boost::asio::ip::tcp::socket socket{ io_ctx };
+	bool answered{ false };
+	socket.async_connect (endpoint, [&answered] (boost::system::error_code const &) {
+		answered = true;
+	});
+	io_ctx.run_for (500ms);
+
+	if (answered)
+	{
+		// Turned down, so a connect here does not stay pending
+		return std::nullopt;
+	}
+	else
+	{
+		// Still waiting for its answer, as a later connect will
+		return endpoint;
+	}
+}
+
 void nano::test::saturate_network (nano::node & node, nano::transport::traffic_type type)
 {
 	for (auto const & channel : node.network.list ())
