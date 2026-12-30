@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nano Wallet
+GenericName=Wallet
+Comment=Nano cryptocurrency wallet
+Exec=nano_wallet
+Icon=nano
+Terminal=false
+Categories=Office;Finance;
