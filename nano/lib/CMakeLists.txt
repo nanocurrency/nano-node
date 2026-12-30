@@ -28,6 +28,8 @@ add_library(
   asio.cpp
   assert.hpp
   assert.cpp
+  async_deadlines.hpp
+  async_watchdog.hpp
   background_pacer.hpp
   background_pacer.cpp
   blake2b.hpp
