@@ -96,6 +96,13 @@ void nano::transport::tcp_socket::async_close (std::function<void (boost::system
 	});
 }
 
+auto nano::transport::tcp_socket::co_close () -> asio::awaitable<nano::io_result<void>>
+{
+	debug_assert (strand.running_in_this_thread ());
+
+	co_return close_impl ();
+}
+
 auto nano::transport::tcp_socket::close_impl () -> nano::io_result<void>
 {
 	debug_assert (strand.running_in_this_thread ());
@@ -199,34 +206,64 @@ void nano::transport::tcp_socket::on_deadline (nano::transport::socket_deadline 
 	close_impl ();
 }
 
-// TODO: This is only used in tests, remove it, this creates untracked socket
-auto nano::transport::tcp_socket::co_connect_impl (nano::endpoint endpoint) -> asio::awaitable<nano::io_result<void>>
+auto nano::transport::tcp_socket::co_connect (nano::endpoint endpoint) -> asio::awaitable<nano::io_result<void>>
 {
 	debug_assert (strand.running_in_this_thread ());
 	debug_assert (endpoint_type == socket_endpoint::client);
+
+	// A closed socket stays closed, where a connect would open it again
+	if (closed)
+	{
+		co_return asio::error::operation_aborted;
+	}
+
 	debug_assert (!raw_socket.is_open ());
 	debug_assert (connect_in_progress.exchange (true) == false);
 
-	auto const result = co_await watchdog.timed (socket_deadline::connect, node.config.tcp->connect_timeout, raw_socket.async_connect (endpoint, nano::async::use_result));
+	// Until the peer answers, the endpoint asked for stands for it
+	remote_endpoint = endpoint;
+
+	node.stats.inc (nano::stat::type::tcp_socket, nano::stat::detail::connect_initiate);
+
+	auto const reported = co_await watchdog.timed (socket_deadline::connect, node.config.tcp->connect_timeout, raw_socket.async_connect (endpoint, nano::async::use_result));
 	debug_assert (connect_in_progress.exchange (false) == true);
 
-	if (!result)
+	// What kept the socket from connecting, nothing once it is connected
+	boost::system::error_code failure;
+	nano::endpoint peer;
+	if (closed && !timed_out)
+	{
+		// A close ends the connect of a socket closed meanwhile, whatever the connect itself reports: closing can make a pending connect look answered
+		failure = asio::error::operation_aborted;
+	}
+	else if (!reported)
+	{
+		// The connect failed, or ran out of time
+		failure = reported.error ();
+	}
+	else
+	{
+		// The peer is whoever answered, which need not be the endpoint asked for; one that is gone already cannot be named, and there is no connection with it
+		peer = raw_socket.remote_endpoint (failure);
+	}
+
+	if (failure)
 	{
 		node.stats.inc (nano::stat::type::tcp, nano::stat::detail::tcp_connect_error);
 		node.stats.inc (nano::stat::type::tcp_socket, nano::stat::detail::connect_error);
-		node.stats.inc (nano::stat::type::tcp_socket_connect_ec, nano::to_stat_detail (result.error ()));
-		node.logger.debug (nano::log::type::tcp_socket, "Failed to connect to: {} ({})", endpoint, result.error ());
+		node.stats.inc (nano::stat::type::tcp_socket_connect_ec, nano::to_stat_detail (failure));
+		node.logger.debug (nano::log::type::tcp_socket, "Failed to connect to: {} ({})", endpoint, failure);
 
 		error = true;
 		close_impl ();
 
-		co_return result;
+		co_return failure;
 	}
 
-	// Best effort to get the endpoints
+	// Best effort, this side's endpoint does not depend on the peer still being there
 	boost::system::error_code ec_ignored;
 	local_endpoint = raw_socket.local_endpoint (ec_ignored);
-	remote_endpoint = raw_socket.remote_endpoint (ec_ignored);
+	remote_endpoint = peer;
 
 	connected = true; // Mark as connected
 
@@ -239,12 +276,12 @@ auto nano::transport::tcp_socket::co_connect_impl (nano::endpoint endpoint) -> a
 	node.logger.debug (nano::log::type::tcp_socket, "Successfully connected to: {} from local: {}",
 	remote_endpoint, local_endpoint);
 
-	co_return result;
+	co_return nano::io_success ();
 }
 
 void nano::transport::tcp_socket::async_connect (nano::endpoint endpoint, std::function<void (boost::system::error_code const &)> callback)
 {
-	spawn_for_callback (co_connect_impl (endpoint), std::move (callback));
+	spawn_for_callback (co_connect (endpoint), std::move (callback));
 }
 
 void nano::transport::tcp_socket::spawn_for_callback (asio::awaitable<nano::io_result<void>> operation, std::function<void (boost::system::error_code const &)> callback)
@@ -265,7 +302,7 @@ void nano::transport::tcp_socket::spawn_for_callback (asio::awaitable<nano::io_r
 
 boost::system::error_code nano::transport::tcp_socket::blocking_connect (nano::endpoint endpoint)
 {
-	auto fut = asio::co_spawn (strand, co_connect_impl (endpoint), asio::use_future);
+	auto fut = asio::co_spawn (strand, co_connect (endpoint), asio::use_future);
 	fut.wait (); // Blocking call
 	auto const result = fut.get ();
 	return result.error (); // Empty on success

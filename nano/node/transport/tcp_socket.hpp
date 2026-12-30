@@ -53,6 +53,8 @@ public:
 	bool has_timed_out () const;
 
 public:
+	// Connects an unconnected socket to the endpoint within the connect timeout; a socket closed before or during the connect fails with operation_aborted; runs on the socket's strand
+	asio::awaitable<nano::io_result<void>> co_connect (nano::endpoint endpoint);
 	// Reads `size` bytes into the buffer, failing unless all of them arrive; runs on the socket's strand
 	asio::awaitable<nano::io_result<void>> co_read (nano::shared_buffer, size_t size);
 	// Writes `size` bytes from the buffer, failing unless all of them are sent; runs on the socket's strand
@@ -60,6 +62,8 @@ public:
 	// Runs a stretch of reads and writes with a time limit of its own: when it runs out the socket closes and the stretch ends with timed_out; runs on the socket's strand
 	template <typename Value>
 	asio::awaitable<nano::io_result<Value>> with_deadline (std::chrono::seconds timeout, asio::awaitable<nano::io_result<Value>> phase);
+	// Closes the socket, failing only with the error of the close itself; runs on the socket's strand
+	asio::awaitable<nano::io_result<void>> co_close ();
 
 	// Adapters for callback style code, an empty error code reports success
 	void async_connect (nano::endpoint endpoint, std::function<void (boost::system::error_code const &)> callback);
@@ -72,8 +76,6 @@ public:
 	boost::system::error_code blocking_write (nano::shared_buffer, size_t size);
 
 private:
-	asio::awaitable<nano::io_result<void>> co_connect_impl (nano::endpoint endpoint);
-
 	// Runs an operation for the callback adapters, closing the socket if it throws
 	void spawn_for_callback (asio::awaitable<nano::io_result<void>>, std::function<void (boost::system::error_code const &)> callback);
 

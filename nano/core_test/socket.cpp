@@ -1,3 +1,4 @@
+#include <nano/lib/config.hpp>
 #include <nano/lib/files.hpp>
 #include <nano/lib/thread_runner.hpp>
 #include <nano/messages/messages.hpp>
@@ -403,4 +404,71 @@ TEST (socket, handed_over_closed)
 
 	// Closing it is harmless
 	socket->close ();
+}
+
+/*
+ * A socket that connects by itself knows both ends of its connection, and names the endpoint it connected to as its peer
+ */
+TEST (socket, connect)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// A listener that takes the connection
+	nano::test::peer_listener listener{ node };
+	auto const socket = std::make_shared<nano::transport::tcp_socket> (node);
+	ASSERT_FALSE (socket->has_connected ());
+	ASSERT_FALSE (socket->blocking_connect (listener.endpoint ()));
+
+	// The socket is connected, with the listener as its peer
+	ASSERT_TRUE (socket->has_connected ());
+	ASSERT_TRUE (socket->alive ());
+	ASSERT_EQ (listener.endpoint (), socket->get_remote_endpoint ());
+	ASSERT_NE (0, socket->get_local_endpoint ().port ());
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_socket, nano::stat::detail::connect_success));
+}
+
+/*
+ * A closed socket does not connect: the connect fails at once and leaves the socket closed
+ */
+TEST (socket, connect_after_close)
+{
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// A listener that would take the connection, and a socket that was closed before it connected
+	nano::test::peer_listener listener{ node };
+	auto const socket = std::make_shared<nano::transport::tcp_socket> (node);
+	socket->close ();
+	ASSERT_FALSE (socket->alive ());
+
+	// The connect is refused before anything is opened for it
+	ASSERT_EQ (boost::asio::error::operation_aborted, socket->blocking_connect (listener.endpoint ()));
+	ASSERT_FALSE (socket->alive ());
+	ASSERT_FALSE (socket->has_connected ());
+	ASSERT_EQ (0, node.stats.count (nano::stat::type::tcp_socket, nano::stat::detail::connect_error));
+}
+
+/*
+ * The peer of a connected socket is whoever answered its connect, which need not be the endpoint the socket was asked to connect to:
+ * a connect to the unspecified address reaches this machine, and the socket then names the loopback address that answered
+ */
+TEST (socket, connect_names_answering_peer)
+{
+	if (nano::is_windows_build ())
+	{
+		GTEST_SKIP () << "Windows does not connect to the unspecified address";
+	}
+
+	nano::test::system system;
+	auto & node = *system.add_node ();
+
+	// A listener on the loopback address is reached through the unspecified address
+	nano::test::peer_listener listener{ node };
+	nano::endpoint const unspecified{ boost::asio::ip::address_v6::any (), listener.endpoint ().port () };
+	auto const socket = std::make_shared<nano::transport::tcp_socket> (node);
+	ASSERT_FALSE (socket->blocking_connect (unspecified));
+
+	// The socket names the listener that answered
+	ASSERT_EQ (listener.endpoint (), socket->get_remote_endpoint ());
 }

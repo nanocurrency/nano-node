@@ -252,7 +252,7 @@ TEST (tcp_listener_index, cooldown_disabled)
 }
 
 /*
- * Outbound connects in flight are capped per IP and in total: a second attempt to an address is refused while the first is listed, the total cap refuses any further address, and both free up as attempts are erased without ever counting as connections
+ * Outbound connects in flight are capped per IP and in total: a second attempt to an address is refused while the first is recorded, the total cap refuses any further address, and both free up as attempts are erased without ever counting as connections
  */
 TEST (tcp_listener_index, attempts)
 {
@@ -266,20 +266,16 @@ TEST (tcp_listener_index, attempts)
 
 	// One attempt to an address uses up its per IP allowance
 	ASSERT_EQ (index.check_attempt (peer1.address ()), result::accepted);
-	index.insert_attempt (peer1, nullptr, origin);
+	index.insert_attempt (peer1, nullptr, nullptr);
 	ASSERT_EQ (index.attempt_count (), 1);
 	ASSERT_EQ (index.count_attempts (peer1.address ()), 1);
 	ASSERT_EQ (index.check_attempt (peer1.address ()), result::max_attempts_per_ip);
 	ASSERT_EQ (index.check_attempt (peer2.address ()), result::accepted);
 
-	// A second address fills the total cap for any third, both are listed with their start
-	index.insert_attempt (peer2, nullptr, origin + 1s);
+	// A second address fills the total cap for any third
+	index.insert_attempt (peer2, nullptr, nullptr);
 	ASSERT_EQ (index.attempt_count (), 2);
 	ASSERT_EQ (index.check_attempt (peer3.address ()), result::max_attempts);
-	auto const listed = index.list_attempts ();
-	ASSERT_EQ (listed.size (), 2);
-	ASSERT_EQ (listed.front ().endpoint, peer1);
-	ASSERT_EQ (listed.back ().start, origin + 1s);
 
 	// Erasing an attempt hands it back and frees both its address and the total
 	auto const erased = index.erase_attempts_if (to (peer1));
@@ -312,7 +308,7 @@ TEST (tcp_listener_index, clear)
 
 	// One entry of each kind, each of them filling a limit
 	index.insert (connection_type::inbound, peer1, nullptr, nullptr);
-	index.insert_attempt (peer2, nullptr, origin);
+	index.insert_attempt (peer2, nullptr, nullptr);
 	index.insert (connection_type::inbound, peer2, nullptr, nullptr);
 	ASSERT_EQ (index.erase_if (to (peer2), origin).size (), 1);
 	ASSERT_EQ (index.check (connection_type::inbound, peer1.address ()), result::max_per_ip);
