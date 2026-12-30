@@ -432,12 +432,12 @@ enum class detail
 	tcp_write_error,
 
 	// tcp_socket
-	unhealthy,
 	already_closed,
 	timeout_receive,
 	timeout_send,
 	timeout_connect,
 	timeout_silence,
+	timeout_phase,
 
 	// tcp_listener
 	accept_success,

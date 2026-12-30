@@ -76,8 +76,8 @@ public:
 	{
 		nano::tcp_endpoint endpoint; // Endpoint being connected to
 		asio::ip::address address; // Its normalized address, the per IP key
+		std::shared_ptr<tcp_socket> socket; // The socket that connects, held until the attempt is erased so that it is not let go on an io thread
 		std::shared_ptr<nano::async::task> task; // The connect in flight
-		std::chrono::steady_clock::time_point start; // When the connect began
 	};
 
 	// Everything the index held when it was cleared
@@ -98,7 +98,7 @@ public:
 	// Records an open connection
 	void insert (connection_type, nano::tcp_endpoint const &, std::shared_ptr<tcp_socket>, std::shared_ptr<tcp_server>);
 	// Records an outbound connect in flight
-	void insert_attempt (nano::tcp_endpoint const &, std::shared_ptr<nano::async::task>, std::chrono::steady_clock::time_point now);
+	void insert_attempt (nano::tcp_endpoint const &, std::shared_ptr<tcp_socket>, std::shared_ptr<nano::async::task>);
 	// Removes the connections the predicate selects, starting their cooldowns, and hands them back for closing
 	std::deque<connection> erase_if (std::function<bool (connection const &)> const &, std::chrono::steady_clock::time_point now);
 	// Removes the attempts the predicate selects and hands them back
@@ -109,7 +109,6 @@ public:
 	contents clear ();
 
 	std::deque<connection> list_connections () const;
-	std::deque<attempt> list_attempts () const;
 
 	size_t size () const;
 	size_t size (connection_type) const;
@@ -247,9 +246,8 @@ private:
 
 	void run_cleanup ();
 	void purge (nano::unique_lock<nano::mutex> &);
-	void timeout ();
 
-	// A socket fresh from an accept or a connect
+	// A socket fresh from an accept
 	struct connected_socket
 	{
 		asio::ip::tcp::socket socket;
@@ -257,10 +255,9 @@ private:
 	};
 
 	// Runs one connection attempt to its end and reports an exception that stopped it
-	asio::awaitable<void> connect_guarded (asio::ip::tcp::endpoint, nano::transport::connect_callback callback);
-	asio::awaitable<void> connect_impl (asio::ip::tcp::endpoint, nano::transport::connect_callback callback);
-	// Connects a new socket to the endpoint
-	asio::awaitable<nano::io_result<connected_socket>> connect_socket (asio::ip::tcp::endpoint);
+	asio::awaitable<void> connect_guarded (std::shared_ptr<nano::transport::tcp_socket>, asio::ip::tcp::endpoint, nano::transport::connect_callback callback);
+	// Connects the attempt's socket and has the connection admitted, reporting to the callback whatever keeps it from a handshake
+	asio::awaitable<void> connect_impl (std::shared_ptr<nano::transport::tcp_socket>, asio::ip::tcp::endpoint, nano::transport::connect_callback callback);
 
 	struct accept_return
 	{
@@ -269,10 +266,16 @@ private:
 		std::shared_ptr<nano::transport::tcp_server> server;
 	};
 
-	// Admits a connected socket and tells the observers; an exception on the way drops that connection and returns `error`
-	accept_return accept_guarded (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint, connection_type, nano::transport::connect_callback const & callback);
-	// Starts a server with a copy of `callback` on a connected socket and tracks the connection, a refusal is returned for the caller to report
-	accept_return admit (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint, connection_type, nano::transport::connect_callback const & callback);
+	// Has `admission` admit a connection and tells the observers; an exception on the way drops that connection and returns `error`
+	accept_return accept_guarded (connection_type, nano::tcp_endpoint const & remote_endpoint, std::function<accept_return ()> const & admission);
+	// Admits a socket fresh from an accept: within the limits a socket is made from it and tracked, a refusal closes it
+	accept_return admit (asio::ip::tcp::socket, nano::tcp_endpoint const & remote_endpoint);
+	// Admits a socket this node connected: within the limits it is tracked and its server gets a copy of `callback`, a refusal is returned for the caller to report and to close the socket
+	accept_return admit (std::shared_ptr<nano::transport::tcp_socket> const &, nano::transport::connect_callback const & callback);
+	// Whether one more connection of the type with the peer may be tracked, counted and logged when it may not; called with the mutex held
+	accept_result check_admission (nano::tcp_endpoint const & remote_endpoint, connection_type) const;
+	// Starts a server on the socket and tracks the connection under the socket's peer endpoint; called with the mutex held
+	accept_return track (connection_type, std::shared_ptr<nano::transport::tcp_socket> const &, nano::transport::connect_callback const & callback);
 	accept_result check_limits (asio::ip::address const & ip, connection_type) const;
 
 	// Whether an outbound connect to the address may start, or why it would be refused

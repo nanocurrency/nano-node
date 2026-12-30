@@ -34,6 +34,7 @@ add_executable(
   crawler.cpp
   cementing_set.cpp
   conflicts.cpp
+  deadlines.cpp
   deserialize_message.cpp
   difficulty.cpp
   distributed_work.cpp
@@ -144,6 +145,7 @@ add_executable(
   wallet_table.cpp
   wallets.cpp
   wallets_backend.cpp
+  watchdog.cpp
   websocket.cpp
   work_pool.cpp)
 

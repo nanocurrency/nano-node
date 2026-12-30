@@ -1278,3 +1278,30 @@ TEST (tcp_server, malformed_message_ends_connection)
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_server_message_error, nano::stat::dir::in));
 	ASSERT_EQ (0, node.stats.count (nano::stat::type::tcp_server_message, nano::stat::detail::keepalive, nano::stat::dir::in));
 }
+
+/*
+ * A handshake has a time limit as a whole, which also ends one that got as far as waiting for the rest of a message.
+ * The socket's other timeouts are off, so only the handshake's can close the connection
+ */
+TEST (tcp_server, handshake_timeout_between_reads)
+{
+	nano::test::system system;
+	// A handshake gets two seconds
+	nano::node_config config = system.default_config ();
+	config.tcp->handshake_timeout = 2s;
+	config.tcp->io_timeout = 0s;
+	config.tcp->silent_timeout = 0s;
+	auto & node = *system.add_node (config);
+
+	// A peer sends the header of its query, and the node waits for the payload
+	nano::test::peer peer{ node };
+	auto const query = nano::test::handshake_v3 ().query ().to_bytes ();
+	ASSERT_TRUE (peer.send_bytes (nano::buffer_view{ *query }.first (nano::messages::message_header::size)));
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_server, nano::stat::detail::read_payload, nano::stat::dir::in));
+
+	// The payload never comes, and the node closes the connection for the handshake's time limit
+	ASSERT_TIMELY (10s, !peer.alive ());
+	ASSERT_TIMELY_EQ (5s, 1, node.stats.count (nano::stat::type::tcp_server, nano::stat::detail::handshake_timeout));
+	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_socket_timeout, nano::stat::detail::timeout_phase));
+	ASSERT_EQ (0, node.network.size ());
+}
