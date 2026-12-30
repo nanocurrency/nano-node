@@ -6,6 +6,7 @@
 #include <nano/node/transport/tcp_listener.hpp>
 #include <nano/node/transport/tcp_socket.hpp>
 #include <nano/node/transport/transport.hpp>
+#include <nano/test_common/network.hpp>
 #include <nano/test_common/peer.hpp>
 #include <nano/test_common/system.hpp>
 #include <nano/test_common/testutil.hpp>
@@ -449,33 +450,32 @@ TEST (tcp_listener, max_attempts_per_ip)
 }
 
 /*
- * An outbound connect that gets no answer is cancelled once it is older than the connect timeout: its callback reports the cancellation,
- * the timeout is counted and the attempt is purged. It needs an address that swallows connects, so it is skipped where the network refuses them at once
+ * An outbound connect that gets no answer is cancelled once it is older than the connect timeout: its callback reports the timeout,
+ * which is counted, and the attempt is purged. It needs an endpoint that leaves connects unanswered, so it is skipped where the network turns them down instead
  */
 TEST (tcp_listener, connect_timeout)
 {
+	auto const unanswered = nano::test::unanswered_endpoint ();
+	if (!unanswered.has_value ())
+	{
+		GTEST_SKIP () << "The network turns down a connect that should stay unanswered";
+	}
+
 	nano::test::system system;
 	nano::node_config config = system.default_config ();
 	config.tcp->connect_timeout = 1s;
 	auto & node = *system.add_node (config);
 
-	// A documentation address (RFC 5737), which no network assigns, so nothing can answer the connect
-	auto const address = boost::asio::ip::make_address_v6 ("::ffff:192.0.2.1");
+	// The node connects to an endpoint that nothing answers
 	nano::test::shared_result<std::error_code> result;
-	node.tcp_listener.connect (address, /* port */ 1234, [result] (nano::tcp_endpoint const &, std::error_code ec) {
+	node.tcp_listener.connect (unanswered.value ().address (), unanswered.value ().port (), [result] (nano::tcp_endpoint const &, std::error_code ec) {
 		result.set (ec);
 	});
 
-	// The callback runs either way, after the timeout or when the network refuses the connect
+	// The timeout ended the connect and the attempt goes away with the next purge
 	ASSERT_TIMELY (10s, result.is_set ());
 	auto const [ec] = result.get ();
-	if (node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::attempt_timeout) == 0)
-	{
-		GTEST_SKIP () << "The network ended the connect before it could time out: " << ec.message ();
-	}
-
-	// The timeout cancelled the connect and the attempt goes away with the next purge
-	ASSERT_EQ (std::errc::operation_canceled, ec);
+	ASSERT_EQ (std::errc::timed_out, ec);
 	ASSERT_EQ (1, node.stats.count (nano::stat::type::tcp_listener, nano::stat::detail::attempt_timeout));
 	ASSERT_TIMELY_EQ (5s, 0, node.tcp_listener.attempt_count ());
 }

@@ -358,13 +358,17 @@ auto nano::transport::tcp_listener::connect_impl (asio::ip::tcp::endpoint endpoi
 	}
 	else
 	{
+		// While the listener runs only the cleanup cancels a connect, for running out of time, so that is what the callback hears then
+		bool const timed_out = connected.error () == asio::error::operation_aborted && !stopped;
+		auto const error = timed_out ? asio::error::make_error_code (asio::error::timed_out) : connected.error ();
+
 		stats.inc (nano::stat::type::tcp_listener, nano::stat::detail::connect_error, nano::stat::dir::out);
-		stats.inc (nano::stat::type::tcp_listener_connect_ec, nano::to_stat_detail (connected.error ()));
-		logger.log (nano::log::level::debug, nano::log::type::tcp_listener, "Error connecting to: {} ({})", endpoint, connected.error ());
+		stats.inc (nano::stat::type::tcp_listener_connect_ec, nano::to_stat_detail (error));
+		logger.log (nano::log::level::debug, nano::log::type::tcp_listener, "Error connecting to: {} ({})", endpoint, error);
 
 		if (callback)
 		{
-			callback (endpoint, connected.error ());
+			callback (endpoint, error);
 		}
 	}
 }
