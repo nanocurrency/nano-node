@@ -2000,6 +2000,18 @@ void nano::json_handler::bootstrap_reset ()
 	response_errors ();
 }
 
+void nano::json_handler::capabilities ()
+{
+	auto const capabilities = node.get_capabilities ();
+	auto const & ledger_flags = node.ledger.flags;
+	response_l.put ("extended_ledger_index", ledger_flags.all_extended_ledger_indices_enabled ());
+	response_l.put ("no_ledger", capabilities.test (nano::node_capabilities::no_ledger));
+	response_l.put ("pruning", ledger_flags.pruning);
+	response_l.put ("topo_index", capabilities.test (nano::node_capabilities::topo_index));
+	response_l.put ("vote_relay", capabilities.test (nano::node_capabilities::vote_relay));
+	response_errors ();
+}
+
 void nano::json_handler::chain (bool successors)
 {
 	successors = successors != request.get<bool> ("reverse", false);
@@ -5536,6 +5548,7 @@ ipc_json_handler_no_arg_func_map create_ipc_json_handler_no_arg_func_map ()
 	no_arg_funcs.emplace ("bootstrap_any", &nano::json_handler::bootstrap_any);
 	no_arg_funcs.emplace ("bootstrap_lazy", &nano::json_handler::bootstrap_lazy);
 	no_arg_funcs.emplace ("bootstrap_status", &nano::json_handler::bootstrap_status);
+	no_arg_funcs.emplace ("capabilities", &nano::json_handler::capabilities);
 	no_arg_funcs.emplace ("confirmation_active", &nano::json_handler::confirmation_active);
 	no_arg_funcs.emplace ("confirmation_history", &nano::json_handler::confirmation_history);
 	no_arg_funcs.emplace ("confirmation_info", &nano::json_handler::confirmation_info);

@@ -2531,6 +2531,53 @@ TEST (rpc, block_count_pruning)
 	}
 }
 
+TEST (rpc, capabilities)
+{
+	nano::test::system system;
+	auto node = add_ipc_enabled_node (system);
+	auto const rpc_ctx = add_rpc (system, node, { .enable_control = false });
+	boost::property_tree::ptree request;
+	request.put ("action", "capabilities");
+	auto const response = wait_response (system, rpc_ctx, request);
+	ASSERT_EQ (5, response.size ());
+	ASSERT_FALSE (response.get<bool> ("extended_ledger_index"));
+	ASSERT_FALSE (response.get<bool> ("no_ledger"));
+	ASSERT_FALSE (response.get<bool> ("pruning"));
+	ASSERT_TRUE (response.get<bool> ("topo_index"));
+	ASSERT_FALSE (response.get<bool> ("vote_relay"));
+}
+
+TEST (rpc, capabilities_extended_ledger)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.extended_ledger_index = true;
+	auto node = add_ipc_enabled_node (system, config);
+	auto const rpc_ctx = add_rpc (system, node);
+	boost::property_tree::ptree request;
+	request.put ("action", "capabilities");
+	auto const response = wait_response (system, rpc_ctx, request);
+	ASSERT_TRUE (response.get<bool> ("extended_ledger_index"));
+}
+
+TEST (rpc, capabilities_pruning)
+{
+	nano::test::system system;
+	auto config = system.default_config ();
+	config.enable_voting = false;
+	nano::node_flags flags;
+	flags.disable_topo_index = true;
+	flags.enable_pruning = true;
+	auto node = add_ipc_enabled_node (system, config, flags);
+	auto const rpc_ctx = add_rpc (system, node);
+	boost::property_tree::ptree request;
+	request.put ("action", "capabilities");
+	auto const response = wait_response (system, rpc_ctx, request);
+	ASSERT_FALSE (response.get<bool> ("extended_ledger_index"));
+	ASSERT_TRUE (response.get<bool> ("pruning"));
+	ASSERT_FALSE (response.get<bool> ("topo_index"));
+}
+
 TEST (rpc, frontier_count)
 {
 	nano::test::system system;

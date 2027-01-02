@@ -68,6 +68,7 @@ public:
 	void bootstrap_status ();
 	void bootstrap_priorities ();
 	void bootstrap_reset ();
+	void capabilities ();
 	void chain (bool successors = false);
 	void confirmation_active ();
 	void confirmation_history ();
